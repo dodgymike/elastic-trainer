@@ -16,3 +16,4 @@ Append-only. One line per gate decision or skipped step, with a justification.
 - 2026-12-26 ET-28: security gate skipped. It only maps an already-validated bundled asset onto data classes (no IO beyond a capped asset read, no new permissions or storage); the reviewer ran the deny-list guard and a phrase-overlap scan (0 programme wording). Merged bf3e3bf, 299 of 299.
 - 2026-12-26 ET-32: reviewer PASS, security PASS; P2s (generic stop line when copy is missing, catch-all fallback) folded in before merge 12c05eb, 283 of 283.
 - 2026-12-26 ET-31: security gate skipped. Pure domain code (no IO, storage, logging or permissions); the reviewer confirmed no IO/logging in domain/progress and ran the deny-list guard. Merged 2e2c29f, 324 of 324.
+- 2026-12-26 ET-33: security gate skipped. Pure domain code (no IO, storage, logging or permissions); the reviewer confirmed no logging/IO and ran the deny-list guard. Merged c0c2da6, 378 of 378.
