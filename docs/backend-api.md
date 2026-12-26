@@ -1,0 +1,133 @@
+# Backend API contract (v0.2)
+
+The contract between the Android app (`android/` after the move, `app/` today) and the backend
+(`backend/`). Agreed 2026-12-26 between the Android session and the backend session; the backend's
+own design is `backend/DESIGN.md`. Changes need both sides to agree, and anything that changes what
+leaves the phone needs a DECISIONS.md entry.
+
+Hosting (backend design): AWS eu-west-1, Go on Lambda behind API Gateway, DynamoDB, KMS for token
+signing, Terraform. The public base URL is not chosen yet.
+
+## 1. Rules for the repo
+
+- One public repo: `android/` (the app), `backend/` (the service), shared `docs/` and `scripts/`.
+- Only the Android session merges into `feat/mvp`; the backend session hands over a branch, its SHA
+  and "N of N" tests.
+- Never in git: secrets, OAuth client secrets, signing keys, AWS credentials, Terraform state, real
+  user data, or health and programme wording.
+
+## 2. Signing in with Google
+
+No passwords. The app uses Android Credential Manager ("Sign in with Google"); the backend checks the
+Google ID token and then issues its own tokens.
+
+1. `POST /v1/auth/nonce` (no auth) → `{ "nonce", "expiresIn" }`. Valid 10 minutes, single use.
+2. The app asks Credential Manager for a Google ID token with `serverClientId` = the backend's **Web**
+   OAuth client ID and `setNonce(nonce)`.
+3. `POST /v1/auth/google { "idToken" }` → `{ "accessToken", "accessTokenExpiresIn", "refreshToken", "userId" }`.
+   If this reply is lost, the app gets a new nonce and signs in again.
+4. The backend verifies the ID token with Google's official library: signature (Google's JWKS),
+   `iss`, `aud` = the Web client ID, `exp`, and the nonce. It finds or creates the user by Google `sub`.
+5. Every API call sends `Authorization: Bearer <accessToken>` (short-lived, about 15 minutes).
+
+### Refreshing: `POST /v1/auth/refresh { "refreshToken" }`
+
+Refresh tokens are opaque, stored hashed, and rotate in generations within a family.
+
+- a. A bad MAC, an unknown family or an expired family: 401, nothing changes.
+- b. The current generation: move to the next generation and return the new pair.
+- c. The immediately previous generation, while the new pair is still unused: return the same new
+  refresh token again, with a freshly signed access token.
+- d. The immediately previous generation after the new pair was used, or anything older: revoke the
+  family, 401.
+- e. The new pair counts as used at the first API call with its access token, or when its refresh
+  token is refreshed.
+- A family ends after 60 days without a refresh, or 365 days after sign-in.
+
+The app MUST save the new refresh token durably before it uses the new access token, and run only
+one refresh at a time. On 401 from a normal call it refreshes once and retries; a 401 from refresh
+means "signed out".
+
+### Other account endpoints
+
+- `POST /v1/auth/logout { "refreshToken" }` → revokes the family. 204.
+- `DELETE /v1/me` → deletes the account and all its results, revokes all tokens. 204.
+
+## 3. What the backend stores about a person
+
+- A backend user id, the Google `sub`, and created and last-seen times. Nothing else: no name, email,
+  photo, locale, device identifier or stored IP address.
+- Logs never contain tokens or request bodies.
+- Accounts unused for 24 months are deleted. Deleted data can remain in backups for up to 7 days.
+
+## 4. Uploading results: `POST /v1/results`
+
+Only the app's keep-list fields leave the phone (`ResultExport.UPLOAD_FIELDS` plus `resultId`,
+approved 2026-12-26, and `EXERCISE_UPLOAD_FIELDS`).
+
+```json
+{
+  "results": [
+    {
+      "resultId": "client-generated once per result; the idempotency key",
+      "sessionId": "exerciseId for a single timer run, or the day's group id for a whole-day run",
+      "programmeId": "p28",
+      "startedAtEpochMs": 1767000000000,
+      "finishedAtEpochMs": 1767001800000,
+      "activeSeconds": 1650,
+      "completed": true,
+      "exercises": [
+        { "exerciseId": "e1", "setsCompleted": 3, "repsCompleted": 30, "workSeconds": 240, "skipped": false }
+      ]
+    }
+  ]
+}
+```
+
+- One result per single-exercise timer run, and one per "Run whole day" run (one exercise entry per
+  timed item, `skipped: true` for skipped ones). Ticks without a timer, pain scores, notes, test
+  scores, weights and achievements are never uploaded.
+- Idempotent on (user, `resultId`). The first upload wins; a later one with the same `resultId` is
+  reported as `duplicate` even if its content differs. `sessionId` is not unique.
+- Response 200: `{ "accepted": [resultId…], "duplicate": [resultId…], "rejected": [{ "resultId", "reason" }] }`.
+  The app removes accepted and duplicate results from its outbox and keeps rejected ones.
+- Whole request 400: malformed JSON, an unknown or repeated field, or more than 50 results.
+  413: a body over 256 KB. A bad value inside one result rejects only that result. Field names are
+  case-sensitive.
+- Values: ids ≤ 64 chars `[A-Za-z0-9._:-]`; numbers non-negative; `activeSeconds` ≤ 24 h;
+  started ≤ finished, not more than a day in the future; ≤ 100 exercises per result.
+- `GET /v1/results` is not in v1. When added it pages by server receive time.
+
+## 5. The app's outbox
+
+- Results join the outbox only while signed in, tagged with that `userId`. Results finished while
+  signed out are not queued.
+- Upload sends only the signed-in user's own entries. Signing out keeps the entries tagged to that
+  user but never uploads them under another account. Deleting the account purges that user's entries.
+- A WorkManager job uploads when the network is available, batches of at most 50, exponential
+  backoff; it stops on 4xx other than 401 and 429. On 429 it waits for `Retry-After`, or a backoff if
+  that header is missing.
+
+## 6. General
+
+- HTTPS only (release builds refuse anything else); JSON, UTF-8, epoch milliseconds in UTC.
+- Versioned paths (`/v1/...`); additive changes only within v1.
+- Errors: `{ "error": "machine_code", "message": "text" }` with 400, 401, 403, 404, 409, 413, 429, 5xx.
+- Rate limits: per user, plus an overall limit on `/v1/auth/*`, both 429. No per-IP limit in v1.
+- `GET /v1/health` (no auth) for monitoring.
+- The app reads the base URL from the gradle property `-Pbackend.url=`; empty means uploads are off.
+  Debug builds may use `http://10.0.2.2:<port>` on the emulator.
+
+## 7. Set up by the owner (Google Cloud)
+
+- An OAuth consent screen with the `openid` scope only.
+- A **Web** OAuth client: its client ID is the backend's `aud` and the app's `serverClientId`. Its
+  secret is not used.
+- **Android** OAuth clients for `com.elasticninja.trainer`, one per signing key SHA-1 (each build
+  machine's debug key, the release key later).
+- Client IDs are not secret; they go in a gitignored properties file or the build config.
+
+## 8. Later
+
+- Strava upload through the backend, if chosen: the backend would hold the Strava client secret and
+  each user's Strava tokens, and send only time, type and title.
