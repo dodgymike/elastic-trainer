@@ -34,7 +34,8 @@
 - [x] ET-12 · Emulator scripts plus a verification run with screenshots of both views (mid-session and finished) — verify, P1
   _Proof: scripts/emulator.sh && scripts/install-run.sh_
 - [~] ET-18 · Progress view + theme polish (split from ET-17): countdown no longer wraps, active minutes rounded up, current-week titles not grey, on-palette secondary buttons, two-line start button — ui, P2, in progress
-- [~] ET-19 · Data durability leftovers: reconcile bundle/user after a crash between import moves, fsync the directory after a rename, re-show a repeated save error — data, P3, in progress
+- [x] ET-19 · Data durability leftovers: reconcile bundle/user after a crash between import moves, fsync the directory after a rename, re-show a repeated save error — data, P3
+  _Proof: ./gradlew testDebugUnitTest --tests '*DataDurabilityTest*'_
 - [x] ET-13 · Engine fixes: per-side exercises timed for both sides, one shared session-duration estimate for progress and runner, NaN guard, pace change during rest applies to the next exercise, HOLD reps not counted as reps — engine, P1
   _Proof: ./gradlew testDebugUnitTest_
 - [x] ET-16 · Spec scripts: refuse -v/--trace in spec-cloud.sh, restrict host to https *.elasticninja.com, recover from a corrupt token cache — scripts, P1
@@ -52,7 +53,7 @@
 
 ### EPIC REDESIGN — Redesign from the designer handover
 
-- [ ] ET-41 · UI: pain log and advice banner — ui, P1
+- [~] ET-41 · UI: pain log and advice banner — ui, P1, in progress
   Depends on: ET-24, ET-37.
 - [~] ET-36 · Privacy: backup includes progress by owner choice; upload keep-list excludes health data — data, P1, in progress
   Backup rules updated (D11); a test that pain scores, notes, weights, name and custom achievements never appear in the upload export. Depends on: ET-34.
@@ -64,6 +65,14 @@
 - [x] ET-28 · Model: programme model v2 and loader — model, P1
   A parity test against the generated programme for all 28 days; gym falls back to home; doses parsed via DosePlanner. Depends on: ET-22, ET-23.
   _Proof: ./gradlew testDebugUnitTest --tests '*HandoverProgrammeLoaderTest*'_
+- [x] ET-52 · Data: clear-all scope and storage hardening from the ET-34 reviews — data, P2
+  - Clear all follows the page: removes ticks, scores, notes and results and resets the start date to today; keeps the event date and pace/rest preferences. It also deletes the v1 quarantine copies (user.json.corrupt-*, import.journal.corrupt-*), a leftover import.journal and tmp/user.json*; pending timer runs finished before the clear are dropped.
+  - The TimerResults collector catches non-cancellation exceptions per pass (and a test drives a throwing pass).
+  - After repeated read failures, quarantine the unreadable progress file, and surface ProgrammeStore.writeError in the UI.
+  - A journal IOException leaves the journal for retry (quarantine only on a decode failure).
+  - Tighten the journal size cap (one byte-based constant, about 3 MB).
+  Depends on: ET-34.
+  _Proof: ./gradlew testDebugUnitTest_
 - [~] ET-39 · UI: trail map — ui, P2, in progress
   Depends on: ET-22, ET-37.
 - [x] ET-49 · Engine: ET-29 review cleanups — engine, P2
@@ -97,8 +106,9 @@
   _Proof: adb shell am start-foreground-service -n com.elasticninja.trainer/.timer.TimerService -a com.elasticninja.trainer.timer.START --ez demo true (screen off + deviceidle force-idle: finished at +185.007 s; screenshots 35, 36)_
 - [ ] ET-44 · UI: settings: name, start date, programme choice with caution, keep screen on, import, clear all — ui, P1
   Depends on: ET-34, ET-37.
-- [~] ET-34 · Data: storage, programme catalog and selection, migration from v1 — data, P1, in progress
+- [x] ET-34 · Data: storage, programme catalog and selection, migration from v1 — data, P1
   Progress per programme; 28-day default; 5-week flagged with a caution; v1 import via adapter; builds without the handover fall back to the 5-week plan. Depends on: ET-28, ET-31, ET-19 (fold in).
+  _Proof: ./gradlew testDebugUnitTest --tests '*DataDurabilityTest*' --tests '*ProgrammeStoreTest*'_
 - [x] ET-27 · Docs: record D9 (programme options, handover kept local, generated content) and D11 owner choices — docs, P1
   Covers: the design adopted; 28-day default plus 5-week selectable with a caution; both timer styles; per-card timers plus Run whole day; fresh start; Google backup INCLUDED (owner choice); keep-screen-on toggle default on; the public repo means owner-specific content is generated at build time from the local handover; keep-list unchanged. Depends on: none.
   _Proof: git show 506a1d1_
@@ -124,8 +134,9 @@
 - [x] ET-32 · Domain: safety copy rendered from generated copy — domain, P1
   Depends on: ET-24.
   _Proof: ./gradlew testDebugUnitTest --tests '*SafetyDomainTest*'_
-- [ ] ET-43 · UI: test scores, achievements and safety sections — ui, P2
+- [x] ET-43 · UI: test scores, achievements and safety sections — ui, P2
   Depends on: ET-32, ET-33, ET-37.
+  _Proof: ./gradlew testDebugUnitTest lintVitalRelease -Phandover.page=<local page>_
 - [x] ET-29 · Engine: compile TimerPlan onto SessionEngine, keeping rep counting — engine, P1
   Step labels, isWork, skippable get-ready, trailing easy step, overrides keyed programme:exercise; replaying every timed dose matches. Depends on: ET-23.
   _Proof: ./gradlew testDebugUnitTest --tests '*StepCompilerTest*'_

@@ -1,0 +1,114 @@
+package com.elasticninja.trainer.data
+
+import com.elasticninja.trainer.model.SessionResult
+import com.elasticninja.trainer.model.TimingOverride
+import com.elasticninja.trainer.timer.CompletedRun
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/**
+ * Stores what the timer service finished (TimerHub's pending runs and rest choices) under the selected programme,
+ * acknowledging each only once it is saved. Failed saves are retried with backoff ([FIRST_RETRY_MS] doubling to
+ * [MAX_RETRY_MS]) until everything pending is saved. Ticking the matching day item is left to the v2 UI.
+ * Limitation: a run is filed under the programme selected when it is SAVED, not when it started (normally the
+ * same; carrying the programme id in CompletedRun is a follow-up, ET-50).
+ * A pass that throws counts as failed; only the exception type goes to [log].
+ */
+class TimerResults(
+    private val repository: TrainerRepository,
+    private val log: (String) -> Unit = {},
+    private val selectedProgrammeId: suspend () -> String,
+) {
+    /** Held by each save and by [clearing], so no run saved before a clear can land after it. */
+    private val saving = Mutex()
+    @Volatile private var clearedAtMs = Long.MIN_VALUE
+
+    /**
+     * Runs [clear] (Clear all) with saving paused; afterwards runs that finished before [nowMs] are acknowledged
+     * without being saved (ET-52).
+     */
+    suspend fun <T> clearing(nowMs: Long, clear: suspend () -> T): T = saving.withLock {
+        clearedAtMs = maxOf(clearedAtMs, nowMs)
+        clear()
+    }
+
+    /**
+     * The run id becomes the result id, so a retried save replaces rather than duplicates. The programme id is
+     * resolved before taking the lock, so a clear never waits on it.
+     */
+    suspend fun persist(run: CompletedRun): Boolean {
+        val programmeId = selectedProgrammeId()
+        return saving.withLock { save(run, programmeId) }
+    }
+
+    private suspend fun save(run: CompletedRun, programmeId: String): Boolean {
+        if (run.finishedAtEpochMs < clearedAtMs) return true
+        val r = run.result
+        return repository.recordResult(
+            SessionResult(
+                id = run.runId,
+                programmeId = programmeId,
+                sessionId = r.groupId ?: r.exerciseId ?: TIMER_SESSION,
+                startedAtEpochMs = run.startedAtEpochMs,
+                finishedAtEpochMs = run.finishedAtEpochMs,
+                activeSeconds = r.activeSeconds,
+                completed = r.completed,
+                exercises = r.exercises,
+            ),
+        )
+    }
+
+    /** Saves a rest choice as the per-programme override; true once durable. */
+    suspend fun persistRest(exerciseId: String, restSeconds: Int): Boolean =
+        repository.saveOverride(selectedProgrammeId(), exerciseId, TimingOverride(restSeconds = restSeconds))
+
+    fun collect(
+        scope: CoroutineScope,
+        runs: StateFlow<List<CompletedRun>>,
+        acknowledge: (String) -> Unit,
+        rests: StateFlow<Map<String, Int>>,
+        acknowledgeRest: (String, Int) -> Unit,
+    ) {
+        // collectLatest: an acknowledgement (or a new run) restarts the pass with the current pending list.
+        scope.launch {
+            runs.collectLatest { list ->
+                retrying { list.fold(true) { ok, run -> (persist(run).also { if (it) acknowledge(run.runId) }) && ok } }
+            }
+        }
+        scope.launch {
+            rests.collectLatest { map ->
+                retrying { map.entries.fold(true) { ok, (id, s) -> (persistRest(id, s).also { if (it) acknowledgeRest(id, s) }) && ok } }
+            }
+        }
+    }
+
+    /** Runs [pass] until it reports everything saved, waiting longer after each failure (or exception). */
+    private suspend fun retrying(pass: suspend () -> Boolean) {
+        var wait = FIRST_RETRY_MS
+        while (!guarded(pass)) {
+            delay(wait)
+            wait = (wait * 2).coerceAtMost(MAX_RETRY_MS)
+        }
+    }
+
+    private suspend fun guarded(pass: suspend () -> Boolean): Boolean = try {
+        pass()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        log("Timer save pass failed: ${e.javaClass.simpleName}")
+        false
+    }
+
+    companion object {
+        const val TIMER_SESSION = "timer"
+        const val FIRST_RETRY_MS = 5_000L
+        const val MAX_RETRY_MS = 60_000L
+    }
+}

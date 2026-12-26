@@ -68,6 +68,39 @@ class ResultsAndAchievementsTest {
         assertEquals(row("42", "48", "61"), s.tests["rx"])
     }
 
+    @Test fun recordWithPositionTicksThatItemOnly() {
+        val d = Day(50, "D", 10, false, listOf(Item("qx", "t", "rx"), Item("qx", "t", "rx")))
+        val s = TestScores.recordTestScore(empty, p, d, "rx", 5.0, position = 1)
+        assertFalse(DayProgress.isTicked(s, d, 0))
+        assertTrue(DayProgress.isTicked(s, d, 1))
+        // A position that does not feed the key falls back to the first feeder.
+        val t = TestScores.recordTestScore(empty, p, day(0), "rx", 5.0, position = 0)
+        assertTrue(DayProgress.isTicked(t, day(0), 1))
+    }
+
+    @Test fun restoreCustomPutsTheGoalBack() {
+        val s = ProgressState(custom = listOf(CustomAchievement("a"), CustomAchievement("c")))
+        val back = Achievements.restoreCustom(s, 1, CustomAchievement("b", true))
+        assertEquals(listOf("a", "b", "c"), back.custom.map { it.text })
+        assertEquals("z", Achievements.restoreCustom(s, 9, CustomAchievement("z")).custom.last().text)
+    }
+
+    @Test fun restoreCustomClampsANegativeIndexAndAnOrderChange() {
+        val s = ProgressState(custom = listOf(CustomAchievement("a"), CustomAchievement("b")))
+        assertEquals("z", Achievements.restoreCustom(s, -3, CustomAchievement("z")).custom.first().text)
+        // A goal added after the remove shifts the order; Undo still re-inserts at the old index.
+        val removed = Achievements.removeCustom(s, 0)
+        val later = Achievements.addCustom(removed, "c")
+        assertEquals(listOf("a", "b", "c"), Achievements.restoreCustom(later, 0, CustomAchievement("a")).custom.map { it.text })
+        val shorter = Achievements.removeCustom(later, 0)
+        assertEquals(listOf("c", "a"), Achievements.restoreCustom(shorter, 5, CustomAchievement("a")).custom.map { it.text })
+    }
+
+    @Test fun restorePastTheSoftCapStillRestores() {
+        val full = ProgressState(custom = List(100) { CustomAchievement("g$it") })
+        assertEquals(101, Achievements.restoreCustom(full, 50, CustomAchievement("x")).custom.size)
+    }
+
     @Test fun recordingTheLastItemMarksTheDayDone() {
         var s = DayProgress.setTick(empty, day(0), 0, true)
         s = TestScores.recordTestScore(s, p, day(0), "rx", 5.0)
