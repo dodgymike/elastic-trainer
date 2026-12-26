@@ -18,20 +18,25 @@ scripts/install-run.sh               # build, install and launch on the running 
 scripts/screenshot.sh <name>         # save docs/screenshots/<name>.png
 scripts/check-no-health-text.sh design/handover/denylist.txt   # required before merging to feat/mvp or main
 ```
+`-Phandover.page=<index.html>` points the build at the local designer page; `-Phandover.page=` (blank) means none:
+17 tests skip and the app falls back to the 5-week plan. See `docs/architecture.md`.
 Toolchain: `brew install --cask android-commandlinetools` + `brew install openjdk@17`, then
 `android sdk install platform-tools emulator platforms/android-35 build-tools/35.0.0
 system-images/android-35/google_apis/arm64-v8a` (the new `android` CLI; sdkmanager is deprecated).
 
 ## Architecture (one module, `app/`)
 
-- `model/` — serializable domain types: `Exercise`, `Programme`, `PlannedSession`, `SessionResult`.
-- `data/` — `TrainerRepository`: JSON files in app storage (atomic write). Seeds the bundled
-  programme from `assets/programmes/` on first run; imports user JSON via the system file picker.
-- `engine/` — `SessionEngine`: a PURE state machine (no Android imports) driving
-  ready → work (reps counted at the rep interval, or timed hold) → rest → next set/exercise.
-  Time is injected, so it is unit-tested without clocks.
-- `audio/` — `Speaker` wraps Android `TextToSpeech` for counting reps out loud.
-- `ui/` — Compose screens: `progress/` (programme + progress in one view), `session/` (runner).
+- `model/` — serializable domain types (v1 plan in `Models.kt`, day-based plan in `model/v2/`).
+- `data/` — `TrainerRepository`/`FileTrainerRepository` and `ProgrammeStore`: JSON files in app storage (atomic
+  write, import journal, set-aside copies). `data/handover` loads the build-time generated 28-day programme.
+- `domain/` — pure progress and safety rules for the v2 screens.
+- `engine/` — `SessionEngine`: a PURE state machine (no Android imports) with injected time, plus step compilers.
+- `timer/` — foreground `TimerService` driving `StepClock`, `EngineCore` and `DayChain`; `TimerHub` and `RecordGate`.
+- `audio/` — `Speaker` (Text-to-Speech reps) and shared audio focus.
+- `ui/` — Compose: `home/` (trail map, day cards, timers, settings), plus the v1 `progress/` and `session/`
+  screens kept for the 5-week plan.
+
+Full detail: `docs/architecture.md`; import format: `docs/import-format.md`.
 
 ## Agent chain (for code changes)
 
