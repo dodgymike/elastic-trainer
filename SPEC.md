@@ -163,8 +163,9 @@
 - [x] ET-42 · UI: timer panel in both styles; retire the old session runner — ui, P1
   Keep-screen-on toggle default on. Depends on: ET-25, ET-35, ET-37.
   _Proof: ./gradlew testDebugUnitTest lintVitalRelease -Phandover.page=<local page>_
-- [~] ET-55 · UI: animate the exercise figure while exercising — ui, P2, in progress
+- [x] ET-55 · UI: animate the exercise figure while exercising — ui, P2
   Owner request 2026-12-26: "I want the figures to be animated while I exercise". Show the current exercise's figure in the timer and whole-day panels and animate it from the timer state: in time with the rep pace for rep sets, a steady loop for timed movements, steady for holds, still during get-ready/rest, frozen when paused. Smooth joint interpolation between the two pose frames; respects Remove animations. Depends on: ET-53.
+  _Proof: ./gradlew testDebugUnitTest lintVitalRelease -Phandover.page=<local page>_
 - [x] ET-31 · Domain: day progress rules — domain, P1
   Ticks/done, mark day done, firstOpen, openStart, week tap, 28-day count, weekDone days 1-6, Ready to ride from, Last time. Depends on: ET-28.
   _Proof: ./gradlew testDebugUnitTest --tests '*DayProgressTest*'_
