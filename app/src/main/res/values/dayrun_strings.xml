@@ -11,8 +11,8 @@
     <string name="dayrun_announce">Timed %1$d\u00A0of\u00A0%2$d: %3$s</string>
     <string name="dayrun_get_ready">Get ready · %1$s</string>
     <string name="dayrun_get_ready_spoken">Get ready, %1$s left</string>
-    <!-- The session's time (ET-60): time left leads, time done follows, smaller. -->
-    <string name="dayrun_left">About\u00A0%1$s\u00A0left</string>
+    <!-- The session's time (ET-60): time left leads, time done follows, smaller. A long one wraps after "About". -->
+    <string name="dayrun_left">About %1$s\u00A0left</string>
     <string name="dayrun_done">%1$s\u00A0done</string>
     <string name="dayrun_time_spoken">About %1$s left, %2$s done</string>
     <plurals name="dayrun_span_hours">

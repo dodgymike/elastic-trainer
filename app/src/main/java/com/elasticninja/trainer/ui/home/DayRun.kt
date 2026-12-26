@@ -196,5 +196,11 @@ object DayRunPanelModel {
         return parts.ifEmpty { listOf(SpanUnit.SECONDS to 0) }
     }
 
+    /** Time left as spoken: whole minutes, rounded up so it never says less than is left; seconds only under a minute. */
+    fun spokenLeftParts(seconds: Int): List<Pair<SpanUnit, Int>> {
+        val t = seconds.coerceAtLeast(0)
+        return if (t < 60) spokenParts(t) else spokenParts((t + 59) / 60 * 60)
+    }
+
     private fun seconds(ms: Long) = (ms.coerceAtLeast(0) / 1000).toInt()
 }
