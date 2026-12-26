@@ -37,7 +37,8 @@ Exercise: `id`, `name`, `howTo` (required); `cues` (list), `kind` (`REPS` defaul
 Programme: `id`, `name`, `event`, `weeks`, `sessions` (required); `description`.
 Session: `id`, `week`, `day`, `title`, `items` (required); `focus`.
 Item: `exerciseId` (required); optional `sets`, `reps`, `holdSeconds`, `restSeconds`, which override the
-exercise defaults. Unknown fields are ignored.
+exercise defaults. Unknown fields are ignored (JSON nested deeper than 32 levels is rejected as invalid).
+Numbers that overflow (`1e400`, an Int above 2^31-1) are rejected.
 
 ## Limits
 
@@ -47,7 +48,8 @@ exercise defaults. Unknown fields are ignored.
 | `schemaVersion` | must be 1 |
 | Exercises / sessions | ≤ 500 / ≤ 1000 |
 | Items per session | ≤ 50 |
-| Exercise ids | not blank, unique; every item must reference one |
+| Exercise, session and programme ids | `^[A-Za-z0-9_-]{1,64}$` (ids are uploaded, so no free text); exercise and session ids unique; every item must reference an exercise |
+| Items per session | at least 1 (empty sessions are rejected) |
 | Any string | ≤ 2000 characters |
 | `weeks` | 1–52; each session's `week` within 1..weeks; `day` 1–7; session ids unique |
 | sets / reps / hold seconds | 1–20 / 1–200 / 1–600 |

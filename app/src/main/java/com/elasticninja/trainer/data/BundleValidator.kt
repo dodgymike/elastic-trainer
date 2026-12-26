@@ -11,12 +11,17 @@ object BundleValidator {
     const val MAX_STRING = 2000
     const val MAX_WEEKS = 52
     const val MAX_ERRORS = 20
+    const val MAX_DEPTH = 32
+    private val ID_PATTERN = Regex("^[A-Za-z0-9_-]{1,64}$")
 
     /** Returns the bundle and no errors, or null and up to [MAX_ERRORS] readable errors. */
     fun validate(json: String): Pair<ProgrammeBundle?, List<String>> {
         if (json.length > MAX_CHARS) return null to listOf("File is too large (limit $MAX_CHARS characters)")
+        if (nestingDepth(json) > MAX_DEPTH) return null to listOf("Not a valid programme file: nested too deeply")
         val bundle = try {
             AppJson.decodeFromString<ProgrammeBundle>(json)
+        } catch (e: StackOverflowError) {
+            return null to listOf("Not a valid programme file: nested too deeply")
         } catch (e: Exception) {
             return null to listOf("Not a valid programme file: ${e.message?.lineSequence()?.first()?.take(200) ?: "malformed JSON"}")
         }
@@ -25,6 +30,24 @@ object BundleValidator {
         }
         val errors = collectErrors(bundle)
         return if (errors.isEmpty()) bundle to emptyList() else null to errors.take(MAX_ERRORS)
+    }
+
+    /** Max [ / { nesting depth, ignoring string contents; stops early once past the limit. */
+    private fun nestingDepth(json: String): Int {
+        var depth = 0
+        var max = 0
+        var inString = false
+        var escaped = false
+        for (c in json) {
+            if (inString) {
+                if (escaped) escaped = false else if (c == '\\') escaped = true else if (c == '"') inString = false
+            } else when (c) {
+                '"' -> inString = true
+                '[', '{' -> { depth++; if (depth > max) max = depth; if (max > MAX_DEPTH) return max }
+                ']', '}' -> depth--
+            }
+        }
+        return max
     }
 
     private fun collectErrors(b: ProgrammeBundle): List<String> {
@@ -41,7 +64,7 @@ object BundleValidator {
         val p = b.programme
         if (b.exercises.size > MAX_EXERCISES) err("Too many exercises (${b.exercises.size}, limit $MAX_EXERCISES)")
         if (p.sessions.size > MAX_SESSIONS) err("Too many sessions (${p.sessions.size}, limit $MAX_SESSIONS)")
-        if (p.id.isBlank()) err("Programme id is blank")
+        if (!ID_PATTERN.matches(p.id)) err("Programme id must be 1-64 letters, digits, '-' or '_'")
         str("Programme id", p.id); str("Programme name", p.name)
         str("Programme event", p.event); str("Programme description", p.description)
         range("Programme weeks", p.weeks, 1, MAX_WEEKS)
@@ -49,7 +72,7 @@ object BundleValidator {
         val seen = HashSet<String>()
         for ((i, e) in b.exercises.withIndex()) {
             val label = if (e.id.isBlank()) "Exercise #${i + 1}" else "Exercise '${e.id.take(60)}'"
-            if (e.id.isBlank()) err("$label has a blank id")
+            if (!ID_PATTERN.matches(e.id)) err("$label id must be 1-64 letters, digits, '-' or '_'")
             else if (!seen.add(e.id)) err("Duplicate exercise id '${e.id.take(60)}'")
             str("$label id", e.id); str("$label name", e.name); str("$label howTo", e.howTo)
             str("$label muscleGroup", e.muscleGroup)
@@ -64,11 +87,12 @@ object BundleValidator {
         val sessionIds = HashSet<String>()
         for (s in p.sessions) {
             val label = "Session ${s.id.take(60)}"
-            if (s.id.isBlank()) err("A session has a blank id")
+            if (!ID_PATTERN.matches(s.id)) err("$label id must be 1-64 letters, digits, '-' or '_'")
             else if (!sessionIds.add(s.id)) err("Duplicate session id '${s.id.take(60)}'")
             str("$label id", s.id); str("$label title", s.title); str("$label focus", s.focus)
             if (s.week !in 1..p.weeks.coerceAtLeast(1)) err("$label has week ${s.week} outside 1..${p.weeks}")
             if (s.day !in 1..7) err("$label has day ${s.day} outside 1..7")
+            if (s.items.isEmpty()) err("$label has no items")
             if (s.items.size > MAX_ITEMS_PER_SESSION) err("$label has too many items (${s.items.size}, limit $MAX_ITEMS_PER_SESSION)")
             for (item in s.items) {
                 if (item.exerciseId !in seen) err("$label uses unknown exercise '${item.exerciseId.take(60)}'")
