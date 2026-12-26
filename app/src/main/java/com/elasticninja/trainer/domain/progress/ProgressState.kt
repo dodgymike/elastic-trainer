@@ -26,6 +26,8 @@ data class ProgressState(
     val own: Set<Int> = emptySet(),
     /** User-added achievements, in the order added. See [Achievements.addCustom]. */
     val custom: List<CustomAchievement> = emptyList(),
+    /** Day index -> pain log. On-device only: never part of the upload (ResultExport). See [PainLog]. */
+    val pain: Map<Int, PainEntry> = emptyMap(),
 ) {
     /**
      * The parsed start date; a getter, so it is never serialized. An impossible date (month 13, Feb 30) reads as
@@ -49,3 +51,7 @@ data class ProgressState(
 /** One user-added achievement: its text and whether it is ticked. */
 @Serializable
 data class CustomAchievement(val text: String = "", val on: Boolean = false)
+
+/** One day's pain log: each area 0-10, or null when not logged, plus a free-text note. */
+@Serializable
+data class PainEntry(val area1: Int? = null, val area2: Int? = null, val note: String = "")

@@ -1,5 +1,7 @@
 package com.elasticninja.trainer
 
+import android.content.pm.ApplicationInfo
+import android.os.Build
 import android.os.Bundle
 import android.graphics.Color
 import androidx.activity.ComponentActivity
@@ -17,6 +19,9 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        // D16: release builds keep pain scores out of the recent-apps thumbnail.
+        val debuggable = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !debuggable) setRecentsScreenshotEnabled(false)
         val container = (application as TrainerApplication).container
         container.ensureLoaded()
         setContent {

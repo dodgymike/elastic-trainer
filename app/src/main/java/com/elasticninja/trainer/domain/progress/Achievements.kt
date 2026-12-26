@@ -46,6 +46,10 @@ object Achievements {
     fun toggleCustom(state: ProgressState, index: Int): ProgressState =
         state.custom.getOrNull(index)?.let { setCustom(state, index, !it.on) } ?: state
 
+    /** Puts a removed goal back at [index] (clamped), for Undo. */
+    fun restoreCustom(state: ProgressState, index: Int, goal: CustomAchievement): ProgressState =
+        state.copy(custom = state.custom.toMutableList().also { it.add(index.coerceIn(0, it.size), goal) })
+
     fun removeCustom(state: ProgressState, index: Int): ProgressState {
         if (index !in state.custom.indices) return state
         return state.copy(custom = state.custom.filterIndexed { i, _ -> i != index })

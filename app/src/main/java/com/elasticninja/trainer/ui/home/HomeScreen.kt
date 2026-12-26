@@ -1,0 +1,354 @@
+package com.elasticninja.trainer.ui.home
+
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.elasticninja.trainer.R
+import com.elasticninja.trainer.model.v2.Mode
+import com.elasticninja.trainer.timer.TimerHub
+import com.elasticninja.trainer.ui.theme.TrainerColors
+import com.elasticninja.trainer.ui.theme.TrainerType
+import com.elasticninja.trainer.ui.theme.WeekMarker
+import com.elasticninja.trainer.ui.theme.WeekStyle
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+/**
+ * The v2 home: header, week tabs, day strip and the selected day's items (layout from the designer page).
+ * [onSelectionChanged] asks the app to pick the start screen again (the selection is no longer this programme).
+ */
+@Composable
+fun HomeScreen(vm: HomeViewModel, onSelectionChanged: () -> Unit) {
+    val state by vm.state.collectAsStateWithLifecycle()
+    val timer by TimerHub.state.collectAsStateWithLifecycle()
+    val snackbar = remember { SnackbarHostState() }
+    LifecycleResumeEffect(vm) { vm.onResume(); onPauseOrDispose { } }
+
+    val ready = (state as? HomeState.Ready)?.ui
+    val failed = stringResource(R.string.home_save_failed)
+    val retry = stringResource(R.string.home_retry)
+    val dropped = stringResource(R.string.home_change_dropped)
+    LaunchedEffect(ready?.dropped) {
+        if ((ready?.dropped ?: 0) > 0) snackbar.showSnackbar(dropped, withDismissAction = true, duration = SnackbarDuration.Long)
+    }
+    LaunchedEffect(ready?.failures) {
+        if (ready?.unsaved == true && ready.failures > 0) {
+            val r = snackbar.showSnackbar(failed, actionLabel = retry, withDismissAction = true, duration = SnackbarDuration.Long)
+            if (r == SnackbarResult.ActionPerformed) vm.retrySave()
+        }
+    }
+
+    Scaffold(containerColor = TrainerColors.Background) { pad ->
+        Box(Modifier.fillMaxSize().padding(pad)) {
+            when (val s = state) {
+                HomeState.Loading -> {
+                    val label = stringResource(R.string.home_loading)
+                    CircularProgressIndicator(Modifier.align(Alignment.Center).semantics { contentDescription = label }, color = TrainerColors.Accent)
+                }
+                HomeState.NotDesigner -> LaunchedEffect(Unit) { onSelectionChanged() }
+                HomeState.Empty -> Text(stringResource(R.string.home_empty), Modifier.align(Alignment.Center).padding(24.dp),
+                    style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+                HomeState.Unreadable -> Column(
+                    Modifier.align(Alignment.Center).padding(24.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Text(stringResource(R.string.home_unreadable), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+                    Button(onClick = vm::tryAgain, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.home_try_again)) }
+                }
+                is HomeState.Ready -> HomeContent(s.ui, vm, onSelectionChanged)
+            }
+            // The snackbar sits above the timer panel, so neither hides the other.
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                SnackbarHost(snackbar)
+                TimerPanelSlot(timer, Modifier.padding(12.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeContent(ui: HomeUi, vm: HomeViewModel, onSelectionChanged: () -> Unit) {
+    val fmt = rememberDayFormat()
+    val weekColor = WeekStyle.forWeek(ui.weekIndex + 1).color
+    var settingsOpen by rememberSaveable { mutableStateOf(false) }
+    LazyColumn(Modifier.fillMaxSize()) {
+        item(key = "header") {
+            Column(Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(ui.programme.title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+                    val gearState = stringResource(if (settingsOpen) R.string.home_settings_open else R.string.home_settings_closed)
+                    IconButton(onClick = { settingsOpen = !settingsOpen }, Modifier.size(48.dp).semantics { stateDescription = gearState }) {
+                        Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.home_settings), tint = TrainerColors.Text)
+                    }
+                }
+                Column(Modifier.padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (ui.setAside) Text(
+                        stringResource(R.string.home_set_aside),
+                        Modifier.fillMaxWidth().border(2.dp, TrainerColors.Accent, RoundedCornerShape(8.dp)).padding(12.dp)
+                            .semantics { liveRegion = LiveRegionMode.Polite },
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                    Text(countLine(ui, fmt), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.titleMedium)
+                    if (settingsOpen) SettingsSlot(ui.programme, ui.state, vm::edit, onProgrammeChanged = onSelectionChanged)
+                    TrailMapSlot(ui.programme, ui.state.done, ui.selectedDay.index, onSelectDay = vm::selectDay)
+                }
+            }
+        }
+        item(key = "weeks") { WeekTabs(ui, vm::weekTap) }
+        item(key = "sheet-top") {
+            Column(Modifier.background(TrainerColors.Surface).padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text(weekHead(ui), Modifier.padding(horizontal = 14.dp), style = MaterialTheme.typography.bodyLarge)
+                DayStrip(ui, weekColor, vm::selectDay)
+                DayHead(ui, fmt, vm::toggleMode, Modifier.padding(horizontal = 14.dp))
+                // Advice sits above the items, as on the page; its height changes animate.
+                PainAdviceSlot(ui.safety.copy, ui.state, ui.selectedDay, Modifier.padding(horizontal = 14.dp).animateContentSize())
+            }
+        }
+        items(ui.items, key = { "item-${ui.selectedDay.index}-${it.position}" }) { row ->
+            ItemCard(ui, row, weekColor, onTick = { vm.setTick(row.position, it) }, onEdit = vm::edit)
+        }
+        item(key = "sheet-bottom") {
+            Column(Modifier.background(TrainerColors.Surface).padding(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                PainLogSlot(ui.safety.copy, ui.state, ui.selectedDay, vm::edit)
+                DoneSection(ui.dayDone, vm::toggleDayDone)
+            }
+        }
+        item(key = "folds") {
+            Box(Modifier.padding(16.dp)) { ScoresAchievementsSafetySlot(ui.programme, ui.state, ui.safety.panel, vm::edit) }
+        }
+        item(key = "bottom-space") { Spacer(Modifier.height(96.dp)) }
+    }
+}
+
+@Composable
+private fun countLine(ui: HomeUi, fmt: (LocalDate) -> String): String = when {
+    ui.total > 0 && ui.completed == ui.total -> stringResource(R.string.home_count_all, ui.total)
+    ui.readyToRideFrom != null -> stringResource(R.string.home_count_ready, ui.completed, ui.total, fmt(ui.readyToRideFrom))
+    else -> stringResource(R.string.home_count, ui.completed, ui.total)
+}
+
+private fun weekHead(ui: HomeUi) = buildAnnotatedString {
+    if (ui.week.name.isNotBlank()) {
+        withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(ui.week.name); append('.') }
+        if (ui.week.text.isNotBlank()) append(' ')
+    }
+    append(ui.week.text)
+}
+
+/** Four tabs. The selected one has a filled marker, a heavier label and a bar on top, so it reads without colour. */
+@Composable
+private fun WeekTabs(ui: HomeUi, onTap: (Int) -> Unit) {
+    // Equal heights, so the selected tab always meets the sheet below.
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(horizontal = 8.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        ui.weeks.forEach { tab ->
+            val label = stringResource(R.string.home_week_label, tab.number, ui.weeks.size) +
+                if (tab.done) stringResource(R.string.home_week_done_label) else ""
+            Column(
+                Modifier.weight(1f).fillMaxHeight().heightIn(min = 64.dp)
+                    .background(if (tab.selected) TrainerColors.Surface else TrainerColors.SurfaceHigh, RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
+                    .selectable(selected = tab.selected, role = Role.Tab) { onTap(tab.index) }
+                    .clearAndSetSemantics { contentDescription = label; selected = tab.selected },
+            ) {
+                Box(Modifier.fillMaxWidth().height(3.dp).background(if (tab.selected) TrainerColors.Text else Color.Transparent))
+                Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    WeekMarker(tab.number, filled = tab.selected, size = 18.dp)
+                    Text(stringResource(R.string.home_week, tab.number), style = MaterialTheme.typography.titleMedium,
+                        fontWeight = if (tab.selected) FontWeight.Black else FontWeight.Medium)
+                    if (tab.done) Text(
+                        buildAnnotatedString {
+                            append(stringResource(R.string.home_week_done)); append(' ')
+                            withStyle(SpanStyle(color = TrainerColors.Done, fontWeight = FontWeight.Bold)) { append('✓') }
+                        },
+                        style = MaterialTheme.typography.labelMedium, color = TrainerColors.Text,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Seven cells: the day number, or a tick once done. The selected cell is outlined; today has a dot and a label. */
+@Composable
+private fun DayStrip(ui: HomeUi, color: Color, onSelect: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp).selectableGroup()) {
+        ui.days.forEach { d ->
+            val label = stringResource(R.string.home_day_label, d.number, d.day.title) +
+                (if (d.done) stringResource(R.string.home_day_done_label) else "") +
+                (if (d.isToday) stringResource(R.string.home_day_today_label) else "")
+            val shape = RoundedCornerShape(8.dp)
+            Column(
+                Modifier.weight(1f).heightIn(min = 60.dp)
+                    .then(if (d.selected) Modifier.background(TrainerColors.SurfaceHigh, shape).border(2.dp, TrainerColors.Text, shape) else Modifier)
+                    .selectable(selected = d.selected, role = Role.Tab) { onSelect(d.day.index) }
+                    .clearAndSetSemantics { contentDescription = label; selected = d.selected }
+                    .padding(vertical = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Box(
+                    Modifier.size(32.dp).then(if (d.done) Modifier.background(color, CircleShape) else Modifier.border(2.dp, color, CircleShape)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(if (d.done) "✓" else "${d.number}", fontWeight = FontWeight.Bold,
+                        color = if (d.done) TrainerColors.OnAccent else TrainerColors.Text, textAlign = TextAlign.Center)
+                }
+                if (d.isToday) {
+                    Spacer(Modifier.height(3.dp))
+                    Box(Modifier.size(4.dp).background(TrainerColors.Text, CircleShape))
+                    Text(stringResource(R.string.home_today), fontSize = 12.sp, lineHeight = 14.sp, color = TrainerColors.Text)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DayHead(ui: HomeUi, fmt: (LocalDate) -> String, onToggleMode: () -> Unit, modifier: Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(ui.selectedDay.title, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() })
+        val line = stringResource(if (ui.selectedIsToday) R.string.home_day_line_today else R.string.home_day_line, ui.weekIndex + 1, ui.dayNumber) +
+            (ui.selectedDate?.let { stringResource(R.string.home_day_line_date, fmt(it)) } ?: "") +
+            (if (ui.selectedDay.minutes > 0) stringResource(R.string.home_day_line_minutes, ui.selectedDay.minutes) else "")
+        Text(line, color = TrainerColors.TextMuted)
+        Text(stringResource(R.string.home_training_at), style = MaterialTheme.typography.labelLarge)
+        SingleChoiceSegmentedButtonRow {
+            listOf(Mode.HOME to R.string.home_mode_home, Mode.GYM to R.string.home_mode_gym).forEachIndexed { i, (m, label) ->
+                SegmentedButton(
+                    selected = ui.mode == m,
+                    onClick = { if (ui.mode != m) onToggleMode() },
+                    shape = SegmentedButtonDefaults.itemShape(i, 2),
+                    colors = SegmentedButtonDefaults.colors(
+                        activeContainerColor = TrainerColors.Text, activeContentColor = Color.White,
+                        inactiveContainerColor = TrainerColors.Surface, inactiveContentColor = TrainerColors.Text,
+                    ),
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) { Text(stringResource(label)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DoneSection(done: Boolean, onToggle: () -> Unit) {
+    if (done) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.home_day_done), Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                style = MaterialTheme.typography.titleLarge, color = TrainerColors.Done)
+            OutlinedButton(onClick = onToggle, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.home_undo)) }
+        }
+    } else {
+        Button(onClick = onToggle, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.home_mark_done)) }
+    }
+}
+
+@Composable
+private fun ItemCard(ui: HomeUi, row: ItemRow, color: Color, onTick: (Boolean) -> Unit, onEdit: ProgressEdit) {
+    val name = row.text?.name ?: row.item.exerciseKey
+    Column(Modifier.background(TrainerColors.Surface).padding(horizontal = 14.dp)) {
+        HorizontalDivider(color = TrainerColors.Track)
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                .toggleable(value = row.ticked, role = Role.Checkbox, onValueChange = onTick)
+                .padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Checkbox(checked = row.ticked, onCheckedChange = null, colors = CheckboxDefaults.colors(checkedColor = color))
+            Spacer(Modifier.width(12.dp))
+            Text(name, Modifier.weight(1f), fontWeight = FontWeight.Bold,
+                color = if (row.ticked) TrainerColors.TextMuted else TrainerColors.Text)
+            Text(row.item.dose.replaceFirst(", ", "\n"), style = TrainerType.Stat.copy(fontSize = MaterialTheme.typography.titleMedium.fontSize),
+                textAlign = TextAlign.End, modifier = Modifier.padding(start = 8.dp))
+        }
+        if (row.exercise != null) {
+            Column(Modifier.padding(start = 48.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.exercise.diagramKey?.let { DiagramSlot(it, ui.mode, ui.loaded.poses, name) }
+                // ET-42 wires Start timer to the timer service.
+                DayCardDetailsSlot(ui.programme, ui.selectedDay, row.position, row.item, row.exercise, ui.mode, ui.state,
+                    onStartTimer = {}, onEdit = onEdit)
+            }
+        }
+    }
+}
+
+/** Short weekday, day and month in the phone's locale, like the page's toLocaleDateString. */
+@Composable
+private fun rememberDayFormat(): (LocalDate) -> String {
+    val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    return remember(locale) {
+        val f = DateTimeFormatter.ofPattern(android.text.format.DateFormat.getBestDateTimePattern(locale, "EEEdMMM"), locale)
+        val g: (LocalDate) -> String = { it.format(f) }
+        g
+    }
+}

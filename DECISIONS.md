@@ -103,6 +103,23 @@ Numbered, dated, append-only.
   queue empties, and the service holds one count for the whole of a rep-counted work step (`timer/FocusPlan`),
   because a 3 s rep pace is longer than the linger and music would otherwise dip on every rep. Rests and timed
   holds use per-cue focus plus the linger. `pendingResults` keeps the last 50 runs.
+- **D17 (2026-12-26) Trail map spacing (ET-39).** The page's week-1 row puts adjacent days about 22dp apart on a
+  380dp map, too close for a 48dp touch target. `TrailLayout` widens the rows (week 1 spans 110 to 510 page units,
+  later weeks fan out to 35..585) so neighbours are at least 40dp apart, and draws markers at radius 14 instead
+  of 11. This is a deliberate deviation from the page for touch accuracy. Taps pick the nearest day within 24dp
+  (measured in pixels), more than 6 weeks or 7 days shrink the marker and the per-day slope so markers never touch.
+  At 360dp wide week 1 is about 35dp apart (40dp at 380dp); taps still resolve to the nearest marker. TalkBack
+  nodes are Buttons of up to 48dp that can overlap; nothing relies on them not overlapping. Selection is spoken
+  in the state text ("Selected, ..."), never via selected/checked flags, which would announce a toggle.
+- **D15 (2026-12-26) Score cell input (ET-43).** The cell filters as you type, so what is shown is what is stored:
+  ',' becomes '.', only digits and one '.' are kept (no minus; the page has min=0), and an edit that would pass
+  8 characters is rejected, not truncated. Stored text must still match `^-?(\d+(\.\d+)?|\.\d+)([eE][+-]?\d+)?$`
+  and be finite, else "". "1." stores "1" and settles to "1" when focus leaves. A focused field ignores the stored
+  value (saves arrive late from IO and must not eat keystrokes); an unfocused one shows it. The domain still
+  handles negatives. The UI stops offering "add" at 100 own goals (soft cap; the domain has none). `recordTestScore`
+  takes an optional `position` so the timer ticks the opened item; without it the first feeding item is ticked.
+  Custom goal rows are not keyed: CustomAchievement has no id and the rows hold no local state, so index order is
+  safe; adding an id would change the stored shape for no gain.
 - **D14 (2026-12-26) Programme catalog, per-programme storage and the v1 upgrade (ET-34, with ET-19).**
   - `ProgrammeCatalog` lists the 28-day designer programme (the default, when its asset loads) and the v1
     5-week bundle (flagged with a caution, reason in a string resource). Without the handover only the 5-week
@@ -140,6 +157,16 @@ Numbered, dated, append-only.
     results and overrides in user.json, since results feed the upload export.
   - Timer results retry failed saves with backoff (5 s doubling to 60 s). A run is filed under the programme
     selected when it is saved, not when it started; carrying the programme id is follow-up ET-50.
+- **D16 (2026-12-26) Pain data stays private on screen (ET-41).** Release builds call
+  `setRecentsScreenshotEnabled(false)` on API 33+ so the recent-apps thumbnail never shows pain scores
+  (owner default; debug builds keep thumbnails so screenshots and testing still work; checked with
+  FLAG_DEBUGGABLE, so no BuildConfig is needed). The advice banner is not a live region: when stop advice
+  appears, TalkBack hears only a generic "Stop for today. Check the advice.", never an area or score;
+  the full advice is read only when the user moves focus to it. Stored pain entries are cleaned on load
+  (scores clamped to 0-10, negatives dropped, note capped at 1000 without splitting a surrogate pair); entries
+  for days the programme no longer has are kept, as done days and weights are, so a shortened re-import never
+  deletes notes. The note field asks the keyboard not to learn from it (IME_FLAG_NO_PERSONALIZED_LEARNING,
+  autocorrect off).
   - Amended (ET-52, 2026-12-26): "Clear all" now follows the page's "clear everything". It removes every tick,
     score, note and saved result: v2 progress files are deleted (so the v2 start date is blank again, as on the
     page) and user.json loses its results and gets today as its start date. The event date and the pace/rest
@@ -158,3 +185,22 @@ Numbered, dated, append-only.
     makes the journal stale, and it is deleted.
     The journal cap is one byte limit, `BundleValidator.MAX_CHARS * 3` + 1 MB for the user state, checked on
     the UTF-8 bytes at write and at replay.
+  - Amended (ET-51, 2026-12-26): a timer run carries the programme id selected when it started
+    (`CompletedRun.programmeId`, passed to `TimerService.start`) and is filed under it even if the selection
+    changed before the save. An empty or no-longer-catalogued id falls back to the current selection (logged
+    without data). The id is not an upload field; `ResultExport.UPLOAD_FIELDS` is unchanged.
+- **D18 (2026-12-26) Exercise diagrams: side by side, steady size, darker greys (ET-38).**
+  `ui/components/ExerciseDiagram` draws the pose asset like the designer page's SVG, with these choices:
+  - `animate` defaults to false because the page draws the frames side by side and never animates them.
+    Opting in shows both frames in one slot: a hard cut (150 ms fade) every 1.5 s, the current frame
+    number underneath, a stop on frame 2 after 3 cycles, and tap to pause/resume (replay once finished).
+    With "Remove animations" on (animator scale 0, watched live) it falls back to side by side.
+  - The layout always reserves two slots, at most 308 dp wide (2 x 150 + 8, the page's maximum) and
+    `maxHeight` (160 dp) high, centred; a single frame takes the left slot. Every diagram is the same
+    size whatever its frame count, and two frames are numbered "1" and "2" underneath.
+  - Colours differ from the page for contrast on the cell background (#E6EEF4): far limbs and the ground
+    line #728B9B (page #8BA3B3 and #B3C6D3, both under 3:1), props the theme outline #5F7888 (page
+    #6D8594). A unit test checks 3:1. Weights are drawn after the near arm, not with the other props,
+    so a held weight is not hidden behind the hand.
+  - `contentDescription` is required but nullable (null = decorative, hidden from TalkBack); two-frame
+    diagrams get "2 steps. " in front, and callers describe the start and end positions in plain words.

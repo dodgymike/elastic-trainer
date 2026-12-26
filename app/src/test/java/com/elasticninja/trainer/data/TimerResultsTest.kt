@@ -35,6 +35,24 @@ class TimerResultsTest {
         assertEquals(95, saved.activeSeconds)
     }
 
+    @Test fun aRunIsFiledUnderTheProgrammeItStartedIn() = runTest {
+        var selected = "A"
+        val sink = TimerResults(repo, knownProgramme = { it in setOf("A", "B") }) { selected }
+        val started = run.copy(programmeId = "A")
+        selected = "B" // switched between the run finishing and its save
+        assertTrue(sink.persist(started))
+        assertEquals("A", repo.data.value!!.user.results.single().programmeId)
+    }
+
+    @Test fun anUnknownProgrammeFallsBackToTheSelectionAndLogsNoData() = runTest {
+        val logs = mutableListOf<String>()
+        val sink = TimerResults(repo, { logs += it }, knownProgramme = { false }) { "B" }
+        assertTrue(sink.persist(run.copy(programmeId = "gone-programme")))
+        assertEquals("B", repo.data.value!!.user.results.single().programmeId)
+        assertEquals(1, logs.size)
+        assertFalse(logs.single().contains("gone-programme"))
+    }
+
     @Test fun collectorAcknowledgesOnlyAfterASave() = runTest {
         val sink = TimerResults(repo) { "d28" }
         val runs = MutableStateFlow(listOf(run))
