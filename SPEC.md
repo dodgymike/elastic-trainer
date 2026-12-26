@@ -55,8 +55,9 @@
 
 ### EPIC REDESIGN — Redesign from the designer handover
 
-- [~] ET-56 · Build: release build with R8 and a local signing config — build, P2, in progress
+- [x] ET-56 · Build: release build with R8 and a local signing config — build, P2
   A release APK for the owner's phone: R8/minify with keep rules verified (kotlinx.serialization, the timer service), signing from a gitignored keystore.properties when present (never committed), versionCode/versionName, and a scripts/release.sh. The keystore itself is the owner's to create.
+  _Proof: ./gradlew assembleRelease testDebugUnitTest lintVitalRelease -Phandover.page=<local page>_
 - [x] ET-41 · UI: pain log and advice banner — ui, P1
   Depends on: ET-24, ET-37.
   _Proof: ./gradlew testDebugUnitTest lintVitalRelease -Phandover.page=<local page>_
