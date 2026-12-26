@@ -6,7 +6,8 @@ own design is `backend/DESIGN.md`. Changes need both sides to agree, and anythin
 leaves the phone needs a DECISIONS.md entry.
 
 Hosting (backend design): AWS eu-west-1, Go on Lambda behind API Gateway, DynamoDB, KMS for token
-signing, Terraform. The public base URL is not chosen yet.
+signing, Terraform. Base URLs: `https://api.trainer.elasticninja.com` (live) and
+`https://api.trainer-dev.elasticninja.com` (testing); neither exists yet.
 
 ## 1. Rules for the repo
 
@@ -32,7 +33,7 @@ Google ID token and then issues its own tokens.
 
 ### Refreshing: `POST /v1/auth/refresh { "refreshToken" }`
 
-Refresh tokens are opaque, stored hashed, and rotate in generations within a family.
+Refresh tokens are opaque and never stored; the server keeps only the family's current generation. They rotate in generations within a family.
 
 - a. A bad MAC, an unknown family or an expired family: 401, nothing changes.
 - b. The current generation: move to the next generation and return the new pair.
