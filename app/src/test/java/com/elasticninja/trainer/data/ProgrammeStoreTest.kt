@@ -352,7 +352,71 @@ class ProgrammeStoreTest {
         assertEquals(1, repo.data.value!!.user.results.size)
         assertTrue(File(dir, "progress-d28.json").exists())
         assertTrue(clearAllProgress(s, repo, confirm = true))
-        assertTrue(repo.data.value!!.user.results.isEmpty() && repo.data.value!!.user.overrides.isEmpty())
+        assertTrue(repo.data.value!!.user.results.isEmpty())
+        assertEquals("overrides are preferences, kept", 1, repo.data.value!!.user.overrides.size)
         assertEquals(emptyList<String>(), progressFilesIn(dir))
+    }
+
+    // --- ET-52: repeated read failures ---
+
+    private class FlakyReads : FileOps by RealFileOps {
+        var fail = false
+        override fun readText(file: File): String = if (fail) throw java.io.IOException("busy") else RealFileOps.readText(file)
+    }
+
+    @Test fun threeReadFailuresInARowQuarantineTheFileAndStartFresh() = runTest {
+        val ops = FlakyReads()
+        val s = store(ops)
+        s.save(programme(), ProgrammeProgress(full))
+        ops.fail = true
+        repeat(2) {
+            assertEquals(full, s.load(programme()).state)
+            assertTrue(File(dir, "progress-d28.json").exists())
+            assertFalse(s.save(programme(), ProgrammeProgress(ProgressState())))
+        }
+        val before = s.writeError.value!!.id
+        assertEquals(ProgressState(programmeId = "d28"), s.load(programme()).state)
+        val err = s.writeError.value!!
+        assertNotEquals(before, err.id)
+        assertTrue(err.message, err.message.contains("set aside"))
+        assertFalse(File(dir, "progress-d28.json").exists())
+        assertTrue(quarantine.list()!!.any { it.startsWith("progress-d28.json.corrupt-") })
+        assertTrue("saving is safe again", s.save(programme(), ProgrammeProgress(full.copy(done = setOf(1)))))
+    }
+
+    @Test fun aGoodReadResetsTheFailureCount() = runTest {
+        val ops = FlakyReads()
+        val s = store(ops)
+        s.save(programme(), ProgrammeProgress(full))
+        repeat(2) {
+            ops.fail = true
+            s.load(programme()); s.load(programme())
+            ops.fail = false
+            assertEquals(full, s.load(programme()).state)
+        }
+        assertTrue(File(dir, "progress-d28.json").exists())
+        assertNull(quarantine.list())
+    }
+
+    @Test fun aMissingFileResetsTheFailureCountAndASecurityErrorCountsAsAReadFailure() = runTest {
+        var error: Exception? = null
+        val ops = object : FileOps by RealFileOps {
+            override fun readText(file: File): String = error?.let { throw it } ?: RealFileOps.readText(file)
+        }
+        val s = store(ops)
+        s.save(programme(), ProgrammeProgress(full))
+        error = java.io.IOException("busy")
+        s.load(programme()); s.load(programme())
+        val f = File(dir, "progress-d28.json")
+        val saved = f.readText()
+        f.delete()
+        s.load(programme()) // missing: the count starts again
+        f.writeText(saved)
+        s.load(programme())
+        assertTrue("one failure after the reset is not three in a row", f.exists())
+        error = SecurityException("denied")
+        s.load(programme()); s.load(programme())
+        assertFalse(f.exists())
+        assertTrue(s.writeError.value!!.message.contains("set aside"))
     }
 }

@@ -2,6 +2,7 @@ package com.elasticninja.trainer
 
 import android.app.Application
 import android.content.Context
+import android.util.Log
 import com.elasticninja.trainer.data.FileTrainerRepository
 import com.elasticninja.trainer.data.ProgrammeCatalog
 import com.elasticninja.trainer.data.ProgrammeStore
@@ -65,10 +66,18 @@ class AppContainer(context: Context) {
         return programmeStore.selectedEntry(catalog(), hasV1Results).id
     }
 
-    /** "Clear all" (D11): every programme's progress plus v1 results and overrides. Nothing unless [confirm]. */
-    suspend fun clearAllProgress(confirm: Boolean): Boolean = clearAllProgress(programmeStore, repository, confirm)
+    /**
+     * "Clear all" like the page's "clear everything" (D11, D14 amended by ET-52): removes every tick, score, note
+     * and saved result plus old copies (quarantined, temp, a leftover import journal), resets the start date to
+     * today, keeps the event date and the pace/rest overrides. Timer runs that finished before the clear are
+     * acknowledged unsaved. Nothing unless [confirm].
+     */
+    suspend fun clearAllProgress(confirm: Boolean): Boolean {
+        if (!confirm) return false
+        return timerResults.clearing(System.currentTimeMillis()) { clearAllProgress(programmeStore, repository, confirm = true) }
+    }
 
-    private val timerResults = TimerResults(repository, ::selectedProgrammeId)
+    private val timerResults = TimerResults(repository, { Log.w("TimerResults", it) }, ::selectedProgrammeId)
     private val collecting = AtomicBoolean(false)
 
     fun ensureLoaded() {
