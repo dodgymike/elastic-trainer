@@ -85,3 +85,23 @@ Numbered, dated, append-only.
   values with no collector; they are in memory only until ET-34 persists them. The wake lock is re-acquired
   for the time left after every command. The voice ducks music like the tones (navigation-guidance speech,
   transient may-duck focus while lines play), and pause, reset and close flush it.
+- **D14 (2026-12-26) Programme catalog, per-programme storage and the v1 upgrade (ET-34, with ET-19).**
+  - `ProgrammeCatalog` lists the 28-day designer programme (the default, when its asset loads) and the v1
+    5-week bundle (flagged with a caution, reason in a string resource). Without the handover only the 5-week
+    plan exists and is selected. The choice is saved in `programmes/selection.json`; an automatic choice is not
+    saved, so a later build with the handover still defaults to the 28-day programme.
+  - v2 progress lives in one file per programme id (`programmes/progress-<id>.json`, a hashed name for any
+    other id): `ProgressState` stored opaquely with AppJson, plus a content hash, per-day item-key signatures
+    and the mode (home/gym). Decoding is lenient: a field that fails is retried entry by entry, then dropped
+    to its default. When the content hash changes, ticks are cleared only for days whose item keys changed
+    (ticks are item positions); done days, weights and the rest are kept. Clearing needs `confirm = true`.
+  - The v1 plan's progress stays in `user.json`. On load, `V1Migration` moves bare-id overrides under the
+    bundle's programme id (keyed values win field by field); dates and results are untouched. Overrides are
+    saved as `programme:exercise` and the first keyed write inherits the bare value.
+  - Import writes one journal file (bundle + user) whose rename is the commit point; the next load finishes
+    a committed import, so a crash between the two file moves no longer resets the dates. Every rename is
+    followed by a directory fsync (best effort where the platform refuses). Write errors carry an id, so the
+    same failure twice shows twice.
+  - Timer runs from `TimerHub` are stored as results under the selected programme (run id = result id, so a
+    retry never duplicates) and rest edits as keyed overrides, each acknowledged only after a durable save.
+    Ticking the matching day item is left to the v2 screens, which can map a run's groupId to an item.

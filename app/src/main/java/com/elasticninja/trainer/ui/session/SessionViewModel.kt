@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.elasticninja.trainer.audio.SpeechCues
 import com.elasticninja.trainer.audio.Voice
 import com.elasticninja.trainer.data.TrainerRepository
+import com.elasticninja.trainer.data.WriteError
 import com.elasticninja.trainer.engine.EngineEvent
 import com.elasticninja.trainer.engine.ExerciseLogs
 import com.elasticninja.trainer.engine.EngineState
@@ -59,9 +60,10 @@ class SessionViewModel(
 ) : ViewModel() {
 
     private val data = repository.data.value
+    private val programmeId = data?.bundle?.programme?.id.orEmpty()
     private val session = data?.bundle?.programme?.sessions?.firstOrNull { it.id == sessionId }
     private val plan: List<PlanItem> =
-        if (data != null && session != null) SessionPlanner.plan(session, data.exercisesById, data.user.overrides)
+        if (data != null && session != null) SessionPlanner.plan(session, data.exercisesById, data.user.overrides, programmeId)
         else emptyList()
 
     /** Null if the session is missing or empty. */
@@ -71,14 +73,14 @@ class SessionViewModel(
     val engineState: StateFlow<EngineState?> = _engineState.asStateFlow()
 
     /** Last persistence failure from the repository, shown as a snackbar. */
-    val writeError: StateFlow<String?> = repository.writeError
+    val writeError: StateFlow<WriteError?> = repository.writeError
 
     private val _ui = MutableStateFlow<RunnerUi?>(null)
     val ui: StateFlow<RunnerUi?> = _ui.asStateFlow()
 
     private val startedAtEpochMs = wallClock()
     private val cues = SpeechCues()
-    // Persisted per exerciseId; only used to merge both fields into one saved override.
+    // Keyed like the saved overrides (SessionPlanner.overrideKey); only used to merge both fields into one save.
     private val repOverride = mutableMapOf<String, Double>()
     private val restOverride = mutableMapOf<String, Int>()
     private var lastRepAtPhaseMs = 0L
@@ -134,7 +136,7 @@ class SessionViewModel(
         if (item.exercise.kind != ExerciseKind.REPS) return
         // The engine's own PlanItem, so a repeated exercise shows the value this index really uses.
         val next = SessionText.stepRep(item.repSeconds, delta)
-        repOverride[item.exercise.id] = next
+        repOverride[SessionPlanner.overrideKey(programmeId, item.exercise.id)] = next
         e.setRepSeconds(next)
         persist(item.exercise.id) { it.copy(repSeconds = next) }
         publish()
@@ -144,7 +146,7 @@ class SessionViewModel(
         val e = engine ?: return
         val item = e.state.item ?: return
         val next = SessionText.stepRest(item.restSeconds, delta)
-        restOverride[item.exercise.id] = next
+        restOverride[SessionPlanner.overrideKey(programmeId, item.exercise.id)] = next
         e.setRestSeconds(next)
         persist(item.exercise.id) { it.copy(restSeconds = next) }
         publish()
@@ -207,12 +209,12 @@ class SessionViewModel(
     /** True once the result is durably saved (now or earlier). */
     private suspend fun save(completed: Boolean): Boolean {
         val e = engine ?: return false
-        val d = data ?: return false
+        if (data == null) return false
         return saveLock.withLock {
             if (saved) return@withLock true
             val result = SessionResult(
                 id = UUID.randomUUID().toString(),
-                programmeId = d.bundle.programme.id,
+                programmeId = programmeId,
                 sessionId = sessionId,
                 startedAtEpochMs = startedAtEpochMs,
                 finishedAtEpochMs = wallClock(),
@@ -231,12 +233,14 @@ class SessionViewModel(
     }
 
     private fun persist(exerciseId: String, change: (TimingOverride) -> TimingOverride) {
-        val current = repository.data.value?.user?.overrides?.get(exerciseId) ?: TimingOverride()
+        val overrides = repository.data.value?.user?.overrides.orEmpty()
+        val current = SessionPlanner.override(overrides, programmeId, exerciseId) ?: TimingOverride()
+        val key = SessionPlanner.overrideKey(programmeId, exerciseId)
         val updated = change(current).let {
-            it.copy(repSeconds = repOverride[exerciseId] ?: it.repSeconds, restSeconds = restOverride[exerciseId] ?: it.restSeconds)
+            it.copy(repSeconds = repOverride[key] ?: it.repSeconds, restSeconds = restOverride[key] ?: it.restSeconds)
         }
         viewModelScope.launch {
-            runCatching { withContext(NonCancellable) { repository.saveOverride(exerciseId, updated) } }
+            runCatching { withContext(NonCancellable) { repository.saveOverride(programmeId, exerciseId, updated) } }
                 .onFailure { Log.e(TAG, "Could not save timing", it) }
         }
     }
