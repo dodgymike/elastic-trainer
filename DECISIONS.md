@@ -360,3 +360,37 @@ Numbered, dated, append-only.
     when one label wraps.
   - Not unit-tested: the per-timer reset of a stepper's live region (`key(timer.tag)`) is Compose state and the
     project has no Compose UI test setup, so it is left to review.
+- **D25 (2026-12-26) Swipe between exercises (ET-54).** The owner asked to swipe between exercises with how much
+  time and how many exercises are done and left. Exercises now shows one exercise per page (`HorizontalPager`) under
+  the week selector, day strip, day head with Home/Gym, the stop advice and Run whole day (or its "off" note), which
+  stay outside the pages; the vertical list of cards is gone. The page logic is pure and unit-tested
+  (`ExercisePager`); `DayCard`, the slots and the timers are unchanged.
+  - The indicator over the pager reads "Exercise 3 of 6", "2 done · 4 left" and "about 12 min left", between 56dp
+    previous and next buttons (TalkBack users cannot swipe a pager reliably), with one segment per exercise: filled
+    once ticked, taller with a dark outline for the one shown, and a tap jumps there (each segment is a 48dp-tall tab
+    with "Go to exercise N: name", plus ", done" and ", showing"). In landscape the three run on one line. Done and
+    left count every item of the day, as How it went's "N of M exercises ticked" does.
+  - Time left adds up the unticked items with the day run's figures (D22): for each item a day run takes, its
+    get-ready plus its timer's own length, so with nothing ticked it matches the Run whole day button. A count-up test
+    counts its cap (the dose's "up to" time) without a get-ready; rest, pack and text-only items count 0. Rounded up
+    to whole minutes, hidden at 0.
+  - The indicator's text is one polite live region ("Exercise 3 of 6: name. 2 done, 4 left, about 12 minutes left";
+    "Day summary." on the last page). It is live only for 1.5 s after a page settles, so a page change is spoken once
+    and a tick on the same page (which updates the counts at once) is not; it is never live during a whole-day run on
+    that day, whose panel is the one that speaks (D23). Checked with TalkBack on the emulator by counting speech
+    requests (page change: spoken; tick: nothing), not by ear.
+  - A summary page follows the last exercise: what is still to do, Mark day as done (or the day-done state) and Log
+    how it went, which now shows before the day is done too. Done, left and minutes stay in the indicator above it.
+  - The page opened: the first unticked item (the summary when all are ticked) when a day is opened from Progress or
+    the trail map (D24's fresh Exercises); otherwise the page each day was left on, kept per day in a saveable map
+    (rotation, tab changes and process restore). After a single card's timer ticks its item the pager moves to the
+    next unticked item after it (else the first unticked one, else the summary), once per run and only on that day
+    (`HomeViewModel.timerItem`). While a whole-day run on that day is open the pager follows its exercise, including
+    the get-ready before it, and shows the summary when the run ends (`runDay`).
+  - Layout: one vertical scroll holds the head, the indicator and the pager, whose height is the screen less the
+    indicator (at least 40% of it). Dragging a page up first scrolls the head away, so the indicator ends up pinned
+    over the page; each page scrolls on its own after that (large fonts, landscape, an open timer's room at the foot).
+    Landscape keeps the two-column card inside each page. While stop advice shows, each page starts with the "stop
+    advice is at the top" notice; "Show me" scrolls the head back and focuses the advice, so `ExercisesRow` and its
+    computed row index are gone (the advice is always in the head).
+  - Debug preview: `--ei page N` opens that page of the first day shown, until a day is opened afresh.
