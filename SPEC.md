@@ -93,7 +93,7 @@
 - [x] ET-22 · Data: extract the 28-day programme from the designer page — data, P1
   Acceptance: scripts/extract-handover.mjs evaluates only the data slice in a Node vm; output is assets/programmes/first-chair-28d.json plus assets/diagrams/first-chair-poses.json; a JVM test checks 4 weeks x 7 days, every exercise key resolves, and the doses match.
   _Proof: bash scripts/test-handover-extractor.sh && ./gradlew testDebugUnitTest_
-- [ ] ET-48 · Session: Run whole day chains the cards hands-free with overall timing — session, P2
+- [~] ET-48 · Session: Run whole day chains the cards hands-free with overall timing — session, P2, in progress
   Depends on: ET-42.
 - [x] ET-50 · Timer: audio focus and pending-result polish from the ET-35 review — audio, P2
   - cap pendingResults (e.g. the last 50) or make acknowledge a required consumer step
@@ -148,8 +148,9 @@
 - [x] ET-29 · Engine: compile TimerPlan onto SessionEngine, keeping rep counting — engine, P1
   Step labels, isWork, skippable get-ready, trailing easy step, overrides keyed programme:exercise; replaying every timed dose matches. Depends on: ET-23.
   _Proof: ./gradlew testDebugUnitTest --tests '*StepCompilerTest*'_
-- [~] ET-42 · UI: timer panel in both styles; retire the old session runner — ui, P1, in progress
+- [x] ET-42 · UI: timer panel in both styles; retire the old session runner — ui, P1
   Keep-screen-on toggle default on. Depends on: ET-25, ET-35, ET-37.
+  _Proof: ./gradlew testDebugUnitTest lintVitalRelease -Phandover.page=<local page>_
 - [x] ET-31 · Domain: day progress rules — domain, P1
   Ticks/done, mark day done, firstOpen, openStart, week tap, 28-day count, weekDone days 1-6, Ready to ride from, Last time. Depends on: ET-28.
   _Proof: ./gradlew testDebugUnitTest --tests '*DayProgressTest*'_
