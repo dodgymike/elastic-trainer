@@ -58,8 +58,9 @@
   Backup rules updated (D11); a test that pain scores, notes, weights, name and custom achievements never appear in the upload export. Depends on: ET-34.
 - [ ] ET-38 · UI: exercise diagrams on Compose Canvas — ui, P1
   Depends on: ET-22, ET-37.
-- [~] ET-35 · Timer: controller running exercises on TimerPlan with rep voice — audio, P1, in progress
+- [x] ET-35 · Timer: controller running exercises on TimerPlan with rep voice — audio, P1
   A finished run ticks the exercise (rep runs too, 20 s default rest, adjustable); records SessionResult. Depends on: ET-23, ET-25, ET-29, ET-30.
+  _Proof: adb shell am start-foreground-service -n com.elasticninja.trainer/.timer.TimerService -a com.elasticninja.trainer.timer.START --es demo reps (screen off: reps counted and spoken; +300 rest extends the wake lock; pause flushes speech)_
 - [x] ET-28 · Model: programme model v2 and loader — model, P1
   A parity test against the generated programme for all 28 days; gym falls back to home; doses parsed via DosePlanner. Depends on: ET-22, ET-23.
   _Proof: ./gradlew testDebugUnitTest --tests '*HandoverProgrammeLoaderTest*'_
@@ -81,6 +82,12 @@
   _Proof: bash scripts/test-handover-extractor.sh && ./gradlew testDebugUnitTest_
 - [ ] ET-48 · Session: Run whole day chains the cards hands-free with overall timing — session, P2
   Depends on: ET-42.
+- [ ] ET-50 · Timer: audio focus and pending-result polish from the ET-35 review — audio, P2
+  - cap pendingResults (e.g. the last 50) or make acknowledge a required consumer step
+  - hold speech focus 1-2 s after the queue empties, instead of per line, so music does not pump on every rep
+  - one shared focus holder for Beeper and Speaker, checking on a device that a tone is not ducked under speech
+  - an EngineCore test for msUntilNextCue after a stop/start cycle
+  Depends on: ET-35.
 - [~] ET-33 · Domain: test scores and achievements — domain, P2, in progress
   Change column, test columns weeks 1/2/4, 6 auto + 6 own + custom. Depends on: ET-31.
 - [x] ET-25 · Timer: keep timing and beeping with the screen locked — engine, P1
