@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings (ET-44). Generic UI text only. -->
+<resources>
+    <string name="settings_title">Settings</string>
+    <string name="settings_name">Your name (optional)</string>
+    <string name="settings_name_help">Shown in the title. Kept on this phone only.</string>
+    <string name="settings_title_with_name">%1$s, %2$s</string>
+    <string name="settings_start">Start date (optional)</string>
+    <string name="settings_start_help">Puts real dates on the days.</string>
+    <string name="settings_start_none">Not set</string>
+    <string name="settings_start_ready">Ready to ride from %1$s</string>
+    <string name="settings_start_set">Set start date</string>
+    <string name="settings_start_change">Change start date</string>
+    <string name="settings_start_remove">Remove start date</string>
+    <string name="settings_start_removed">Start date removed.</string>
+    <string name="settings_start_saved">Start date set to %1$s.</string>
+    <string name="settings_save">Save</string>
+    <string name="settings_cancel">Cancel</string>
+    <string name="settings_programme">Programme</string>
+    <string name="settings_programme_help">Progress is kept separately for each programme.</string>
+    <string name="settings_programme_selected">Selected</string>
+    <string name="settings_programme_switched">Programme changed.</string>
+    <string name="settings_programme_failed">Couldn\'t change the programme. Try again.</string>
+    <string name="settings_caution_title">Switch to this programme?</string>
+    <string name="settings_caution_body">It asks more of your legs than the default programme. Choose it only if jumping and landing already feel comfortable for you. If you aren\'t sure it suits you, ask a qualified professional first.</string>
+    <string name="settings_caution_yes">Switch programme</string>
+    <string name="settings_caution_no">Stay on current</string>
+    <string name="settings_caution_banner">%1$s You chose this programme. You can switch back in Settings.</string>
+    <string name="settings_screen_on">Keep the screen on while a timer runs</string>
+    <string name="settings_import">Import a programme file</string>
+    <string name="settings_import_help">A JSON programme file replaces the 5-week programme or the file you imported before. Saved results are kept.</string>
+    <string name="settings_clear">Clear all progress</string>
+    <string name="settings_clear_title">Clear all progress?</string>
+    <string name="settings_clear_body">This removes every tick, score, note and saved result on every programme, and the start date. Your name and settings stay. It can\'t be undone.</string>
+    <string name="settings_clear_yes">Clear all</string>
+    <string name="settings_clear_done">All progress cleared.</string>
+    <string name="settings_clear_failed">Couldn\'t clear everything. Try again.</string>
+    <string name="settings_change_programme">Change programme…</string>
+</resources>

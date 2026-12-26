@@ -98,6 +98,10 @@ data class UserState(
     val results: List<SessionResult> = emptyList(),
     /** Stamped by the import that wrote this state, so a leftover import journal is never applied twice. */
     val importId: String = "",
+    /** Optional name for the title. On this phone only: never an upload field (D5, D19). */
+    val name: String = "",
+    /** Keep the screen on while a timer runs (D11 owner default: on). */
+    val keepScreenOn: Boolean = true,
 )
 
 /** Everything the UI needs, as one immutable snapshot. */

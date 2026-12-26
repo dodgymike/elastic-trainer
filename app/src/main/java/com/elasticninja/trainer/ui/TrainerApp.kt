@@ -12,6 +12,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import android.content.Context
 import androidx.lifecycle.createSavedStateHandle
@@ -34,6 +35,8 @@ import com.elasticninja.trainer.audio.Speaker
 import com.elasticninja.trainer.ui.home.ContainerHomeSource
 import com.elasticninja.trainer.ui.home.HomeScreen
 import com.elasticninja.trainer.ui.home.HomeViewModel
+import com.elasticninja.trainer.ui.home.ProgrammeChoice
+import com.elasticninja.trainer.ui.home.ProgrammeSwitch
 import com.elasticninja.trainer.ui.progress.ProgressScreen
 import com.elasticninja.trainer.ui.progress.ProgressViewModel
 import com.elasticninja.trainer.ui.session.SessionScreen
@@ -100,7 +103,21 @@ private fun AppNavHost(container: AppContainer, startDestination: String) {
             val vm: ProgressViewModel = viewModel(factory = viewModelFactory {
                 initializer { ProgressViewModel(container.repository, container.todayEpochDay) }
             })
-            ProgressScreen(vm, onOpenSession = { nav.navigate(Routes.session(it)) { launchSingleTop = true } })
+            // ET-44: the way back from the v1 plan to the designer home (caution-gated like the settings panel).
+            val source = remember { ContainerHomeSource(container, context) }
+            val choices by produceState(emptyList<ProgrammeChoice>(), source) {
+                value = runCatching { withContext(Dispatchers.IO) { source.programmes() } }.getOrDefault(emptyList())
+            }
+            ProgressScreen(
+                vm,
+                onOpenSession = { nav.navigate(Routes.session(it)) { launchSingleTop = true } },
+                programmes = choices,
+                onPickProgramme = { c, confirmed ->
+                    if (ProgrammeSwitch.allowed(c, confirmed)) scope.launch {
+                        if (runCatching { source.selectProgramme(c.id) }.getOrDefault(false)) onSelectionChanged()
+                    }
+                },
+            )
         }
         composable(Routes.SESSION, arguments = listOf(navArgument("sessionId") { type = NavType.StringType })) { entry ->
             val sessionId = entry.arguments?.getString("sessionId").orEmpty()

@@ -26,6 +26,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -57,15 +60,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.elasticninja.trainer.R
 import com.elasticninja.trainer.data.SessionProgress
 import com.elasticninja.trainer.data.WeekProgress
 import com.elasticninja.trainer.ui.SaveErrorEffect
+import com.elasticninja.trainer.ui.home.CautionBanner
+import com.elasticninja.trainer.ui.home.ProgrammeChoice
+import com.elasticninja.trainer.ui.home.ProgrammePicker
 import com.elasticninja.trainer.ui.theme.TrainerColors
 import com.elasticninja.trainer.ui.theme.WeekMarker
 import com.elasticninja.trainer.ui.theme.TrainerType
@@ -76,7 +84,7 @@ import kotlinx.coroutines.withContext
 private const val DAY_MS = 86_400_000L
 
 /** The provider's OpenableColumns.SIZE, or null when it does not report one. */
-private fun ContentResolver.declaredSize(uri: Uri): Long? = runCatching {
+internal fun ContentResolver.declaredSize(uri: Uri): Long? = runCatching {
     query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
         val col = c.getColumnIndex(OpenableColumns.SIZE)
         if (col >= 0 && c.moveToFirst() && !c.isNull(col)) c.getLong(col) else null
@@ -85,13 +93,20 @@ private fun ContentResolver.declaredSize(uri: Uri): Long? = runCatching {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ProgressScreen(viewModel: ProgressViewModel, onOpenSession: (String) -> Unit) {
+fun ProgressScreen(
+    viewModel: ProgressViewModel,
+    onOpenSession: (String) -> Unit,
+    programmes: List<ProgrammeChoice> = emptyList(),
+    /** ET-44: switches programme (the caution, if any, was confirmed); the app then picks the start screen again. */
+    onPickProgramme: ((ProgrammeChoice, Boolean) -> Unit)? = null,
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var menuOpen by remember { mutableStateOf(false) }
     var pickingDate by rememberSaveable { mutableStateOf(false) }
+    var choosingProgramme by rememberSaveable { mutableStateOf(false) }
     SaveErrorEffect(viewModel.writeError, snackbar)
 
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -135,6 +150,10 @@ fun ProgressScreen(viewModel: ProgressViewModel, onOpenSession: (String) -> Unit
                                     importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
                                 },
                             )
+                            if (onPickProgramme != null && programmes.size > 1) DropdownMenuItem(
+                                text = { Text(stringResource(R.string.settings_change_programme)) },
+                                onClick = { menuOpen = false; choosingProgramme = true },
+                            )
                         }
                     }
                 },
@@ -158,6 +177,7 @@ fun ProgressScreen(viewModel: ProgressViewModel, onOpenSession: (String) -> Unit
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            programmes.firstOrNull { it.selected && it.caution }?.let { c -> item(key = "caution") { CautionBanner(c) } }
             item {
                 Header(
                     programmeName = programme.name,
@@ -209,6 +229,24 @@ fun ProgressScreen(viewModel: ProgressViewModel, onOpenSession: (String) -> Unit
                     SessionRow(sp, current = week.week == summary.currentWeek, onClick = { onOpenSession(sp.session.id) })
                 }
             }
+        }
+
+        if (choosingProgramme && onPickProgramme != null) {
+            AlertDialog(
+                onDismissRequest = { choosingProgramme = false },
+                title = { Text(stringResource(R.string.settings_programme)) },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        Text(stringResource(R.string.settings_programme_help))
+                        ProgrammePicker(programmes, enabled = true) { c, confirmed -> choosingProgramme = false; onPickProgramme(c, confirmed) }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { choosingProgramme = false }, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text(stringResource(R.string.settings_cancel))
+                    }
+                },
+            )
         }
 
         if (pickingDate) {

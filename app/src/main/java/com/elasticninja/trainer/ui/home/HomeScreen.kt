@@ -45,6 +45,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -127,7 +128,7 @@ fun HomeScreen(vm: HomeViewModel, onSelectionChanged: () -> Unit) {
                     Text(stringResource(R.string.home_unreadable), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
                     Button(onClick = vm::tryAgain, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.home_try_again)) }
                 }
-                is HomeState.Ready -> HomeContent(s.ui, vm, onSelectionChanged)
+                is HomeState.Ready -> CompositionLocalProvider(LocalHomeViewModel provides vm) { HomeContent(s.ui, vm, onSelectionChanged) }
             }
             // The snackbar sits above the timer panel, so neither hides the other.
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
@@ -143,17 +144,22 @@ private fun HomeContent(ui: HomeUi, vm: HomeViewModel, onSelectionChanged: () ->
     val fmt = rememberDayFormat()
     val weekColor = WeekStyle.forWeek(ui.weekIndex + 1).color
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val choices by vm.programmes.collectAsStateWithLifecycle()
+    val name = settings.name.trim()
+    val title = if (name.isEmpty()) ui.programme.title else stringResource(R.string.settings_title_with_name, name, ui.programme.title)
     LazyColumn(Modifier.fillMaxSize()) {
         item(key = "header") {
             Column(Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(ui.programme.title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+                    Text(title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
                     val gearState = stringResource(if (settingsOpen) R.string.home_settings_open else R.string.home_settings_closed)
                     IconButton(onClick = { settingsOpen = !settingsOpen }, Modifier.size(48.dp).semantics { stateDescription = gearState }) {
                         Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.home_settings), tint = TrainerColors.Text)
                     }
                 }
                 Column(Modifier.padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CautionBanner(choices.firstOrNull { it.selected })
                     if (ui.setAside) Text(
                         stringResource(R.string.home_set_aside),
                         Modifier.fillMaxWidth().border(2.dp, TrainerColors.Accent, RoundedCornerShape(8.dp)).padding(12.dp)

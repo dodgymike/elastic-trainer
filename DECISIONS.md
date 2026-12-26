@@ -191,3 +191,19 @@ Numbered, dated, append-only.
     so a held weight is not hidden behind the hand.
   - `contentDescription` is required but nullable (null = decorative, hidden from TalkBack); two-frame
     diagrams get "2 steps. " in front, and callers describe the start and end positions in plain words.
+- **D19 (2026-12-26) Settings storage and the programme caution (ET-44).**
+  - The name and keep-screen-on live in `user.json` (`UserState.name = ""`, `keepScreenOn = true`), not in the
+    per-programme progress: they are preferences of the person, so they survive a programme switch, an import and
+    "Clear all" (like the event date and overrides in D14/ET-52). Old files decode with the defaults. The name is
+    capped at 40 characters (control characters dropped, no split surrogate pair), shown in the title as on the page,
+    and never exported: `ResultExport` takes only results and `UPLOAD_FIELDS` is unchanged (a test checks a marker
+    name never reaches the upload). Device backup includes it with the rest of user.json (D11).
+  - The start date stays in each programme's progress (`ProgressState.startDate`), so it is optional per programme
+    and "Clear all" blanks it, as on the page.
+  - A catalog entry flagged `caution` is only selected after a confirm dialog that names the reason and says, in
+    generic words, to choose it only if jumping and landing feel comfortable and to ask a qualified professional if
+    unsure. `ProgrammeSwitch.allowed` is the one gate: `HomeViewModel.selectProgramme` and the v1 screen's
+    programme menu both check it. While a caution plan is selected a banner shows at the top of its home screen
+    (the v1 progress screen for the 5-week plan).
+  - Switching saves any queued change first under the home lock and refuses if that save fails, so a tick is never
+    left pending against the old programme. Name writes coalesce to the newest text under one mutex.
