@@ -283,22 +283,36 @@ class HomeViewModel(
         }
     }
 
+    private val _testSave = MutableStateFlow(TimerSaveState())
+    /** The latest test save, so the panel shows saving/failed and the screen closes the timer once it is saved. */
+    val testSave: StateFlow<TimerSaveState> = _testSave.asStateFlow()
+
     /**
-     * "Save N seconds" on a stopped count-up: the week's score and a tick on the timed item. [onDone] gets true only
-     * once that is durably saved, so the panel closes only then.
+     * "Save N seconds" on a stopped count-up: the week's score and a tick on the timed item. Succeeds (in [testSave] and
+     * [onDone]) only once that is durably saved, so the panel closes only then. Ignored while a save is in flight.
      */
-    fun saveTimerTest(seconds: Int, onDone: (Boolean) -> Unit) {
+    fun saveTimerTest(seconds: Int, onDone: (Boolean) -> Unit = {}) {
         val a = activeTimer
         val key = a?.resultKey
         val u = ui
         val day = u?.programme?.days?.firstOrNull { it.index == a?.dayIndex }
-        if (a == null || key == null || u == null || u.programme.id != a.programmeId || day == null) { onDone(false); return }
+        if (a == null || key == null || u == null || u.programme.id != a.programmeId || day == null) {
+            _testSave.value = TimerSaveState(a?.tag.orEmpty(), failed = true)
+            onDone(false)
+            return
+        }
+        if (_testSave.value.savingFor(a.tag)) return
+        _testSave.value = TimerSaveState(a.tag, saving = true)
         edit { TestScores.recordTestScore(it, u.programme, day, key, seconds.toDouble(), a.position) }
         viewModelScope.launch {
             val ok = lock.withLock { flushAll() } && ui?.unsaved != true
+            _testSave.value = TimerSaveState(a.tag, failed = !ok, savedSeconds = seconds.takeIf { ok })
             onDone(ok)
         }
     }
+
+    /** The screen showed "Saved" and closed the timer. */
+    fun consumeTestSaved() = _testSave.update { it.copy(savedSeconds = null) }
 
     /** Ticks the started item when its own run (same tag) finishes, as on the page. */
     private fun onTimerState(t: TimerState?) {
