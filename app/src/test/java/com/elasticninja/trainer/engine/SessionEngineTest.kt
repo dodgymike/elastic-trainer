@@ -75,7 +75,8 @@ class SessionEngineTest {
         assertEquals(listOf(Countdown(2)), e.tick(8_000))
         assertEquals(listOf(Countdown(1)), e.tick(9_000))
         assertEquals(listOf(PhaseStarted(Phase.DONE, null, 1), Finished), e.tick(10_000))
-        assertEquals(1, e.logs().single().repsCompleted)
+        assertEquals(0, e.logs().single().repsCompleted) // a hold is not a rep
+        assertEquals(1, e.logs().single().setsCompleted)
         assertEquals(10, e.logs().single().workSeconds)
     }
 
@@ -265,5 +266,130 @@ class SessionEngineTest {
         assertEquals(6, log.workSeconds)
         assertEquals(2, log.setsCompleted)
         assertFalse(log.skipped)
+    }
+
+    @Test fun holdSetsLogZeroRepsButCountSetsAndTime() {
+        val e = working(hold(sets = 2, seconds = 5, rest = 5))
+        e.tick(60_000)
+        val log = e.logs().single()
+        assertEquals(0, log.repsCompleted)
+        assertEquals(2, log.setsCompleted)
+        assertEquals(10, log.workSeconds)
+        assertFalse(log.skipped)
+    }
+
+    @Test fun notStartedEngineReportsReadyWithFullEstimate() {
+        val a = reps(sets = 2, reps = 3, repSeconds = 2.0, rest = 10)
+        val e = SessionEngine(listOf(a), readyMs = 5_000)
+        val s = e.state
+        assertEquals(Phase.READY, s.phase)
+        assertEquals(a, s.item)
+        assertEquals(1, s.setNumber)
+        assertEquals(2, s.totalSets)
+        assertEquals(0L, s.phaseElapsedMs)
+        assertEquals(5_000L, s.phaseDurationMs)
+        assertEquals(0L, s.sessionElapsedMs)
+        assertEquals(5_000L + 6_000 + 10_000 + 6_000, s.estimatedRemainingMs)
+        assertFalse(s.paused)
+        val empty = SessionEngine(emptyList()).state
+        assertEquals(Phase.READY, empty.phase)
+        assertEquals(0L, empty.estimatedRemainingMs)
+    }
+
+    @Test fun nonsenseTimingsAreIgnoredOrClamped() {
+        val e = working(reps(reps = 5, repSeconds = 2.0, rest = 10))
+        e.setRepSeconds(Double.NaN)
+        e.setRepSeconds(Double.POSITIVE_INFINITY)
+        e.setRepSeconds(Double.NEGATIVE_INFINITY)
+        assertEquals(2.0, e.state.item!!.repSeconds, 0.0)
+        e.setRestSeconds(Int.MIN_VALUE)
+        assertEquals(0, e.state.item!!.restSeconds)
+        e.setRestSeconds(Int.MAX_VALUE)
+        assertEquals(600, e.state.item!!.restSeconds)
+        assertEquals(listOf(Rep(1, 5)), e.tick(2_000))
+        // Nothing to target once done: still no crash.
+        e.skip(2_000)
+        e.setRepSeconds(1.0)
+        e.setRestSeconds(5)
+        assertEquals(Phase.DONE, e.state.phase)
+    }
+
+    @Test fun plannerNaNPaceIsClampedToTheExerciseDefault() {
+        val ex = squat.copy(defaultRepSeconds = 2.5)
+        val e = SessionEngine(listOf(PlanItem(ex, 1, 2, 0, Double.NaN, 0)), readyMs = 0)
+        assertEquals(2.5, e.state.item!!.repSeconds, 0.0)
+        assertEquals(5_000L, e.state.estimatedRemainingMs)
+        val bad = squat.copy(defaultRepSeconds = Double.NaN)
+        assertEquals(3.0, SessionEngine(listOf(PlanItem(bad, 1, 2, 0, Double.NaN, 0))).state.item!!.repSeconds, 0.0)
+        e.start(0)
+        assertEquals(listOf(Rep(1, 2)), e.tick(2_500))
+    }
+
+    @Test fun paceDuringRestBetweenExercisesTargetsTheNextExercise() {
+        val a = reps(sets = 1, reps = 1, repSeconds = 1.0, rest = 10)
+        val b = reps(ex = lunge, sets = 1, reps = 2, repSeconds = 2.0, rest = 0)
+        val e = working(a, b)
+        e.tick(1_000)
+        assertEquals(Phase.REST, e.state.phase)
+        e.setRepSeconds(4.0)
+        assertEquals(1.0, e.state.item!!.repSeconds, 0.0)     // finished item untouched
+        assertEquals(4.0, e.state.nextItem!!.repSeconds, 0.0) // upcoming item changed
+        e.setRestSeconds(20)                                  // rest still adjusts the running rest
+        assertEquals(20_000L, e.state.phaseDurationMs)
+        e.tick(21_000)
+        assertEquals(1, e.state.itemIndex)
+        assertEquals(emptyList<EngineEvent>(), e.tick(24_999))
+        assertEquals(listOf(Rep(1, 2)), e.tick(25_000))
+    }
+
+    @Test fun paceDuringRestBetweenSetsStaysOnTheCurrentExercise() {
+        val a = reps(sets = 2, reps = 1, repSeconds = 1.0, rest = 10)
+        val b = reps(ex = lunge, sets = 1, reps = 2, repSeconds = 2.0, rest = 0)
+        val e = working(a, b)
+        e.tick(1_000)
+        e.setRepSeconds(3.0)
+        assertEquals(3.0, e.state.item!!.repSeconds, 0.0)
+        assertEquals(2.0, e.state.nextItem!!.repSeconds, 0.0)
+    }
+
+    @Test fun perSidePairRunsLeftThenRightAndSharesTimingChanges() {
+        val side = squat.copy(id = "side", perSide = true)
+        val left = PlanItem(side, 1, 2, 0, 1.0, 5, side = "left")
+        val right = left.copy(side = "right")
+        val e = working(left, right)
+        assertEquals("left", e.state.item!!.side)
+        e.tick(2_000) // left done; the switch rest is the left half's rest
+        assertEquals(Phase.REST, e.state.phase)
+        assertEquals(5_000L, e.state.phaseDurationMs)
+        e.setRepSeconds(2.0) // targets the right half (next item) and its twin
+        assertEquals(2.0, e.state.nextItem!!.repSeconds, 0.0)
+        assertEquals(2.0, e.state.item!!.repSeconds, 0.0)
+        e.tick(7_000)
+        assertEquals("right", e.state.item!!.side)
+        e.tick(11_000)
+        assertEquals(Phase.DONE, e.state.phase)
+        assertEquals(listOf(2, 2), e.logs().map { it.repsCompleted })
+    }
+
+    @Test fun raisingRestReArmsCountdownsNotYetReached() {
+        val a = reps(sets = 2, reps = 1, repSeconds = 1.0, rest = 10)
+        val e = working(a)
+        e.tick(1_000) // rest 1..11 s
+        assertEquals(listOf(Countdown(3), Countdown(2)), e.tick(9_500))
+        e.setRestSeconds(20) // now ends at 21 s: 3, 2 and 1 are all ahead again
+        assertEquals(emptyList<EngineEvent>(), e.tick(17_999))
+        assertEquals(listOf(Countdown(3)), e.tick(18_000))
+        assertEquals(listOf(Countdown(2), Countdown(1)), e.tick(20_000))
+        assertEquals(PhaseStarted(Phase.WORK, a.copy(restSeconds = 20), 2), e.tick(21_000).single())
+    }
+
+    @Test fun reArmDoesNotRepeatACountdownDueNow() {
+        val a = reps(sets = 2, reps = 1, repSeconds = 1.0, rest = 10)
+        val e = working(a)
+        e.tick(1_000)
+        assertEquals(listOf(Countdown(3)), e.tick(8_000))
+        e.setRestSeconds(10) // unchanged: 3 is due exactly now and already spoken
+        assertEquals(listOf(Countdown(2)), e.tick(9_000))
+        assertEquals(listOf(Countdown(1)), e.tick(10_000))
     }
 }

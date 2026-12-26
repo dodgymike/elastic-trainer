@@ -52,4 +52,23 @@ class SessionPlannerTest {
         )
         assertEquals(listOf("squat"), plan.map { it.exercise.id })
     }
+
+    @Test fun perSideExerciseBecomesLeftThenRightWithIdenticalTimings() {
+        val lunge = squat.copy(id = "lunge", perSide = true)
+        val plan = SessionPlanner.plan(
+            session(SessionItem("squat"), SessionItem("lunge", sets = 2, reps = 8, restSeconds = 20), SessionItem("squat")),
+            exercises + ("lunge" to lunge), emptyMap(),
+        )
+        assertEquals(listOf("squat", "lunge", "lunge", "squat"), plan.map { it.exercise.id })
+        assertEquals(listOf(null, "left", "right", null), plan.map { it.side })
+        assertEquals(plan[1].copy(side = "right"), plan[2])
+        assertEquals(PlanItem(lunge, 2, 8, 30, 3.0, 20, side = "left"), plan[1])
+    }
+
+    @Test fun nanPaceOverrideFallsBackToExerciseDefault() {
+        val item = SessionPlanner.plan(
+            session(SessionItem("squat")), exercises, mapOf("squat" to TimingOverride(repSeconds = Double.NaN)),
+        ).single()
+        assertEquals(3.0, item.repSeconds, 0.0)
+    }
 }

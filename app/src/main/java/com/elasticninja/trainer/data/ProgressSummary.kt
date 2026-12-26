@@ -1,7 +1,8 @@
 package com.elasticninja.trainer.data
 
 import com.elasticninja.trainer.model.AppData
-import com.elasticninja.trainer.model.ExerciseKind
+import com.elasticninja.trainer.engine.SessionEngine
+import com.elasticninja.trainer.engine.SessionPlanner
 import com.elasticninja.trainer.model.PlannedSession
 import kotlin.math.ceil
 import kotlin.math.roundToInt
@@ -21,8 +22,6 @@ data class ProgressSummary(
     val weeks: List<WeekProgress>,
 ) {
     companion object {
-        private const val READY_SECONDS = 5.0
-
         fun from(data: AppData, todayEpochDay: Long): ProgressSummary {
             val programme = data.bundle.programme
             val user = data.user
@@ -52,21 +51,10 @@ data class ProgressSummary(
             )
         }
 
+        /** Same estimate the session runner shows before start (READY included), so the two always agree. */
         private fun estimateMinutes(session: PlannedSession, data: AppData): Int {
-            val byId = data.exercisesById
-            var seconds = 0.0
-            for (item in session.items) {
-                val ex = byId[item.exerciseId] ?: continue
-                val ov = data.user.overrides[ex.id]
-                val sets = item.sets ?: ex.defaultSets
-                val rest = ov?.restSeconds ?: item.restSeconds ?: ex.defaultRestSeconds  // D7
-                val work = when (ex.kind) {
-                    ExerciseKind.REPS -> (item.reps ?: ex.defaultReps) * (ov?.repSeconds ?: ex.defaultRepSeconds)
-                    ExerciseKind.HOLD -> (item.holdSeconds ?: ex.defaultHoldSeconds).toDouble()
-                }
-                seconds += sets * work + rest * (sets - 1) + READY_SECONDS
-            }
-            return ceil(seconds / 60.0).toInt()
+            val plan = SessionPlanner.plan(session, data.exercisesById, data.user.overrides)
+            return ceil(SessionEngine(plan).state.estimatedRemainingMs / 60_000.0).toInt()
         }
     }
 }
