@@ -497,6 +497,9 @@ Numbered, dated, append-only.
     also sends email, name and picture in the ID token; the backend and the app discard them.
   - `resultId` (= `SessionResult.id`, a random id set once at save) joins the upload as its idempotency key, because
     `sessionId` repeats across workouts. Owner-approved; the keep-list change and its test land with ET-20.
+  - (2026-12-26, ET-20) Code: `ResultExport.toUploadBatches` builds the `{"results":[...]}` bodies (at most 50 results
+    and 256 KB each) and `ResultExport.check` leaves out and reports results the backend would reject; `UploadBatchTest`
+    pins them against the shared `docs/examples/upload-batch.json`.
   - Signing in uploads nothing: a separate "Upload my results" switch in Settings, off by default, turns uploads on.
   - Results queued for a signed-out account, or one the server reports deleted, stay on the phone 30 days, then
     are wiped (at once when the server says the account is gone).

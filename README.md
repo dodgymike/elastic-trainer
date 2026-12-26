@@ -84,8 +84,9 @@ permission today. The repo is planned to become `android/` plus `backend/` (ET-5
 - Android cloud backup and device transfer include that data (a choice recorded in D11), so it can
   follow you to a new phone through your Google account. Details are in [docs/architecture.md](docs/architecture.md).
 - When the results backend arrives, only the fields in `ResultExport.UPLOAD_FIELDS` may leave the device,
-  and a test asserts that list. No names, emails, location, device identifiers, notes or pain
-  data are uploaded.
+  and a test asserts that list: a random `resultId`, the session and programme ids, start and finish times,
+  active seconds, whether it was completed, and per exercise its id, sets, reps, work seconds and whether it was
+  skipped. No names, emails, location, device identifiers, notes or pain data are uploaded.
 
 ## More
 

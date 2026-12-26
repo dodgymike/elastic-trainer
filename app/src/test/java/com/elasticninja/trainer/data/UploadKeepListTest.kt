@@ -28,7 +28,9 @@ class UploadKeepListTest {
     )
     private val progress = richProgressFixture()
     private val secrets = listOf("ZZWEIGHT", "ZZSCORE", "ZZTESTKEY", "ZZCUSTOM", "2026-01-05", "startDate",
-        "weights", "tests", "custom", "ticks", "own", "done", "pain", "notes", "name", "area1", "area2", "note", "ZZPAINNOTE")
+        "weights", "tests", "custom", "ticks", "own", "done", "pain", "notes", "name", "area1", "area2", "note", "ZZPAINNOTE",
+        "achievements", "scores")
+    private val markers = listOf("ZZWEIGHT", "ZZSCORE", "ZZCUSTOM", "ZZTESTKEY", "ZZPAINNOTE", "ZZNAME")
 
     private suspend fun results(): List<SessionResult> {
         val repo = FileTrainerRepository(createTempDirectory("keep").toFile(), { TestFixtures.seedText }, { 20000L })
@@ -62,11 +64,28 @@ class UploadKeepListTest {
         walk(Json.parseToJsonElement(text))
         assertEquals(ResultExport.UPLOAD_FIELDS + ResultExport.EXERCISE_UPLOAD_FIELDS, keys)
         for (s in secrets) assertFalse("upload must not contain $s", text.contains("\"$s\"") || text.contains(s + "\""))
-        for (s in listOf("ZZWEIGHT", "ZZSCORE", "ZZCUSTOM", "ZZTESTKEY", "ZZRESULTID", "ZZPAINNOTE", "ZZNAME")) assertFalse(text.contains(s))
+        for (s in markers) assertFalse(text.contains(s))
+        assertEquals("ZZRESULTID", arr[0].jsonObject["resultId"]!!.jsonPrimitive.content) // the run id, by design (D28)
+    }
+
+    @Test fun uploadBatchHoldsOnlyTheKeepList() = runTest {
+        val all = results()
+        val batch = ResultExport.toUploadBatch(all, nowMs = 10_000L)
+        val root = Json.parseToJsonElement(batch.body).jsonObject
+        assertEquals(setOf("results"), root.keys)
+        val arr = root["results"]!!.jsonArray
+        assertEquals(all.map { it.id }, batch.resultIds)
+        assertEquals(all.size, arr.size)
+        arr.forEach { r ->
+            assertEquals(ResultExport.UPLOAD_FIELDS, r.jsonObject.keys)
+            r.jsonObject["exercises"]!!.jsonArray.forEach { assertEquals(ResultExport.EXERCISE_UPLOAD_FIELDS, it.jsonObject.keys) }
+        }
+        for (s in secrets) assertFalse("batch must not contain $s", batch.body.contains("\"$s\""))
+        for (s in markers) assertFalse(batch.body.contains(s))
     }
 
     @Test fun keepListFieldSetIsPinned() {
-        assertEquals(setOf("sessionId", "programmeId", "startedAtEpochMs", "finishedAtEpochMs",
+        assertEquals(setOf("resultId", "sessionId", "programmeId", "startedAtEpochMs", "finishedAtEpochMs",
             "activeSeconds", "completed", "exercises"), ResultExport.UPLOAD_FIELDS)
         assertEquals(setOf("exerciseId", "setsCompleted", "repsCompleted", "workSeconds", "skipped"),
             ResultExport.EXERCISE_UPLOAD_FIELDS)
