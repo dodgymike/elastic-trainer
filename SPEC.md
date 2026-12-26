@@ -33,7 +33,8 @@
   _Proof: ./gradlew testDebugUnitTest_
 - [x] ET-12 · Emulator scripts plus a verification run with screenshots of both views (mid-session and finished) — verify, P1
   _Proof: scripts/emulator.sh && scripts/install-run.sh_
-- [~] ET-18 · Progress view + theme polish (split from ET-17): countdown no longer wraps, active minutes rounded up, current-week titles not grey, on-palette secondary buttons, two-line start button — ui, P2, in progress
+- [x] ET-18 · Progress view + theme polish (split from ET-17): countdown no longer wraps, active minutes rounded up, current-week titles not grey, on-palette secondary buttons, two-line start button — ui, P2
+  _Proof: ./gradlew testDebugUnitTest -Phandover.page=<local page>_
 - [x] ET-19 · Data durability leftovers: reconcile bundle/user after a crash between import moves, fsync the directory after a rename, re-show a repeated save error — data, P3
   _Proof: ./gradlew testDebugUnitTest --tests '*DataDurabilityTest*'_
 - [x] ET-13 · Engine fixes: per-side exercises timed for both sides, one shared session-duration estimate for progress and runner, NaN guard, pace change during rest applies to the next exercise, HOLD reps not counted as reps — engine, P1
@@ -44,7 +45,8 @@
   _Proof: ./gradlew testDebugUnitTest_
 - [x] ET-15 · UI hardening: auto-pause on ON_STOP (no catch-up burst), bounded import read, dataExtractionRules excluding app data, writeError snackbar, perSide labels — ui, P1
   _Proof: ./gradlew testDebugUnitTest_
-- [~] ET-17 · UI polish from the emulator run + ui-reviewer: exercise counter counts per-side halves, skipped-session headline, countdown wrapping, <1 active min — ui, P2, in progress
+- [x] ET-17 · UI polish from the emulator run + ui-reviewer: exercise counter counts per-side halves, skipped-session headline, countdown wrapping, <1 active min — ui, P2
+  _Proof: ./gradlew testDebugUnitTest -Phandover.page=<local page>_
 
 ### EPIC BACKEND — Backend: upload results (later)
 
@@ -53,6 +55,8 @@
 
 ### EPIC REDESIGN — Redesign from the designer handover
 
+- [~] ET-56 · Build: release build with R8 and a local signing config — build, P2, in progress
+  A release APK for the owner's phone: R8/minify with keep rules verified (kotlinx.serialization, the timer service), signing from a gitignored keystore.properties when present (never committed), versionCode/versionName, and a scripts/release.sh. The keystore itself is the owner's to create.
 - [x] ET-41 · UI: pain log and advice banner — ui, P1
   Depends on: ET-24, ET-37.
   _Proof: ./gradlew testDebugUnitTest lintVitalRelease -Phandover.page=<local page>_
