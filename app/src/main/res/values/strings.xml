@@ -1,3 +1,7 @@
 <resources>
     <string name="app_name">Elastic Trainer</string>
+    <!-- Programme catalog (ET-34). -->
+    <string name="programme_title_designer">28-day programme</string>
+    <string name="programme_title_five_week">5-week programme</string>
+    <string name="programme_caution_jumping">Includes jumping and hopping.</string>
 </resources>

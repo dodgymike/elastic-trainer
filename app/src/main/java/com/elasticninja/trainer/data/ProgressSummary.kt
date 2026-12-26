@@ -53,7 +53,7 @@ data class ProgressSummary(
 
         /** Same estimate the session runner shows before start (READY included), so the two always agree. */
         private fun estimateMinutes(session: PlannedSession, data: AppData): Int {
-            val plan = SessionPlanner.plan(session, data.exercisesById, data.user.overrides)
+            val plan = SessionPlanner.plan(session, data.exercisesById, data.user.overrides, data.bundle.programme.id)
             return ceil(SessionEngine(plan).state.estimatedRemainingMs / 60_000.0).toInt()
         }
     }

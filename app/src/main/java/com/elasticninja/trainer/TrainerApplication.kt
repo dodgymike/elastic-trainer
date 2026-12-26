@@ -3,7 +3,16 @@ package com.elasticninja.trainer
 import android.app.Application
 import android.content.Context
 import com.elasticninja.trainer.data.FileTrainerRepository
+import com.elasticninja.trainer.data.ProgrammeCatalog
+import com.elasticninja.trainer.data.ProgrammeStore
+import com.elasticninja.trainer.data.StorageLayout
+import com.elasticninja.trainer.data.TimerResults
 import com.elasticninja.trainer.data.TrainerRepository
+import com.elasticninja.trainer.data.clearAllProgress
+import com.elasticninja.trainer.data.handover.AssetProgrammeSource
+import com.elasticninja.trainer.data.handover.LoadedProgramme
+import com.elasticninja.trainer.timer.TimerHub
+import java.io.File
 import java.time.LocalDate
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
@@ -11,7 +20,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class TrainerApplication : Application() {
     val container: AppContainer by lazy { AppContainer(this) }
@@ -35,7 +47,34 @@ class AppContainer(context: Context) {
         todayEpochDay = todayEpochDay,
     )
 
+    /** Selection and per-programme v2 progress (D14). */
+    val programmeStore = ProgrammeStore(File(app.filesDir, StorageLayout.PROGRAMMES_DIR), root = app.filesDir)
+
+    /** The 28-day designer programme, or null in a build without the handover (then only the 5-week plan exists). */
+    private val designer: LoadedProgramme? by lazy { AssetProgrammeSource { app.assets.open(it) }.load() }
+
+    /** Waits for the repository, since the 5-week entry is its bundle. Reads the asset on the IO dispatcher. */
+    suspend fun catalog(): ProgrammeCatalog = withContext(Dispatchers.IO) {
+        ProgrammeCatalog.build(designer, repository.data.filterNotNull().first().bundle)
+    }
+
+    /** The saved choice; with none, an existing v1 user (any results on the v1 plan) stays on it (D14). */
+    suspend fun selectedProgrammeId(): String {
+        val data = repository.data.filterNotNull().first()
+        val hasV1Results = data.user.results.any { it.programmeId == data.bundle.programme.id }
+        return programmeStore.selectedEntry(catalog(), hasV1Results).id
+    }
+
+    /** "Clear all" (D11): every programme's progress plus v1 results and overrides. Nothing unless [confirm]. */
+    suspend fun clearAllProgress(confirm: Boolean): Boolean = clearAllProgress(programmeStore, repository, confirm)
+
+    private val timerResults = TimerResults(repository, ::selectedProgrammeId)
+    private val collecting = AtomicBoolean(false)
+
     fun ensureLoaded() {
+        if (collecting.compareAndSet(false, true)) {
+            timerResults.collect(scope, TimerHub.pendingResults, TimerHub::acknowledge, TimerHub.pendingRestOverrides, TimerHub::acknowledgeRest)
+        }
         if (!loadStarted.compareAndSet(false, true)) return
         scope.launch {
             try {
