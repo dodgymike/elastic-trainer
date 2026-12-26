@@ -48,6 +48,7 @@
     <string name="home_timer_paused">Paused</string>
     <string name="home_timer_paused_label">%1$s, paused</string>
     <string name="home_timer_counting">Counting</string>
+    <string name="home_timer_stopped">Stopped</string>
     <string name="home_timer_finished_ticked">Done. Ticked off.</string>
     <string name="home_timer_finished">Finished</string>
     <string name="home_timer_rep">Rep %1$d of %2$d</string>
@@ -55,7 +56,10 @@
     <string name="home_timer_step_left">%1$s left</string>
     <string name="home_timer_elapsed">Elapsed</string>
     <string name="home_timer_left">Left</string>
-    <string name="home_timer_save">Save %1$d seconds</string>
+    <plurals name="home_timer_save">
+        <item quantity="one">Save %1$d second</item>
+        <item quantity="other">Save %1$d seconds</item>
+    </plurals>
     <string name="home_timer_pace">Seconds per rep</string>
     <string name="home_timer_pace_value">%1$s s</string>
     <string name="home_timer_pace_less">Faster</string>
@@ -64,20 +68,27 @@
     <string name="home_timer_rest_value">%1$d s</string>
     <string name="home_timer_rest_less">Less rest</string>
     <string name="home_timer_rest_more">More rest</string>
-    <string name="home_timer_settings_compact">Seconds per rep %1$s · Rest %2$d s</string>
+    <string name="home_timer_settings_compact">%1$s s per rep · %2$d s rest</string>
     <string name="home_timer_settings_hide">Hide pace and rest</string>
     <string name="home_timer_seconds_left">%1$s left in this step</string>
     <string name="home_timer_seconds_counted">Elapsed %1$s</string>
     <string name="home_timer_overall">Elapsed %1$s, %2$s left</string>
     <string name="home_timer_end_title">End this exercise?</string>
     <string name="home_timer_end_text">Time so far won’t be saved.</string>
+    <string name="home_timer_end_text_test">Your time won’t be saved. Pause first to save it.</string>
     <string name="home_timer_keep_going">Keep going</string>
     <string name="home_timer_end">End</string>
-    <string name="home_timer_save_first">Save %1$d seconds first?</string>
+    <plurals name="home_timer_save_first">
+        <item quantity="one">Save %1$d second first?</item>
+        <item quantity="other">Save %1$d seconds first?</item>
+    </plurals>
     <string name="home_timer_save_short">Save</string>
     <string name="home_timer_dont_save">Don’t save</string>
     <string name="home_timer_save_failed">Couldn’t save your time. Try again.</string>
-    <string name="home_timer_saved">Saved: %1$d seconds</string>
+    <plurals name="home_timer_saved">
+        <item quantity="one">Saved: %1$d second</item>
+        <item quantity="other">Saved: %1$d seconds</item>
+    </plurals>
     <string name="home_timer_notice_title">Show the timer on your lock screen?</string>
     <string name="home_timer_notice_text">You can pause or end it from there without unlocking.</string>
     <string name="home_timer_notice_allow">Allow</string>

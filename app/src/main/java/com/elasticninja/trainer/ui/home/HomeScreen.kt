@@ -111,7 +111,7 @@ fun HomeScreen(vm: HomeViewModel, onSelectionChanged: () -> Unit) {
     val snackbar = remember { SnackbarHostState() }
     LifecycleResumeEffect(vm) { vm.onResume(); onPauseOrDispose { } }
     val context = LocalContext.current
-    // Asked once per screen: the timer runs either way, but without it the notification (and its Stop) is hidden.
+    // The lock-screen notice is offered once (remembered in user.json); the timer runs either way.
     val noticeAsked by vm.timerNoticeAsked.collectAsStateWithLifecycle()
     val tickedTag by vm.tickedTimerTag.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -121,11 +121,13 @@ fun HomeScreen(vm: HomeViewModel, onSelectionChanged: () -> Unit) {
     }
     // The item waiting on the lock-screen notice; the timer starts only once the notice (and any request) returns.
     var noticeFor by rememberSaveable { mutableStateOf<Int?>(null) }
+    // The sheet hides once Allow is tapped; [noticeFor] stays for the permission callback.
+    var noticeVisible by rememberSaveable { mutableStateOf(false) }
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         noticeFor?.let(go); noticeFor = null
     }
     val startTimer: (Int) -> Unit = { position ->
-        if (!noticeAsked && NotificationPermission.shouldRequest(context)) noticeFor = position else go(position)
+        if (!noticeAsked && NotificationPermission.shouldRequest(context)) { noticeFor = position; noticeVisible = true } else go(position)
     }
 
     val ready = (state as? HomeState.Ready)?.ui
@@ -142,11 +144,23 @@ fun HomeScreen(vm: HomeViewModel, onSelectionChanged: () -> Unit) {
         }
     }
 
-    noticeFor?.let { position ->
+    noticeFor?.takeIf { noticeVisible }?.let { position ->
         TimerNoticeSheet(
-            onAllow = { vm.markTimerNoticeAsked(); notifications.launch(NotificationPermission.PERMISSION) },
-            onNotNow = { vm.markTimerNoticeAsked(); noticeFor = null; go(position) },
+            onAllow = { vm.markTimerNoticeAsked(); noticeVisible = false; notifications.launch(NotificationPermission.PERMISSION) },
+            onNotNow = { vm.markTimerNoticeAsked(); noticeVisible = false; noticeFor = null; go(position) },
         )
+    }
+
+    // A test save that finished, even after a rotation: close the timer and confirm it.
+    val testSave by vm.testSave.collectAsStateWithLifecycle()
+    val appContext = context.applicationContext
+    LaunchedEffect(testSave) {
+        val seconds = testSave.savedSeconds ?: return@LaunchedEffect
+        if (timer?.tag == testSave.tag) TimerService.close(appContext)
+        val saved = appContext.resources.getQuantityString(R.plurals.home_timer_saved, seconds, seconds)
+        // The screen's scope, since consuming the result restarts this effect.
+        scope.launch { snackbar.showSnackbar(saved, withDismissAction = true, duration = SnackbarDuration.Long) }
+        vm.consumeTestSaved()
     }
 
     Scaffold(containerColor = TrainerColors.Background) { pad ->
@@ -174,15 +188,8 @@ fun HomeScreen(vm: HomeViewModel, onSelectionChanged: () -> Unit) {
                 TimerPanelSlot(
                     timer, Modifier.padding(12.dp), keepScreenOn = keepOn,
                     tickedOff = timer?.tag?.let { it.isNotEmpty() && it == tickedTag } == true,
-                    onSaveTest = { seconds, done ->
-                        vm.saveTimerTest(seconds) { ok ->
-                            done(ok)
-                            if (ok) {
-                                TimerService.close(context)
-                                scope.launch { snackbar.showSnackbar(context.getString(R.string.home_timer_saved, seconds), withDismissAction = true) }
-                            }
-                        }
-                    },
+                    saveState = testSave,
+                    onSaveTest = { seconds -> vm.saveTimerTest(seconds) },
                 )
             }
         }

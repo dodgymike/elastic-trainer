@@ -596,6 +596,26 @@ class HomeViewModelTest {
         advanceUntilIdle()
         assertTrue(DayProgress.isTicked(vm.ui().state, vm.ui().selectedDay, 3))
         assertEquals(listOf(false, true), results)
+        assertEquals(30, vm.testSave.value.savedSeconds) // the screen closes the timer and confirms it
+        assertEquals(request!!.tag, vm.testSave.value.tag)
+        vm.consumeTestSaved()
+        assertEquals(null, vm.testSave.value.savedSeconds)
+    }
+
+    @Test fun aSecondSaveWhileOneIsInFlightIsIgnored() = test {
+        val days = programme.weeks.map { w -> w.copy(days = w.days.map { d -> d.copy(items = d.items + Item("tw", "Up to 2 min", resultKey = "wall")) }) }
+        val src = source().apply { loaded = LoadedProgramme(programme.copy(weeks = days), null) }
+        val vm = vm(src)
+        var request: TimerStartRequest? = null
+        vm.startTimer(3) { request = it }
+        advanceUntilIdle()
+        val results = mutableListOf<Boolean>()
+        vm.saveTimerTest(30, results::add)
+        assertTrue(vm.testSave.value.savingFor(request!!.tag))
+        vm.saveTimerTest(30, results::add)
+        advanceUntilIdle()
+        assertEquals(listOf(true), results)
+        assertFalse(vm.testSave.value.savingFor(request!!.tag))
     }
 
     @Test fun aFailedTestSaveReportsFalseSoThePanelStays() = test {
@@ -608,6 +628,8 @@ class HomeViewModelTest {
         vm.saveTimerTest(30) { result = it }
         advanceUntilIdle()
         assertEquals(false, result)
+        assertTrue(vm.testSave.value.failed) // held in the view model, so it survives a rotation
+        assertEquals(null, vm.testSave.value.savedSeconds)
     }
 
     @Test fun aRunFromAnotherProgrammeTicksNothing() = test {

@@ -195,6 +195,19 @@ class TimerPanelModelTest {
         assertFalse(TimerPanelModel.keepScreenOn(true, TimerState("T", clock.snapshot(240_030)))) // finished
     }
 
+    @Test fun pausedGraceCountsFromWhenThePauseBegan() {
+        assertEquals(TimerPanelModel.PAUSED_SCREEN_ON_MS, TimerPanelModel.pausedGraceLeftMs(1_000, 1_000))
+        assertEquals(TimerPanelModel.PAUSED_SCREEN_ON_MS - 60_000, TimerPanelModel.pausedGraceLeftMs(1_000, 61_000)) // after a rotation
+        assertEquals(0L, TimerPanelModel.pausedGraceLeftMs(1_000, 1_000 + TimerPanelModel.PAUSED_SCREEN_ON_MS + 5))
+    }
+
+    @Test fun saveStateBelongsToOneRun() {
+        val s = TimerSaveState("a", saving = true)
+        assertTrue(s.savingFor("a"))
+        assertFalse(s.savingFor("b"))
+        assertFalse(TimerSaveState("a", failed = true).failedFor("b"))
+    }
+
     @Test fun clockFormatsMinutesAndHours() {
         assertEquals("0:05", TimerPanelModel.clock(5))
         assertEquals("4:00", TimerPanelModel.clock(240))

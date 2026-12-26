@@ -58,6 +58,15 @@ object TimerStarts {
     }
 }
 
+/**
+ * A test save for the run [tag]: in flight ([saving]), failed, or done with [savedSeconds] (until the screen shows the
+ * snackbar and consumes it). Kept in the view model, so a result arriving after a rotation still lands.
+ */
+data class TimerSaveState(val tag: String = "", val saving: Boolean = false, val failed: Boolean = false, val savedSeconds: Int? = null) {
+    fun savingFor(runTag: String) = saving && tag == runTag
+    fun failedFor(runTag: String) = failed && tag == runTag
+}
+
 /** The panel's two styles plus the count-up test timer. */
 enum class PanelStyle { STEPS, COUNT_UP, REPS }
 
@@ -155,6 +164,9 @@ object TimerPanelModel {
             },
         )
     }
+
+    /** How much of the paused keep-screen-on grace is left, for a pause that began at [pausedAtMs]. */
+    fun pausedGraceLeftMs(pausedAtMs: Long, nowMs: Long): Long = (PAUSED_SCREEN_ON_MS - (nowMs - pausedAtMs)).coerceIn(0L, PAUSED_SCREEN_ON_MS)
 
     private fun isPaused(state: TimerState): Boolean = state.snapshot.let { !it.running && !it.finished && it.elapsedMs > 0 }
 
