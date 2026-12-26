@@ -18,3 +18,4 @@ Append-only. One line per gate decision or skipped step, with a justification.
 - 2026-12-26 ET-31: security gate skipped. Pure domain code (no IO, storage, logging or permissions); the reviewer confirmed no IO/logging in domain/progress and ran the deny-list guard. Merged 2e2c29f, 324 of 324.
 - 2026-12-26 ET-33: security gate skipped. Pure domain code (no IO, storage, logging or permissions); the reviewer confirmed no logging/IO and ran the deny-list guard. Merged c0c2da6, 378 of 378.
 - 2026-12-26 ET-50: security gate skipped. Audio focus only (no data, storage, permissions or new components); the reviewer ran the deny-list guard twice. Merged 5abef76, 388 of 388.
+- 2026-12-26 ET-52: no re-review after 9253e17. Both gates PASSED 0f8af85; 9253e17 applies only their requested P2/Low fixes (each with a test). Merged a7955cd, 457 of 457.
