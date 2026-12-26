@@ -93,6 +93,13 @@ class ProgressSummaryTest {
         assertEquals(6, w[1].estimatedMinutes)
     }
 
+    @Test fun estimatesUseTheOverridesOfThisProgrammeOnly() {
+        val mine = mapOf("p:a" to TimingOverride(6.0, 60))
+        assertEquals(4, ProgressSummary.from(data(overrides = mine), 100).weeks[0].sessions[0].estimatedMinutes)
+        val theirs = mapOf("other:a" to TimingOverride(6.0, 60))
+        assertEquals(2, ProgressSummary.from(data(overrides = theirs), 100).weeks[0].sessions[0].estimatedMinutes)
+    }
+
     @Test fun estimateIncludesRestBetweenExercisesAndOneReady() {
         // Regression: the old formula skipped inter-item rest and added READY per item.
         // 5 + 3 * 90 + 2 * 30 between items = 335 s -> 6 min (old formula said 5).

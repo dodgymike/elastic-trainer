@@ -4,6 +4,7 @@ import com.elasticninja.trainer.audio.Voice
 import com.elasticninja.trainer.data.ImportResult
 import com.elasticninja.trainer.data.TestFixtures
 import com.elasticninja.trainer.data.TrainerRepository
+import com.elasticninja.trainer.data.WriteError
 import com.elasticninja.trainer.model.AppData
 import com.elasticninja.trainer.model.SessionResult
 import com.elasticninja.trainer.model.TimingOverride
@@ -28,12 +29,16 @@ class SessionSaveTest {
 
     private class FakeRepo(var ok: Boolean) : TrainerRepository {
         override val data = MutableStateFlow<AppData?>(AppData(TestFixtures.bundle(), UserState("p", 0, 30)))
-        override val writeError = MutableStateFlow<String?>(null)
+        override val writeError = MutableStateFlow<WriteError?>(null)
         val attempts = mutableListOf<SessionResult>()
         override suspend fun load() = Unit
         override suspend fun importBundle(json: String) = ImportResult.Ok(0, 0)
         override suspend fun setEventDate(epochDay: Long) = Unit
-        override suspend fun saveOverride(exerciseId: String, override: TimingOverride) = Unit
+        val overrideSaves = mutableListOf<Triple<String, String, TimingOverride>>()
+        override suspend fun saveOverride(programmeId: String, exerciseId: String, override: TimingOverride): Boolean {
+            overrideSaves += Triple(programmeId, exerciseId, override)
+            return true
+        }
         override suspend fun recordResult(result: SessionResult): Boolean { attempts += result; return ok }
     }
 
@@ -88,5 +93,17 @@ class SessionSaveTest {
         val vm = skippedToEnd(repo, FakeVoice())
         assertTrue(vm.finish())
         assertTrue(repo.attempts.isEmpty())
+    }
+
+    @Test fun timingChangesAreSavedPerProgrammeAndStartFromTheKeyedValue() {
+        val repo = FakeRepo(ok = true)
+        repo.data.value = repo.data.value!!.let { it.copy(user = it.user.copy(overrides = mapOf("p:a" to TimingOverride(4.0, 50)))) }
+        val vm = SessionViewModel("s1", repo, FakeVoice(), clock = { 0L })
+        assertEquals(50, vm.ui.value!!.restSeconds)
+        vm.changeRestSeconds(+1)
+        val (programme, exercise, saved) = repo.overrideSaves.last()
+        assertEquals("p" to "a", programme to exercise)
+        assertEquals(4.0, saved.repSeconds!!, 0.0) // the keyed pace carries over
+        assertEquals(vm.ui.value!!.restSeconds, saved.restSeconds)
     }
 }

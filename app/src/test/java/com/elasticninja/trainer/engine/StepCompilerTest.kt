@@ -205,4 +205,13 @@ class StepCompilerTest {
         assertEquals(2.0, nan.repSeconds, 0.0)
         assertEquals(20, nan.restSeconds)
     }
+
+    @Test fun repPlanLooksUpTheSavedOverrideForItsProgramme() {
+        val saved = mapOf("d28:x" to TimingOverride(restSeconds = 50), "x" to TimingOverride(repSeconds = 5.0), "other:x" to TimingOverride(9.0, 9))
+        val item = StepCompiler.compile(ex, TimerPlan.Reps(3, 10, perSide = false), saved, "d28", groupId = "g").single()
+        assertEquals(5.0, item.repSeconds, 0.0) // the bare v1 pace fills the keyed gap
+        assertEquals(50, item.restSeconds)
+        assertEquals("g", item.groupId)
+        assertEquals(20, StepCompiler.compile(ex, TimerPlan.Reps(3, 10, perSide = false), emptyMap(), "d28").single().restSeconds)
+    }
 }
