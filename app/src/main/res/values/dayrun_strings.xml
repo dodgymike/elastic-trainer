@@ -11,9 +11,9 @@
     <string name="dayrun_announce">Timed %1$d\u00A0of\u00A0%2$d: %3$s</string>
     <string name="dayrun_get_ready">Get ready · %1$s</string>
     <string name="dayrun_get_ready_spoken">Get ready, %1$s left</string>
-    <string name="dayrun_session">Whole session</string>
-    <string name="dayrun_about">About</string>
-    <string name="dayrun_to_go">%1$s to go</string>
+    <string name="dayrun_session">Done</string>
+    <string name="dayrun_about">Left (about)</string>
+    <string name="dayrun_to_go">%1$s</string>
     <string name="dayrun_session_line">Session: %1$s done · about %2$s to go</string>
     <string name="dayrun_session_spoken">Exercise %1$d of %2$d. Session time %3$s, about %4$s to go.</string>
     <string name="dayrun_over">Day run over</string>

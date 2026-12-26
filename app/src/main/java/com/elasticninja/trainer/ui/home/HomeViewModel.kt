@@ -302,11 +302,15 @@ class HomeViewModel(
         }
     }
 
-    /** The day index and position of the single-card run [tag], or null (another run, or none); for the pager (D25). */
-    fun timerItem(tag: String): Pair<Int, Int>? = activeTimer?.takeIf { it.tag == tag }?.let { it.dayIndex to it.position }
-
-    /** The day index of the whole-day run [tag], or null; the pager follows it only on that day (D25). */
-    fun runDay(tag: String): Int? = activeRun?.takeIf { it.tag == tag }?.dayIndex
+    /**
+     * The run [tag] as started here: a single card's programme, day and position, or a whole-day run's programme and
+     * day with a null position. Null for another run or none (e.g. after a process restart). For the pager (D25) and
+     * the panel's figure (D26).
+     */
+    fun timerItem(tag: String): TimerItemRef? {
+        activeRun?.takeIf { it.tag == tag }?.let { return TimerItemRef(it.programmeId, it.dayIndex, null) }
+        return activeTimer?.takeIf { it.tag == tag }?.let { TimerItemRef(it.programmeId, it.dayIndex, it.position) }
+    }
 
     private val _testSave = MutableStateFlow(TimerSaveState())
     /** The latest test save, so the panel shows saving/failed and the screen closes the timer once it is saved. */
@@ -347,18 +351,6 @@ class HomeViewModel(
 
     /** The screen showed "Saved" and closed the timer. */
     fun consumeTestSaved() = _testSave.update { it.copy(savedSeconds = null) }
-
-    /**
-     * The day item [t] runs (a day run's current or next one), for the panel's figure (D26); null for a run this
-     * view model did not start (e.g. after a process restart).
-     */
-    fun timerItem(t: TimerState): TimerItemRef? {
-        activeRun?.takeIf { it.tag == t.tag }?.let { r ->
-            val position = t.snapshot.chain?.position?.takeIf { it >= 0 } ?: return null
-            return TimerItemRef(r.programmeId, r.dayIndex, position)
-        }
-        return activeTimer?.takeIf { it.tag == t.tag }?.let { TimerItemRef(it.programmeId, it.dayIndex, it.position) }
-    }
 
     /** Ticks the started item when its own run (same tag) finishes, as on the page. */
     private fun onTimerState(t: TimerState?) {

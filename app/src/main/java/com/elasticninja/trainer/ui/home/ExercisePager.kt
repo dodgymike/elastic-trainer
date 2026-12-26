@@ -6,6 +6,7 @@ import com.elasticninja.trainer.model.v2.Day
 import com.elasticninja.trainer.model.v2.Mode
 import com.elasticninja.trainer.model.v2.Programme
 import com.elasticninja.trainer.timer.DayChain
+import com.elasticninja.trainer.ui.components.TimerItemRef
 
 /** One page of the Exercises pager: a day item's card, or the summary after the last one (D25). */
 sealed interface ExercisePage {
@@ -83,12 +84,13 @@ object ExercisePager {
      * this [day], for an item on it, and only while [currentPage] is still that item's page (D25).
      */
     fun advanceAfterTimer(
-        tag: String?, handled: String?, timerItem: Pair<Int, Int>?, day: Int, positions: List<Int>, ticked: List<Boolean>,
+        tag: String?, handled: String?, timerItem: TimerItemRef?, day: Int, positions: List<Int>, ticked: List<Boolean>,
         currentPage: Int,
     ): Int? {
         if (tag == null || tag == handled || timerItem == null) return null
-        val (d, p) = timerItem
-        if (d != day) return null
+        // Single cards only: a whole-day run (null position) is followed by followRun instead.
+        val p = timerItem.position ?: return null
+        if (timerItem.dayIndex != day) return null
         val page = pageOf(positions, p) ?: return null
         if (page != currentPage) return null
         return advanceTarget(ticked, page)

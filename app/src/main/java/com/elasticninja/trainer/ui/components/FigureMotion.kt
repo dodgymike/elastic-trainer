@@ -32,17 +32,32 @@ data class MotionAnchor(val phase: Float, val atMs: Long, val motion: DiagramMot
 object FigureMotion {
     /** A timed moving dose: one steady 1 -> 2 -> 1 cycle. */
     const val LOOP_MS = 1_800L
+    /** A timed work step longer than [LONG_STEP_MS] loops this slowly, so a long move does not look rushed. */
+    const val SLOW_LOOP_MS = 4_500L
+    const val LONG_STEP_MS = 20_000L
     /** A held, one-frame dose: one slow pulse. */
     const val HOLD_PULSE_MS = 2_400L
     /** The pulse grows the figure by at most this fraction. */
-    const val PULSE = 0.03f
+    const val PULSE = 0.07f
+    /** Frame updates at least this far apart: about 30 fps on 60 and 120 Hz screens. */
+    const val FRAME_MS = 28L
+
+    /** True when a frame at [nowMs] should update the figure, given the last update at [lastMs]. */
+    fun frameDue(lastMs: Long, nowMs: Long): Boolean = lastMs == Long.MIN_VALUE || nowMs - lastMs >= FRAME_MS
+
+    /**
+     * A tap on the figure: freezes [shown] where it is (held through later reps and steps), or unfreezes when
+     * [frozen] already holds it, so the live motion takes over again (re-synced at the next count).
+     */
+    fun tapFreeze(frozen: DiagramMotion?, shown: DiagramMotion): DiagramMotion? = if (frozen != null) null else shown.copy(running = false)
+
     /** Structures that cannot be morphed cross over in this middle part of the blend. */
     const val CROSSFADE_FROM = 0.4f
     const val CROSSFADE_TO = 0.6f
 
     /**
      * The figure's motion for [s] with [frames] pose frames. Rep work steps follow the rep pace and restart at each
-     * counted rep; timed work loops (two frames) or holds (one frame, the only hold signal the data has); get-ready,
+     * counted rep; timed work loops (two frames; slower in steps over 20 s) or holds (one frame, the only hold signal the data has); get-ready,
      * rest, switch, easy, a day run's get-ready and the end are still.
      */
     fun from(s: TimerSnapshot, frames: Int): DiagramMotion {
@@ -53,7 +68,7 @@ object FigureMotion {
         val repMs = (s.repSeconds * 1000).toLong()
         return when {
             s.targetReps > 0 && repMs > 0 -> DiagramMotion(if (two) MotionKind.REPS else MotionKind.HOLD, repMs, s.running, beat)
-            two -> DiagramMotion(MotionKind.LOOP, LOOP_MS, s.running, s.stepIndex.toLong())
+            two -> DiagramMotion(MotionKind.LOOP, if (s.stepMs > LONG_STEP_MS) SLOW_LOOP_MS else LOOP_MS, s.running, s.stepIndex.toLong())
             else -> DiagramMotion(MotionKind.HOLD, HOLD_PULSE_MS, s.running, s.stepIndex.toLong())
         }
     }
@@ -132,15 +147,25 @@ object DiagramMorph {
 
 /** Figure size in the timer panels (D26), in dp; 0 hides it. */
 object FigureSizing {
-    /** Portrait: 96dp; large fonts on a narrow screen hide it; landscape or a short screen: 64dp. */
+    /**
+     * The largest cell: portrait 120dp (the panel then gives it only the width the totals leave), 96dp on a short
+     * portrait screen or from font 1.3 (taller than the totals, it would push them into a scroll), 64dp with large
+     * fonts on a wide one; landscape 96dp from 360dp tall, else 64dp. Hidden with
+     * large fonts on a narrow screen and in landscape, where the controls need the room.
+     */
     fun panelCellDp(widthDp: Int, heightDp: Int, fontScale: Float): Int {
         val landscape = widthDp > heightDp
         val large = fontScale >= 1.5f
         return when {
             landscape && large -> 0
             large && widthDp < 400 -> 0
-            landscape || heightDp < 600 || large -> 64
-            else -> 96
+            landscape -> if (heightDp >= 360) 96 else 64
+            large -> 64
+            heightDp < 600 || fontScale >= 1.3f -> 96
+            else -> 120
         }
     }
+
+    /** Below this the figure is too small to read and is left out. */
+    const val MIN_CELL_DP = 48
 }

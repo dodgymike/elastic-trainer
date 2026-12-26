@@ -101,7 +101,7 @@ class FigureMotionTest {
     }
 
     @Test fun `timed moving work loops steadily and a one-frame dose holds with a pulse`() {
-        val clock = StepClock(TimerPlan.Steps(listOf(Step("Go", 30, true))))
+        val clock = StepClock(TimerPlan.Steps(listOf(Step("Go", 20, true))))
         clock.start(0)
         val loop = FigureMotion.from(clock.snapshot(0), frames = 2)
         assertEquals(MotionKind.LOOP, loop.kind)
@@ -201,12 +201,16 @@ class FigureMotionTest {
     }
 
     @Test fun `panel figure size shrinks or hides where there is no room`() {
-        assertEquals(96, FigureSizing.panelCellDp(411, 891, 1f))
+        assertEquals(120, FigureSizing.panelCellDp(411, 891, 1f))
+        assertEquals(120, FigureSizing.panelCellDp(360, 740, 1.15f))
+        assertEquals(96, FigureSizing.panelCellDp(360, 740, 1.3f))
         assertEquals(64, FigureSizing.panelCellDp(411, 891, 1.5f))
         assertEquals(0, FigureSizing.panelCellDp(360, 740, 2f))
-        assertEquals(64, FigureSizing.panelCellDp(891, 411, 1f))
+        assertEquals(96, FigureSizing.panelCellDp(891, 411, 1f))
+        assertEquals(96, FigureSizing.panelCellDp(800, 360, 1f))
+        assertEquals(64, FigureSizing.panelCellDp(640, 320, 1f))
         assertEquals(0, FigureSizing.panelCellDp(891, 411, 1.5f))
-        assertEquals(64, FigureSizing.panelCellDp(360, 560, 1f))
+        assertEquals(96, FigureSizing.panelCellDp(360, 560, 1f))
     }
 
     @Test fun `a timer's item resolves to its exercise's frames only in its own programme`() {
@@ -217,5 +221,51 @@ class FigureMotionTest {
         assertNull(itemFigure(prog, poses, Mode.HOME, TimerItemRef("other", 3, 0)))
         assertNull(itemFigure(prog, poses, Mode.HOME, TimerItemRef("p", 3, 1)))
         assertNull(itemFigure(prog, poses, Mode.HOME, null))
+        // A whole-day run has no position of its own: the chain's current or next item, -1 for none.
+        val run = TimerItemRef("p", 3, null)
+        assertEquals(listOf(stand, reach), itemFigure(prog, poses, Mode.HOME, run, chainPosition = 0))
+        assertNull(itemFigure(prog, poses, Mode.HOME, run, chainPosition = -1))
+        assertNull(itemFigure(prog, poses, Mode.HOME, run))
+        // A card's own position wins over any chain position.
+        assertNull(itemFigure(prog, poses, Mode.HOME, TimerItemRef("p", 3, 1), chainPosition = 0))
+    }
+
+    @Test fun `long timed steps loop slower, and the snapshot says how long the step is`() {
+        val long = StepClock(TimerPlan.Steps(listOf(Step("Go", 240, true)))).also { it.start(0) }
+        assertEquals(240_000L, long.snapshot(1_000).stepMs)
+        assertEquals(FigureMotion.SLOW_LOOP_MS, FigureMotion.from(long.snapshot(1_000), 2).cycleMs)
+        assertTrue(FigureMotion.SLOW_LOOP_MS in 4_000L..5_000L)
+        val short = StepClock(TimerPlan.Steps(listOf(Step("Go", 20, true)))).also { it.start(0) }
+        assertEquals(FigureMotion.LOOP_MS, FigureMotion.from(short.snapshot(1_000), 2).cycleMs)
+        // Rests and rep sets carry no step length.
+        val rest = StepClock(TimerPlan.Steps(listOf(Step("Rest", 30, false)))).also { it.start(0) }
+        assertEquals(0L, rest.snapshot(1_000).stepMs)
+        val core = reps(1, 4).also { it.start(0); it.tick(6_000) }
+        assertEquals(0L, core.snapshot(6_000).stepMs)
+        // The engine core reports a compiled timed step like StepClock does.
+        val plan = TimerPlan.Steps(listOf(Step("Go", 45, true)))
+        val engine = TimerCore.of(plan, Exercise(id = "h", name = "H", howTo = "", kind = com.elasticninja.trainer.model.ExerciseKind.HOLD))
+        engine.start(0)
+        assertEquals(StepClock(plan).also { it.start(0) }.snapshot(500).stepMs, engine.snapshot(500).stepMs)
+    }
+
+    @Test fun `figure frames are capped at about 30 fps`() {
+        assertTrue(FigureMotion.frameDue(Long.MIN_VALUE, 0))
+        assertFalse(FigureMotion.frameDue(0, 17)) // the next 60 Hz frame is skipped
+        assertTrue(FigureMotion.frameDue(0, 33))
+        assertFalse(FigureMotion.frameDue(0, 25)) // three 120 Hz frames are skipped
+        assertTrue(FigureMotion.frameDue(0, 33))
+    }
+
+    @Test fun `a tap freezes the figure through later reps and a second tap lets it go on`() {
+        val rep = DiagramMotion(MotionKind.REPS, 2_000, running = true, beat = 1)
+        val frozen = FigureMotion.tapFreeze(null, rep)!!
+        assertFalse(frozen.animates)
+        val a = FigureMotion.anchor(FigureMotion.anchor(null, rep, 0), frozen, 500)
+        assertEquals(0.25f, a.phaseAt(10_000), 1e-4f) // held where it was
+        assertNull(FigureMotion.tapFreeze(frozen, frozen))
+        // Back to the live motion: the next count (a new beat) restarts it at frame 1.
+        val live = FigureMotion.anchor(a, rep.copy(beat = 7), 10_000)
+        assertEquals(0f, live.phaseAt(10_000), 0f)
     }
 }

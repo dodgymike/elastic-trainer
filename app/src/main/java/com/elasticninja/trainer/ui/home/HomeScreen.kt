@@ -121,7 +121,7 @@ fun HomeScreen(vm: HomeViewModel, onSelectionChanged: () -> Unit, initialTab: Ho
                 tickedOff = timer?.tag?.let { it.isNotEmpty() && it == tickedTag } == true,
                 saveState = testSave,
                 onSaveTest = { seconds -> vm.saveTimerTest(seconds) },
-                figure = { t -> ready?.let { u -> itemFigure(u.programme, u.loaded.poses, u.mode, vm.timerItem(t)) } },
+                figure = { t -> ready?.let { u -> itemFigure(u.programme, u.loaded.poses, u.mode, vm.timerItem(t.tag), t.snapshot.chain?.position) } },
             )
         },
     ) { bottom ->

@@ -143,7 +143,7 @@ fun DayRunPanel(timer: TimerState, keepScreenOn: Boolean, modifier: Modifier = M
         if (landscape) {
             Row(Modifier.weight(1f, fill = false).padding(end = 12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Figures(ui, compact) { PanelFigure(frames, timer) }
+                    Figures(ui, compact) { PanelFigure(frames, timer, it) }
                 }
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (ui.phase == DayRunPhase.EXERCISE) key(ui.number) { Adjusters(item) }
@@ -154,7 +154,7 @@ fun DayRunPanel(timer: TimerState, keepScreenOn: Boolean, modifier: Modifier = M
             Column(
                 Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(end = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) { Figures(ui, compact) { PanelFigure(frames, timer) } }
+            ) { Figures(ui, compact) { PanelFigure(frames, timer, it) } }
             Column(Modifier.padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 // Keyed per exercise, so a new exercise's values never speak as if a stepper was pressed.
                 if (ui.phase == DayRunPhase.EXERCISE) key(ui.number) { Adjusters(item) }
@@ -189,7 +189,7 @@ fun DayRunPanel(timer: TimerState, keepScreenOn: Boolean, modifier: Modifier = M
 }
 
 @Composable
-private fun ColumnScope.Figures(ui: DayRunUi, compact: Boolean, figure: @Composable () -> Unit) {
+private fun ColumnScope.Figures(ui: DayRunUi, compact: Boolean, figure: @Composable (Modifier) -> Unit) {
     val color = if (ui.paused) OnInkMuted else OnInk
     if (ui.paused) Text(
         stringResource(R.string.home_timer_paused).uppercase(),
@@ -219,10 +219,7 @@ private fun ColumnScope.Figures(ui: DayRunUi, compact: Boolean, figure: @Composa
     }
     Bar(ui.progress)
     ui.tip?.let { Text(it, color = OnInk, style = MaterialTheme.typography.bodyLarge) }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f)) { Session(ui, compact) }
-        figure()
-    }
+    TotalsWithFigure(compact, { Session(ui, compact) }, figure)
 }
 
 /** The big figure (rep or seconds left) and the step line, without a live region of its own. */
@@ -235,7 +232,7 @@ private fun ExerciseFigure(ui: DayRunUi, color: androidx.compose.ui.graphics.Col
         Row(Modifier.widthIn(min = 112.dp).clearAndSetSemantics { contentDescription = bigSpoken }, verticalAlignment = Alignment.Bottom) {
             Text(if (ui.bigIsRep) ui.rep.toString() else time, style = TrainerType.Big, color = color, maxLines = 1, softWrap = false)
             if (ui.bigIsRep) Text(
-                " " + stringResource(R.string.home_timer_rep_of, ui.targetReps), Modifier.padding(bottom = 8.dp),
+                "\u00A0" + stringResource(R.string.home_timer_rep_of, ui.targetReps), Modifier.padding(bottom = 8.dp),
                 style = TrainerType.Stat, color = color, maxLines = 1, softWrap = false,
             )
         }
@@ -261,14 +258,15 @@ private fun Session(ui: DayRunUi, compact: Boolean) {
         )
         return
     }
-    Row(Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = spoken }, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+    // Like the single panel's totals: short labels and bare clocks on one line each, so they fit beside the figure.
+    Row(Modifier.clearAndSetSemantics { contentDescription = spoken }, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
         Column {
             Text(stringResource(R.string.dayrun_session), color = OnInkMuted, style = MaterialTheme.typography.labelLarge)
-            Text(done, color = OnInk, style = TrainerType.Stat)
+            Text(done, color = OnInk, style = TrainerType.Stat, maxLines = 1, softWrap = false)
         }
         Column {
             Text(stringResource(R.string.dayrun_about), color = OnInkMuted, style = MaterialTheme.typography.labelLarge)
-            Text(stringResource(R.string.dayrun_to_go, left), color = OnInk, style = TrainerType.Stat)
+            Text(stringResource(R.string.dayrun_to_go, left), color = OnInk, style = TrainerType.Stat, maxLines = 1, softWrap = false)
         }
     }
 }

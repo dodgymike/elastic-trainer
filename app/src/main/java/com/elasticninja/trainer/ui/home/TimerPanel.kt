@@ -84,7 +84,8 @@ import kotlinx.coroutines.delay
 internal val Ink = TrainerColors.Text
 internal val OnInk = Color.White
 internal val OnInkMuted = Color(0xFFC9D6DF)
-private val BarTrack = Color(0xFF3B5367)
+// The bar track is 3:1 against the panel (ET-45), so the empty part reads as a track.
+private val BarTrack = Color(0xFF5A7489)
 internal val BarFill = Color(0xFFFF8A5C)
 
 /**
@@ -136,7 +137,7 @@ fun TimerPanel(
         if (landscape) {
             Row(Modifier.weight(1f, fill = false).padding(end = 12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Figures(ui, tickedOff) { PanelFigure(frames, timer) }
+                    Figures(ui, tickedOff, compact = true) { PanelFigure(frames, timer, it) }
                 }
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     key(timer.tag) { Adjusters(ui) } // a stepper's "pressed" resets per timer
@@ -148,7 +149,7 @@ fun TimerPanel(
             Column(
                 Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(end = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) { Figures(ui, tickedOff) { PanelFigure(frames, timer) } }
+            ) { Figures(ui, tickedOff, compact = false) { PanelFigure(frames, timer, it) } }
             Column(Modifier.padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 key(timer.tag) { Adjusters(ui) }
                 Actions(ui, saving, saveFailed, save)
@@ -204,28 +205,41 @@ internal fun KeepScreenOn(timer: TimerState, paused: Boolean, enabled: Boolean) 
 }
 
 @Composable
-private fun ColumnScope.Figures(ui: TimerPanelUi, tickedOff: Boolean, figure: @Composable () -> Unit) {
+private fun ColumnScope.Figures(ui: TimerPanelUi, tickedOff: Boolean, compact: Boolean, figure: @Composable (Modifier) -> Unit) {
     Status(ui, tickedOff)
     if (ui.style != PanelStyle.COUNT_UP) Bar(ui.progress)
-    // The figure sits beside the totals, the row with room to spare, so it adds little height.
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f)) { Overall(ui) }
-        figure()
+    TotalsWithFigure(compact, { Overall(ui) }, figure)
+}
+
+/**
+ * The totals with the figure beside them, the row with room to spare (D26). Normally the totals keep their width and
+ * the figure gets what is left, up to its cell; [compact] (landscape, large fonts) gives the totals the slack instead.
+ */
+@Composable
+internal fun TotalsWithFigure(compact: Boolean, totals: @Composable () -> Unit, figure: @Composable (Modifier) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (compact) {
+            Box(Modifier.weight(1f)) { totals() }
+            figure(Modifier)
+        } else {
+            totals()
+            figure(Modifier.weight(1f))
+        }
     }
 }
 
 /**
  * The exercise's figure in a timer panel (D26), moving with [timer]; nothing without frames, and hidden where the
- * panel has no room for it (FigureSizing: large fonts on a narrow screen, or in landscape).
+ * panel has no room for it (FigureSizing). 16dp clear of the controls below.
  */
 @Composable
-internal fun PanelFigure(frames: List<PoseFrame>?, timer: TimerState) {
+internal fun PanelFigure(frames: List<PoseFrame>?, timer: TimerState, modifier: Modifier = Modifier) {
     if (frames.isNullOrEmpty()) return
     val config = LocalConfiguration.current
     val cell = FigureSizing.panelCellDp(config.screenWidthDp, config.screenHeightDp, LocalDensity.current.fontScale)
     if (cell == 0) return
-    MovingFigure(frames, FigureMotion.from(timer.snapshot, frames.size), Modifier.padding(start = 12.dp),
-        size = cell.dp, maxStillWidth = (cell * 1.4f).dp)
+    MovingFigure(frames, FigureMotion.from(timer.snapshot, frames.size), modifier.padding(start = 12.dp, bottom = 8.dp),
+        size = cell.dp, maxStillWidth = (cell * 1.4f).dp, alignment = Alignment.CenterEnd)
 }
 
 /** The big figure and the step line. Only the step line is a live region, and it changes per step, pause or finish. */
@@ -251,7 +265,7 @@ private fun Status(ui: TimerPanelUi, tickedOff: Boolean) {
         Row(Modifier.widthIn(min = 112.dp).clearAndSetSemantics { contentDescription = bigSpoken }, verticalAlignment = Alignment.Bottom) {
             Text(if (ui.bigIsRep) ui.rep.toString() else time, style = TrainerType.Big, color = color, maxLines = 1, softWrap = false)
             if (ui.bigIsRep) Text(
-                " " + stringResource(R.string.home_timer_rep_of, ui.targetReps), Modifier.padding(bottom = 8.dp),
+                "\u00A0" + stringResource(R.string.home_timer_rep_of, ui.targetReps), Modifier.padding(bottom = 8.dp),
                 style = TrainerType.Stat, color = color, maxLines = 1, softWrap = false,
             )
         }
@@ -299,7 +313,7 @@ private fun Overall(ui: TimerPanelUi) {
     val left = TimerPanelModel.clock(ui.remainingSeconds)
     val spoken = if (ui.style == PanelStyle.COUNT_UP) stringResource(R.string.home_timer_seconds_counted, elapsed)
     else stringResource(R.string.home_timer_overall, elapsed, left)
-    Row(Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = spoken }, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+    Row(Modifier.clearAndSetSemantics { contentDescription = spoken }, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
         Figure(stringResource(R.string.home_timer_elapsed), elapsed)
         if (ui.style != PanelStyle.COUNT_UP) Figure(stringResource(R.string.home_timer_left), left)
     }
@@ -309,7 +323,7 @@ private fun Overall(ui: TimerPanelUi) {
 private fun Figure(label: String, value: String) {
     Column {
         Text(label, color = OnInkMuted, style = MaterialTheme.typography.labelLarge)
-        Text(value, color = OnInk, style = TrainerType.Stat)
+        Text(value, color = OnInk, style = TrainerType.Stat, maxLines = 1, softWrap = false)
     }
 }
 

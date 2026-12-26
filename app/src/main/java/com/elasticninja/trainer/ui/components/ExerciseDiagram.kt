@@ -55,7 +55,9 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.graphics.drawscope.scale
@@ -170,20 +172,24 @@ fun ExerciseDiagram(
 /**
  * The exercise figure while its timer runs (D26): one square cell up to [size], moving as [motion] says. Two frames
  * with the same joints morph joint by joint (eased in and out), others cross-fade briefly; one frame pulses for a
- * hold. With "Remove animations" on it is still, two frames side by side within [maxStillWidth]. Decorative: hidden from TalkBack. Frames
- * are drawn only while the screen is started and [motion] animates; the phase is read in draw, so nothing recomposes.
+ * hold. With "Remove animations" on it is still, two frames side by side within [maxStillWidth]. A tap freezes or
+ * unfreezes it (WCAG 2.2.2), touch only: it stays decorative, hidden from TalkBack and out of the focus order. Frames
+ * are drawn at about 30 fps only while the screen is started and [motion] animates; the phase is read in draw, so
+ * nothing recomposes. Nothing shows when the room left is under 48dp.
  */
 @Composable
 fun MovingFigure(
     poses: List<PoseFrame>, motion: DiagramMotion, modifier: Modifier = Modifier, size: Dp = 96.dp, maxStillWidth: Dp = Dp.Infinity,
+    alignment: Alignment = Alignment.Center,
 ) {
     if (poses.isEmpty()) return
     val frames = poses.take(DiagramGeometry.SLOTS)
     val shapes = remember(frames) { frames.map(DiagramGeometry::shapes) }
     val moving = animationsEnabled()
     val count = if (moving) 1 else shapes.size
-    BoxWithConstraints(modifier.clearAndSetSemantics { }, contentAlignment = Alignment.Center) {
+    BoxWithConstraints(modifier.clearAndSetSemantics { }, contentAlignment = alignment) {
         val cell = minOf(size, minOf(maxWidth, maxStillWidth) / DiagramGeometry.aspectRatio(count))
+        if (cell < FigureSizing.MIN_CELL_DP.dp) return@BoxWithConstraints
         val box = Modifier.size(cell * DiagramGeometry.aspectRatio(count), cell)
         if (!moving) {
             Spacer(box.drawWithCache(remember(shapes) { diagramDrawer(shapes, alternate = false, second = mutableStateOf(0f)) }))
@@ -191,16 +197,22 @@ fun MovingFigure(
         }
         val phase = remember { mutableFloatStateOf(0f) }
         val holder = remember { arrayOfNulls<MotionAnchor>(1) }
-        val current by rememberUpdatedState(motion)
+        var frozen by remember(frames) { mutableStateOf<DiagramMotion?>(null) }
+        val shown = frozen ?: motion
+        val current by rememberUpdatedState(shown)
         val started = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.STARTED)
-        LaunchedEffect(motion, started) {
+        LaunchedEffect(shown, started) {
             // Anchored on arrival (the service publishes at each counted rep); frame times share System.nanoTime's base.
-            val a = FigureMotion.anchor(holder[0], motion, System.nanoTime() / 1_000_000).also { holder[0] = it }
+            val a = FigureMotion.anchor(holder[0], shown, System.nanoTime() / 1_000_000).also { holder[0] = it }
             phase.floatValue = a.phaseAt(System.nanoTime() / 1_000_000)
-            while (started && a.motion.animates) withFrameNanos { t -> phase.floatValue = a.phaseAt(t / 1_000_000) }
+            var last = Long.MIN_VALUE
+            while (started && a.motion.animates) withFrameNanos { t ->
+                val ms = t / 1_000_000
+                if (FigureMotion.frameDue(last, ms)) { last = ms; phase.floatValue = a.phaseAt(ms) }
+            }
         }
         val morph = remember(shapes) { shapes.size == 2 && DiagramMorph.morphable(shapes[0], shapes[1]) }
-        Spacer(box.drawWithCache {
+        Spacer(box.pointerInput(frames) { detectTapGestures { frozen = FigureMotion.tapFreeze(frozen, current) } }.drawWithCache {
             val side = this.size.minDimension
             val c = Cell(0f, 0f, side)
             val inks = shapes.map { f -> f.map { ink(it, side) } }
