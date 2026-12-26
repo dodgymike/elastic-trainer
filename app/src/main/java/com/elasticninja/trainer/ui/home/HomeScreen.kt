@@ -55,6 +55,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -127,7 +128,7 @@ fun HomeScreen(vm: HomeViewModel, onSelectionChanged: () -> Unit) {
                     Text(stringResource(R.string.home_unreadable), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
                     Button(onClick = vm::tryAgain, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.home_try_again)) }
                 }
-                is HomeState.Ready -> HomeContent(s.ui, vm, onSelectionChanged)
+                is HomeState.Ready -> HomeContent(s.ui, vm, onSelectionChanged, snackbar)
             }
             // The snackbar sits above the timer panel, so neither hides the other.
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
@@ -139,10 +140,11 @@ fun HomeScreen(vm: HomeViewModel, onSelectionChanged: () -> Unit) {
 }
 
 @Composable
-private fun HomeContent(ui: HomeUi, vm: HomeViewModel, onSelectionChanged: () -> Unit) {
+private fun HomeContent(ui: HomeUi, vm: HomeViewModel, onSelectionChanged: () -> Unit, snackbar: SnackbarHostState) {
     val fmt = rememberDayFormat()
     val weekColor = WeekStyle.forWeek(ui.weekIndex + 1).color
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
     LazyColumn(Modifier.fillMaxSize()) {
         item(key = "header") {
             Column(Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -161,7 +163,10 @@ private fun HomeContent(ui: HomeUi, vm: HomeViewModel, onSelectionChanged: () ->
                         style = MaterialTheme.typography.bodyLarge,
                     )
                     Text(countLine(ui, fmt), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.titleMedium)
-                    if (settingsOpen) SettingsSlot(ui.programme, ui.state, vm::edit, onProgrammeChanged = onSelectionChanged)
+                    if (settingsOpen) SettingsSlot(ui.programme, ui.state, vm::edit, onProgrammeChanged = {
+                        focus.clearFocus() // a focused score cell would ignore the new programme's values
+                        onSelectionChanged()
+                    })
                     TrailMapSlot(ui.programme, ui.state.done, ui.selectedDay.index, onSelectDay = vm::selectDay)
                 }
             }
@@ -186,7 +191,7 @@ private fun HomeContent(ui: HomeUi, vm: HomeViewModel, onSelectionChanged: () ->
             }
         }
         item(key = "folds") {
-            Box(Modifier.padding(16.dp)) { ScoresAchievementsSafetySlot(ui.programme, ui.state, ui.safety.panel, vm::edit) }
+            Box(Modifier.padding(16.dp)) { ScoresAchievementsSafetySlot(ui.programme, ui.state, ui.safety.panel, vm::edit, snackbar = snackbar) }
         }
         item(key = "bottom-space") { Spacer(Modifier.height(96.dp)) }
     }

@@ -1,0 +1,60 @@
+package com.elasticninja.trainer.data
+
+import java.io.File
+import javax.xml.parsers.DocumentBuilderFactory
+import org.junit.Assert.*
+import org.junit.Test
+import org.w3c.dom.Element
+
+/** Pins the backup include/exclude sets (D11) so a later edit cannot silently widen or narrow them. */
+class BackupRulesTest {
+    private fun rules(parent: Element, tag: String) =
+        (0 until parent.getElementsByTagName(tag).length)
+            .map { parent.getElementsByTagName(tag).item(it) as Element }
+            .map { it.getAttribute("domain") + ":" + it.getAttribute("path") }.toSet()
+
+    private fun root(name: String): Element = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+        .parse(File("src/main/res/xml/$name")).documentElement
+
+    private val includes = setOf("file:${StorageLayout.USER_FILE}", "file:${StorageLayout.BUNDLE_FILE}", "file:${StorageLayout.PROGRAMMES_DIR}")
+
+    private fun children(e: Element) = (0 until e.childNodes.length).map { e.childNodes.item(it) }.filterIsInstance<Element>()
+
+    /** Any <exclude> outside an <include> set fails lintVitalRelease and does nothing, so there must be none. */
+    @Test fun legacyRulesPinned() {
+        val r = root("backup_rules.xml")
+        assertEquals(includes, rules(r, "include"))
+        assertEquals(emptySet<String>(), rules(r, "exclude"))
+        children(r).forEach { assertEquals("clientSideEncryption", it.getAttribute("requireFlags")) }
+        assertEquals(3, children(r).size)
+    }
+
+    @Test fun extractionRulesHaveExactlyOneSectionOfEach() {
+        val r = root("data_extraction_rules.xml")
+        assertEquals(listOf("cloud-backup", "device-transfer"), children(r).map { it.tagName })
+    }
+
+    @Test fun cloudBackupPinnedAndNeedsEncryption() {
+        val c = children(root("data_extraction_rules.xml")).single { it.tagName == "cloud-backup" }
+        assertEquals("true", c.getAttribute("disableIfNoEncryptionCapabilities"))
+        assertEquals(includes, rules(c, "include"))
+        assertEquals(emptySet<String>(), rules(c, "exclude"))
+        assertEquals(3, children(c).size)
+    }
+
+    @Test fun deviceTransferPinned() {
+        val d = children(root("data_extraction_rules.xml")).single { it.tagName == "device-transfer" }
+        assertEquals(includes, rules(d, "include"))
+        assertEquals(emptySet<String>(), rules(d, "exclude"))
+        assertEquals(3, children(d).size)
+    }
+
+    @Test fun manifestAllowsBackupWithBothRuleFiles() {
+        val app = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+            .parse(File("src/main/AndroidManifest.xml")).getElementsByTagName("application").item(0) as Element
+        val ns = "http://schemas.android.com/apk/res/android"
+        assertEquals("true", app.getAttributeNS(ns, "allowBackup").ifEmpty { app.getAttribute("android:allowBackup") })
+        assertEquals("@xml/data_extraction_rules", app.getAttribute("android:dataExtractionRules"))
+        assertEquals("@xml/backup_rules", app.getAttribute("android:fullBackupContent"))
+    }
+}
