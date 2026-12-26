@@ -66,6 +66,14 @@ Numbered, dated, append-only.
   - The page's quirks are copied as they are.
   - (2026-12-26, ET-31) One deliberate departure: an impossible start date (e.g. month 13 or Feb 30) reads as
     no start date, instead of the page's JS Date rollover into a later month. Safer, and a date picker never sends one.
+  - (2026-12-26, ET-36) Backup is ON (`allowBackup=true`) by the owner's choice, for cloud backup (API 31+,
+    `disableIfNoEncryptionCapabilities=true`, so no backup without client-side encryption), device transfer and
+    API <= 30 full backup. INCLUDED (domain `file`): `user.json`, `bundle.json` and the `programmes/` folder
+    (`progress-*.json`, `selection.json`). EXCLUDED: `import.journal`, databases, shared prefs, external storage;
+    cache and `no_backup` are never backed up. XML cannot wildcard, so `*.tmp` and `*.corrupt-*` leftovers inside
+    `programmes/` ride along; they are rare, and moving them to a subfolder is a possible follow-up. The upload
+    keep-list (D5) is unchanged. `progress-*.json` will also hold pain scores and notes (ET-41), which is the
+    owner's choice: they are backed up, never uploaded. `UploadKeepListTest` and `BackupRulesTest` pin both.
 - **D12 (2026-12-26) SessionEngine stays the single engine; the timer service drives a `TimerCore`.**
   `timer/TimerCore` is the interface (start/stop/reset/tick/snapshot, msUntilNextCue, isRunning/isFinished).
   `TimerService` and `TimerHub` depend only on it. `StepClock` implements it for designer timer plans, and

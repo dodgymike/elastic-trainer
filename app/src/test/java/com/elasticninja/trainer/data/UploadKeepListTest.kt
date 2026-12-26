@@ -1,0 +1,67 @@
+package com.elasticninja.trainer.data
+
+import com.elasticninja.trainer.domain.progress.CustomAchievement
+import com.elasticninja.trainer.domain.progress.ProgressState
+import com.elasticninja.trainer.model.ExerciseLog
+import com.elasticninja.trainer.model.SessionResult
+import com.elasticninja.trainer.timer.CompletedRun
+import com.elasticninja.trainer.timer.RunResult
+import kotlin.io.path.createTempDirectory
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.*
+import org.junit.Assert.*
+import org.junit.Test
+
+/** Health-adjacent progress (weights, scores, custom achievements, ticks) is stored locally and never uploaded (D5, D11). */
+class UploadKeepListTest {
+    /** The richest progress available; ET-41 extends this with pain scores and notes. */
+    private fun richProgressFixture() = ProgressState(
+        programmeId = "d28", ticks = mapOf(1 to setOf(0, 2)), done = setOf(1), startDate = "2026-01-05",
+        weights = mapOf(1 to mapOf("home:squat" to "ZZWEIGHT")),
+        tests = mapOf("ZZTESTKEY" to listOf("ZZSCORE1", "ZZSCORE2", "ZZSCORE3")),
+        own = setOf(3), custom = listOf(CustomAchievement("ZZCUSTOM", true)),
+    )
+    private val progress = richProgressFixture()
+    private val secrets = listOf("ZZWEIGHT", "ZZSCORE", "ZZTESTKEY", "ZZCUSTOM", "2026-01-05", "startDate",
+        "weights", "tests", "custom", "ticks", "own", "done", "pain", "notes", "name")
+
+    private suspend fun results(): List<SessionResult> {
+        val repo = FileTrainerRepository(createTempDirectory("keep").toFile(), { TestFixtures.seedText }, { 20000L })
+        val run = CompletedRun("run-1", RunResult("g1", "squat", 95, true,
+            listOf(ExerciseLog("squat", 2, 20, 60, false))), 1000L, 2000L)
+        assertTrue(TimerResults(repo) { "d28" }.persist(run))
+        return repo.data.value!!.user.results + TestFixtures.result("r2")
+    }
+
+    @Test fun uploadHasExactlyTheKeepListAndNoProgressValues() = runTest {
+        // Progress exists next to the results but is not an input to the export.
+        val stored = AppJson.encodeToString(ProgressState.serializer(), progress)
+        assertTrue(stored.contains("ZZWEIGHT") && stored.contains("ZZCUSTOM")) // the fixture really holds them
+        val text = ResultExport.toUploadJson(results())
+        val arr = Json.parseToJsonElement(text).jsonArray
+        assertEquals(2, arr.size)
+        arr.forEach { r ->
+            assertEquals(ResultExport.UPLOAD_FIELDS, r.jsonObject.keys)
+            r.jsonObject["exercises"]!!.jsonArray.forEach {
+                assertEquals(ResultExport.EXERCISE_UPLOAD_FIELDS, it.jsonObject.keys)
+            }
+        }
+        val keys = mutableSetOf<String>()
+        fun walk(e: JsonElement) { when (e) {
+            is JsonObject -> e.forEach { (k, v) -> keys += k; walk(v) }
+            is JsonArray -> e.forEach(::walk)
+            else -> {}
+        } }
+        walk(Json.parseToJsonElement(text))
+        assertEquals(ResultExport.UPLOAD_FIELDS + ResultExport.EXERCISE_UPLOAD_FIELDS, keys)
+        for (s in secrets) assertFalse("upload must not contain $s", text.contains("\"$s\"") || text.contains(s + "\""))
+        for (s in listOf("ZZWEIGHT", "ZZSCORE", "ZZCUSTOM", "ZZTESTKEY")) assertFalse(text.contains(s))
+    }
+
+    @Test fun keepListFieldSetIsPinned() {
+        assertEquals(setOf("sessionId", "programmeId", "startedAtEpochMs", "finishedAtEpochMs",
+            "activeSeconds", "completed", "exercises"), ResultExport.UPLOAD_FIELDS)
+        assertEquals(setOf("exerciseId", "setsCompleted", "repsCompleted", "workSeconds", "skipped"),
+            ResultExport.EXERCISE_UPLOAD_FIELDS)
+    }
+}

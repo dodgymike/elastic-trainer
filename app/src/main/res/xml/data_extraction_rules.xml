@@ -1,26 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- API 31+: training data never leaves the device, by cloud backup or device-to-device transfer. -->
+<!-- API 31+: progress is backed up and transferred by the owner's choice (D11). Only the listed files go. -->
 <data-extraction-rules>
-    <cloud-backup>
-        <exclude domain="root" path="." />
-        <exclude domain="file" path="." />
+    <cloud-backup disableIfNoEncryptionCapabilities="true">
+        <include domain="file" path="user.json" />
+        <include domain="file" path="bundle.json" />
+        <include domain="file" path="programmes" />
+        <exclude domain="file" path="import.journal" />
         <exclude domain="database" path="." />
         <exclude domain="sharedpref" path="." />
         <exclude domain="external" path="." />
-        <exclude domain="device_root" path="." />
-        <exclude domain="device_file" path="." />
-        <exclude domain="device_database" path="." />
-        <exclude domain="device_sharedpref" path="." />
     </cloud-backup>
     <device-transfer>
-        <exclude domain="root" path="." />
-        <exclude domain="file" path="." />
+        <include domain="file" path="user.json" />
+        <include domain="file" path="bundle.json" />
+        <include domain="file" path="programmes" />
+        <exclude domain="file" path="import.journal" />
         <exclude domain="database" path="." />
         <exclude domain="sharedpref" path="." />
         <exclude domain="external" path="." />
-        <exclude domain="device_root" path="." />
-        <exclude domain="device_file" path="." />
-        <exclude domain="device_database" path="." />
-        <exclude domain="device_sharedpref" path="." />
     </device-transfer>
 </data-extraction-rules>
