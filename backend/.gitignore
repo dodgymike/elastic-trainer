@@ -1,0 +1,29 @@
+# The repo is public. See "What never goes in this repo" in DESIGN.md.
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.plan
+.terraform/
+*.tfvars
+*.tfvars.json
+*.tfbackend
+!*.tfvars.example
+!*.tfbackend.example
+override.tf
+override.tf.json
+*_override.tf
+crash*.log
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p8
+*credentials*.json
+client_secret*.json
+service-account*.json
+private/
+# Build output
+bin/
+dist/
+*.zip
