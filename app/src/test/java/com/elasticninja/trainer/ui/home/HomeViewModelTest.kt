@@ -172,6 +172,15 @@ class HomeViewModelTest {
         assertTrue(src.saves.isEmpty())
     }
 
+    @Test fun aTrailMapTapSelectsThatDayForTodayWithoutSaving() = test {
+        val src = source()
+        val vm = vm(src)
+        assertEquals(HomeTab.EXERCISES, HomeNav.trailTap(11, vm::selectDay).tab)
+        assertEquals(11, vm.ui().selectedDay.index)
+        advanceUntilIdle()
+        assertTrue(src.saves.isEmpty())
+    }
+
     @Test fun weekTapOnFinishedWeekOpensItsFirstDay() = test {
         val vm = vm(source(ProgressState("fx", done = (7..13).toSet())))
         vm.weekTap(1)

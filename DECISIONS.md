@@ -307,10 +307,48 @@ Numbered, dated, append-only.
     spoken text comes from `DayRunUi.announce` only. The button's count and minutes come from the one run it would
     start (`DayRun.estimate`). The done screen has a "Total time" label, no X, and says "All N done. Nice work."
     ("Done. Nice work." for one); "Tick any you did in today's list". The restart dialog asks "Start from the first
-    exercise?" with a filled Cancel. The get-ready countdown is a step smaller than the name (two with large fonts,
-    where Android scales big sizes less).
+    exercise?" with a filled Cancel. The get-ready countdown is a step smaller than the name (two in the compact
+    layout, landscape or font scale 1.5 and up, where Android scales big sizes less).
   - Left for the four-screen restructure: getting to the first card's action sooner (a jump link or a shorter
     header) and the "Show me" scroll (a computed row index, then the advice brought into view and focused). Both
     were tried and work on the emulator (TalkBack follows a requested focus); they belong to the new screen layout.
   - Deferred: the "A goal of your own" placeholder clips at font 2.0 on 360dp; trail-map day nodes overlap
     (taps resolve to the nearest marker, as in ET-39); the progress bar track is decorative (time is in text).
+- **D24 (2026-12-26) Four screens with bottom navigation (ET-53).** The owner asked for the plan's settings on a
+  screen of their own and the home split by purpose. The v2 home now has a Material 3 bar with Progress,
+  Exercises, How it went and Settings (icon plus label, 80dp items, selected state for TalkBack; in landscape a
+  rail at the side so the day keeps its height). The v1 5-week screens are unchanged.
+  - Progress: title (with the name), caution banner, set-aside notice, the count line, a full-width 56dp button
+    "Start today's exercises" ("See today" once that day is done; without a start date it opens the first day not
+    done, as at launch), the trail map and the safety notes.
+  - Opening a day from outside Exercises (a map tap or that button) selects it and opens Exercises at its top
+    (`NavMove.freshExercises`: its saved scroll is dropped while it is not shown). A bar tap keeps each tab
+    where it was.
+  - Exercises (renamed from "Today", which stays the day-strip marker): week tabs, or from font scale 1.5 a "Week 1
+    of 4" stepper; the day strip; "Back to today" (48dp) when another day is selected and there is a dated today;
+    the day's title with a short line ("Today · about 20 min"; the date for another day) and Home/Gym beside it
+    (no "Training at" label); Run whole day (still gated on `run != null`, from the one remembered
+    `DayRun.estimate`; the "run is off" note replaces it while stop advice shows); the stop advice; the cards;
+    "Show me" and Mark day done. "Show me" scrolls to an index looked up in one ordered row list (`ExercisesRow`),
+    brings the stop row into view and moves focus (and TalkBack) to it.
+  - How it went: the selected day with 56dp previous/next buttons (across weeks), its place without the minutes
+    and a status ("✓ Day done" or "3 of 5 exercises ticked"); opening it on a day after today goes back to today.
+    Then the pain log ("Pain scores", day-neutral) with its advice under it, so advice never moves the pickers,
+    then scores and achievements. The stop announcement runs once in the tab host, outside every tab and list,
+    keyed by day, so it is heard whichever tab shows and never twice.
+  - Settings: the ET-44 panel as a screen, without its frame; the header gear is gone. Done is removed: the name
+    saves as it is typed and the other settings save when changed, so it had nothing to do; the bar and back
+    leave the screen. The import help now says a file replaces the 5-week plan (or the last file loaded), not the
+    plan in use, which is what the import does. One snackbar host at the scaffold serves all tabs.
+  - The timer and day-run panels sit at the scaffold, above the bar, so they stay visible and running on every
+    tab; keep-screen-on is unchanged. Their measured height plus 16dp is each tab's bottom padding, so Mark day
+    done, achievements and Delete all progress can be scrolled above an open panel. The count line still drops
+    its live region during a day run.
+  - The tab is kept with `rememberSaveable` (rotation and process death); each tab keeps its scroll and fields
+    while another shows (a saveable state holder). System back from Exercises, How it went or Settings goes to
+    Progress; from Progress it leaves. Selected day and mode stay in `HomeViewModel`, shared by all tabs.
+  - Bar labels: one line at full size; from font scale 1.5 up to two lines, all at one size shrunk only as far as
+    the longest single word needs, so no word breaks. `fitWords` is a shared component, never below 40% size and
+    unchanged when there is no room.
+  - Not unit-tested: the per-timer reset of a stepper's live region (`key(timer.tag)`) is Compose state and the
+    project has no Compose UI test setup, so it is left to review.
