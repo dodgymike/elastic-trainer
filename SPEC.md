@@ -88,8 +88,9 @@
   - one shared focus holder for Beeper and Speaker, checking on a device that a tone is not ducked under speech
   - an EngineCore test for msUntilNextCue after a stop/start cycle
   Depends on: ET-35.
-- [~] ET-33 · Domain: test scores and achievements — domain, P2, in progress
+- [x] ET-33 · Domain: test scores and achievements — domain, P2
   Change column, test columns weeks 1/2/4, 6 auto + 6 own + custom. Depends on: ET-31.
+  _Proof: ./gradlew testDebugUnitTest --tests '*ResultsAndAchievementsTest*'_
 - [x] ET-25 · Timer: keep timing and beeping with the screen locked — engine, P1
   Acceptance: foreground service of the correct type with a notification showing time left and Stop; time worked out from the wall clock; beeps duck music; vibration at the end; unit tests on the step clock; emulator check with the screen off.
   _Proof: adb shell am start-foreground-service -n com.elasticninja.trainer/.timer.TimerService -a com.elasticninja.trainer.timer.START --ez demo true (screen off + deviceidle force-idle: finished at +185.007 s; screenshots 35, 36)_
