@@ -191,3 +191,16 @@ Numbered, dated, append-only.
     so a held weight is not hidden behind the hand.
   - `contentDescription` is required but nullable (null = decorative, hidden from TalkBack); two-frame
     diagrams get "2 steps. " in front, and callers describe the start and end positions in plain words.
+- **D19 (2026-12-26) Day card details (ET-40).** The card follows the page (tip, action button, collapsible
+  "How to" with the full text, the easier option lower-cased after "Easier:", and a weight/reps box with
+  "Last time" only for moves that log weights), with these choices:
+  - Rep doses get a "Count reps" button (D9's spoken counting); the page shows no button for them. Rest and
+    pack still get none. The choice is a pure rule (`DayCardRules.action`), unit-tested.
+  - The "How to" sheet is hidden only when it would be empty (no text, no easier option, no weight box).
+    Its open state is kept per day and item, like the page's `openMore`, and survives rotation.
+  - The weight box uses a visible "Weight or reps" label and puts "Last time" in its supporting text, so
+    TalkBack reads both with the field. The page's aria-label also names the move; a Compose content
+    description would replace the typed value, and the field sits inside the named card.
+  - The done button reads "Mark as not done" when the day is done (it said "Undo"), as on the page.
+  - Known gap, not fixed here: at font 2.0 on a 360dp screen the tick row's long dose can squeeze the
+    exercise name until it breaks mid-word (the page's grid behaves the same); left for the layout work in ET-45.

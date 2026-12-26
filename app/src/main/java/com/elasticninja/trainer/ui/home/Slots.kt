@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -21,14 +22,21 @@ import androidx.compose.ui.unit.dp
 import com.elasticninja.trainer.R
 import com.elasticninja.trainer.data.PainCopy
 import com.elasticninja.trainer.data.handover.HandoverPoses
+import com.elasticninja.trainer.domain.progress.PainLog
 import com.elasticninja.trainer.domain.progress.ProgressState
+import com.elasticninja.trainer.domain.safety.DayAdvice
 import com.elasticninja.trainer.domain.safety.SafetyPanel
 import com.elasticninja.trainer.model.v2.Day
 import com.elasticninja.trainer.model.v2.Exercise
 import com.elasticninja.trainer.model.v2.Item
 import com.elasticninja.trainer.model.v2.Mode
 import com.elasticninja.trainer.model.v2.Programme
+import com.elasticninja.trainer.model.v2.how
 import com.elasticninja.trainer.timer.TimerState
+import com.elasticninja.trainer.ui.components.ExerciseDiagram
+import com.elasticninja.trainer.ui.components.PainAdviceBanner
+import com.elasticninja.trainer.ui.components.PainLogCard
+import com.elasticninja.trainer.ui.components.diagramFor
 import com.elasticninja.trainer.ui.theme.TrainerColors
 
 /** Edits progress through [HomeViewModel.edit], which saves. */
@@ -39,7 +47,8 @@ typealias ProgressEdit = ((ProgressState) -> ProgressState) -> Unit
 /** ET-38: ui/components/ExerciseDiagram for [diagramKey] (gym variant in GYM mode). [label] is the exercise name, for TalkBack. */
 @Composable
 fun DiagramSlot(diagramKey: String, mode: Mode, poses: HandoverPoses?, label: String, modifier: Modifier = Modifier) {
-    Placeholder(R.string.home_slot_diagram, modifier.semantics { contentDescription = label }, minHeight = 96)
+    val frames = diagramFor(poses, diagramKey, mode) ?: return
+    ExerciseDiagram(frames, modifier, animate = false, contentDescription = stringResource(R.string.daycard_diagram_label, label))
 }
 
 /** ET-39: TrailMap(programme, done, selectedDay, onDayTap); the rider position is computed inside. */
@@ -62,19 +71,27 @@ fun DayCardDetailsSlot(
     onEdit: ProgressEdit,
     modifier: Modifier = Modifier,
 ) {
-    Placeholder(R.string.home_slot_details, modifier, minHeight = 40)
+    val details = DayCardRules.details(state, day, item, exercise, mode)
+    DayCardDetails(details, exercise.how(mode).name, day, position, exercise, mode, onStartTimer, onEdit, modifier)
 }
 
 /** ET-41: PainAdviceBanner(DayAdvice lines from PainLog.adviceFor(state, day.index, copy, ...)); sits above the items. */
 @Composable
 fun PainAdviceSlot(copy: PainCopy?, state: ProgressState, day: Day, modifier: Modifier = Modifier) {
-    Placeholder(R.string.home_slot_pain_advice, modifier, minHeight = 40)
+    val stop = stringResource(R.string.safety_generic_stop)
+    val heading = stringResource(R.string.pain_generic_heading)
+    val advice = PainLog.adviceFor(state, day.index, copy, stop) { area, score -> String.format(heading, area, score) }
+    // Keyed by day, so one day's "stop already announced" state never carries to another (ET-41 KDoc).
+    key(day.index) { PainAdviceBanner((advice as? DayAdvice.Lines)?.lines.orEmpty(), modifier) }
 }
 
 /** ET-41: PainLogCard(copy, PainLog.entry(state, day.index), PainLog.previous(state, day.index)) { onEdit { PainLog.setPain(...) } }. */
 @Composable
 fun PainLogSlot(copy: PainCopy?, state: ProgressState, day: Day, onEdit: ProgressEdit, modifier: Modifier = Modifier) {
-    Placeholder(R.string.home_slot_pain_log, modifier, minHeight = 64)
+    key(day.index) {
+        PainLogCard(copy, PainLog.entry(state, day.index), PainLog.previous(state, day.index),
+            onChange = { entry -> onEdit { PainLog.setPain(it, day.index, entry) } }, modifier, dayIndex = day.index)
+    }
 }
 
 /** ET-42: the timer panel over the screen while [timer] is open (from TimerHub.state). */

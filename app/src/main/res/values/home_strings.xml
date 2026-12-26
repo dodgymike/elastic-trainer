@@ -24,7 +24,7 @@
     <string name="home_mode_gym">Gym</string>
     <string name="home_mark_done">Mark day as done</string>
     <string name="home_day_done">✓ Day done. Nice work.</string>
-    <string name="home_undo">Undo</string>
+    <string name="home_undo">Mark as not done</string>
     <string name="home_save_failed">Couldn\'t save your last change. Tap Retry.</string>
     <string name="home_retry">Retry</string>
     <string name="home_unreadable">Couldn\'t read your progress. Your saved file is kept; tap Try again.</string>
