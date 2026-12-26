@@ -3,6 +3,7 @@ package com.elasticninja.trainer.data
 import com.elasticninja.trainer.R
 import com.elasticninja.trainer.data.handover.LoadedProgramme
 import com.elasticninja.trainer.domain.progress.CustomAchievement
+import com.elasticninja.trainer.domain.progress.PainEntry
 import com.elasticninja.trainer.domain.progress.ProgressState
 import com.elasticninja.trainer.model.ProgrammeBundle
 import com.elasticninja.trainer.model.v2.Day
@@ -307,6 +308,30 @@ class ProgrammeStoreTest {
             outcomes.map { it.status })
         assertEquals(ProgressState(programmeId = "d28"), outcomes.last().progress.state)
         assertTrue(quarantine.list()!!.any { it.startsWith("progress-d28.json.corrupt-") })
+    }
+
+    @Test fun aFailedQuarantineKeepsTheFileAndBlocksSaves() = runTest {
+        dir.mkdirs()
+        val f = File(dir, "progress-d28.json")
+        quarantine.parentFile!!.mkdirs()
+        quarantine.writeText("not a directory") // the move into quarantine/ fails
+        for (bad in listOf("{nope", "{\"state\":{\"startDate\":\"" + "x".repeat(300 * 1024) + "\"}}")) {
+            f.writeText(bad)
+            val s = store()
+            assertEquals(ProgrammeStore.LoadStatus.UNREADABLE, s.loadOutcome(programme()).status)
+            assertFalse(s.save(programme(), ProgrammeProgress(full)))
+            assertEquals(bad, f.readText())
+        }
+    }
+
+    @Test fun progressRoundTripsThroughTheCodec() {
+        val p = programme()
+        val rich = full.copy(pain = mapOf(0 to PainEntry(2, null, "note"), 1 to PainEntry(null, 5, "")))
+        for (mode in Mode.values()) {
+            val progress = ProgrammeProgress(rich, mode)
+            val decoded = ProgressCodec.decode(AppJson.parseToJsonElement(ProgressCodec.encode(p, progress)).jsonObject, p)
+            assertEquals(progress, decoded)
+        }
     }
 
     @Test fun anOversizeFileIsQuarantinedUnread() = runTest {

@@ -196,7 +196,10 @@ class HomeViewModel(
         launchSave()
     }
 
-    /** Clears all progress (already confirmed) under the lock: flush, clear, then load. [onDone] gets the result. */
+    /**
+     * Clears all progress (already confirmed) under the lock: flush, clear, then load. [onDone] gets the result.
+     * The caller clears focus first: a focused score cell ignores the stored value (see ScoreTable).
+     */
     fun clearAll(onDone: (Boolean) -> Unit = {}) {
         viewModelScope.launch {
             val ok = lock.withLock {
@@ -308,7 +311,8 @@ class HomeViewModel(
             val curUi = (cur as? HomeState.Ready)?.ui
             val changedMeanwhile = curUi != null && pending.get() != null && curUi.programme.id == loaded.programme.id
             when {
-                changedMeanwhile && base == progress -> cur // built on what was just read: keep it, the queued save writes it
+                // Built on what was just read: keep it (the queued save writes it), with the new set-aside state.
+                changedMeanwhile && base == progress -> HomeState.Ready(curUi!!.copy(setAside = setAside))
                 day == null -> { pending.set(null); HomeState.Empty }
                 changedMeanwhile -> {
                     pending.set(null)
@@ -337,8 +341,7 @@ class HomeViewModel(
             return true
         }
         pending.compareAndSet(null, snap)
-        // The store's message is generic (no user data); details stay in Logcat.
-        Log.w(TAG, "save failed: ${source.writeError.value?.message}")
+        Log.w(TAG, "save failed")
         _state.update { cur ->
             (cur as? HomeState.Ready)?.let { HomeState.Ready(it.ui.copy(unsaved = true, failures = it.ui.failures + 1)) } ?: cur
         }
