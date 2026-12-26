@@ -56,8 +56,9 @@
 - [x] ET-41 · UI: pain log and advice banner — ui, P1
   Depends on: ET-24, ET-37.
   _Proof: ./gradlew testDebugUnitTest lintVitalRelease -Phandover.page=<local page>_
-- [~] ET-36 · Privacy: backup includes progress by owner choice; upload keep-list excludes health data — data, P1, in progress
+- [x] ET-36 · Privacy: backup includes progress by owner choice; upload keep-list excludes health data — data, P1
   Backup rules updated (D11); a test that pain scores, notes, weights, name and custom achievements never appear in the upload export. Depends on: ET-34.
+  _Proof: ./gradlew testDebugUnitTest lintVitalRelease -Phandover.page=<local page>_
 - [x] ET-38 · UI: exercise diagrams on Compose Canvas — ui, P1
   Depends on: ET-22, ET-37.
   _Proof: ./gradlew testDebugUnitTest lintVitalRelease -Phandover.page=<local page>_
@@ -107,8 +108,9 @@
 - [x] ET-25 · Timer: keep timing and beeping with the screen locked — engine, P1
   Acceptance: foreground service of the correct type with a notification showing time left and Stop; time worked out from the wall clock; beeps duck music; vibration at the end; unit tests on the step clock; emulator check with the screen off.
   _Proof: adb shell am start-foreground-service -n com.elasticninja.trainer/.timer.TimerService -a com.elasticninja.trainer.timer.START --ez demo true (screen off + deviceidle force-idle: finished at +185.007 s; screenshots 35, 36)_
-- [~] ET-44 · UI: settings: name, start date, programme choice with caution, keep screen on, import, clear all — ui, P1, in progress
+- [x] ET-44 · UI: settings: name, start date, programme choice with caution, keep screen on, import, clear all — ui, P1
   Depends on: ET-34, ET-37.
+  _Proof: ./gradlew testDebugUnitTest lintVitalRelease -Phandover.page=<local page>_
 - [x] ET-34 · Data: storage, programme catalog and selection, migration from v1 — data, P1
   Progress per programme; 28-day default; 5-week flagged with a caution; v1 import via adapter; builds without the handover fall back to the 5-week plan. Depends on: ET-28, ET-31, ET-19 (fold in).
   _Proof: ./gradlew testDebugUnitTest --tests '*DataDurabilityTest*' --tests '*ProgrammeStoreTest*'_
@@ -134,8 +136,9 @@
 - [x] ET-26 · UI: light theme and week colours from the handover — ui, P2
   Acceptance: the handover colour tokens, week 1-4 colours and shapes, at least 48 dp targets, and a screenshot.
   _Proof: ./gradlew testDebugUnitTest; screenshots docs/screenshots/32-34_
-- [~] ET-40 · UI: day card — ui, P1, in progress
+- [x] ET-40 · UI: day card — ui, P1
   Ticks, how-to sheet, easier option, weight box with Last time, Home/Gym switch, mark day done, Count reps button. Depends on: ET-37, ET-38.
+  _Proof: ./gradlew testDebugUnitTest lintVitalRelease -Phandover.page=<local page>_
 - [x] ET-32 · Domain: safety copy rendered from generated copy — domain, P1
   Depends on: ET-24.
   _Proof: ./gradlew testDebugUnitTest --tests '*SafetyDomainTest*'_
