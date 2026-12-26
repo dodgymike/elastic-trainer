@@ -158,3 +158,18 @@ Numbered, dated, append-only.
     (`CompletedRun.programmeId`, passed to `TimerService.start`) and is filed under it even if the selection
     changed before the save. An empty or no-longer-catalogued id falls back to the current selection (logged
     without data). The id is not an upload field; `ResultExport.UPLOAD_FIELDS` is unchanged.
+- **D18 (2026-12-26) Exercise diagrams: side by side, steady size, darker greys (ET-38).**
+  `ui/components/ExerciseDiagram` draws the pose asset like the designer page's SVG, with these choices:
+  - `animate` defaults to false because the page draws the frames side by side and never animates them.
+    Opting in shows both frames in one slot: a hard cut (150 ms fade) every 1.5 s, the current frame
+    number underneath, a stop on frame 2 after 3 cycles, and tap to pause/resume (replay once finished).
+    With "Remove animations" on (animator scale 0, watched live) it falls back to side by side.
+  - The layout always reserves two slots, at most 308 dp wide (2 x 150 + 8, the page's maximum) and
+    `maxHeight` (160 dp) high, centred; a single frame takes the left slot. Every diagram is the same
+    size whatever its frame count, and two frames are numbered "1" and "2" underneath.
+  - Colours differ from the page for contrast on the cell background (#E6EEF4): far limbs and the ground
+    line #728B9B (page #8BA3B3 and #B3C6D3, both under 3:1), props the theme outline #5F7888 (page
+    #6D8594). A unit test checks 3:1. Weights are drawn after the near arm, not with the other props,
+    so a held weight is not hidden behind the hand.
+  - `contentDescription` is required but nullable (null = decorative, hidden from TalkBack); two-frame
+    diagrams get "2 steps. " in front, and callers describe the start and end positions in plain words.
