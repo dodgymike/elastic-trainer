@@ -14,6 +14,8 @@ captures/
 *.pfx
 keystore.properties*
 !keystore.properties.example
+# Backend URL and Google client id (ET-59): local only
+backend.properties
 # IDE
 .idea/
 *.iml

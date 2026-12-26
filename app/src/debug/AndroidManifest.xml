@@ -4,7 +4,8 @@
      itself) can drive it. The demo extra is also ignored unless the app is debuggable. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
-    <application>
+    <!-- Debug only: plain http to the emulator's host (a local backend, docs/backend-api.md section 6). -->
+    <application android:networkSecurityConfig="@xml/debug_network_security">
         <activity
             android:name="com.elasticninja.trainer.debug.ResultsPreviewActivity"
             android:exported="true"

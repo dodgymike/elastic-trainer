@@ -49,6 +49,24 @@ class BackupRulesTest {
         assertEquals(3, children(d).size)
     }
 
+    /**
+     * The sign-in tokens (D30) live in noBackupFilesDir, outside the "file" domain; no rule may use a domain that
+     * reaches it ("root" covers the whole data dir) or name the token file.
+     */
+    @Test fun noRuleCoversTheAccountTokens() {
+        listOf("backup_rules.xml", "data_extraction_rules.xml").forEach { name ->
+            val r = root(name)
+            val all = listOf("include", "exclude").flatMap { tag ->
+                (0 until r.getElementsByTagName(tag).length).map { r.getElementsByTagName(tag).item(it) as Element }
+            }
+            all.forEach {
+                assertEquals("$name: ${it.getAttribute("path")}", "file", it.getAttribute("domain"))
+                val path = it.getAttribute("path")
+                assertFalse(path.contains("no_backup") || path.contains(com.elasticninja.trainer.account.FileTokenStore.FILE) || path.startsWith(".."))
+            }
+        }
+    }
+
     @Test fun manifestAllowsBackupWithBothRuleFiles() {
         val app = DocumentBuilderFactory.newInstance().newDocumentBuilder()
             .parse(File("src/main/AndroidManifest.xml")).getElementsByTagName("application").item(0) as Element

@@ -500,3 +500,42 @@ Numbered, dated, append-only.
   - Signing in uploads nothing: a separate "Upload my results" switch in Settings, off by default, turns uploads on.
   - Results queued for a signed-out account, or one the server reports deleted, stay on the phone 30 days, then
     are wiped (at once when the server says the account is gone).
+
+- **D30 (2026-12-26) Google sign-in and the backend-token client (ET-59, part one).** Contract v0.2
+  (`docs/backend-api.md` sections 2, 3 and 6); the backend and the Web OAuth client do not exist yet.
+  - Config: gradle properties `backend.url` and `google.webClientId` (`-P`, else a gitignored `backend.properties` in
+    the checkout or the main checkout) become `BuildConfig.BACKEND_URL` / `GOOGLE_WEB_CLIENT_ID`. Blank (the default)
+    hides the account features; only plain URL and client-id characters are accepted (any build fails otherwise),
+    and release builds fail on a non-https URL (`preReleaseBuild`). At run time `account/BackendConfig` again allows
+    only https, or `http://10.0.2.2:<port>` in a debug build (whose debug-only network config permits cleartext to
+    that host alone). Real values are never committed.
+  - Permission: `android.permission.INTERNET`, added for this. It is a normal permission (no prompt). The app makes
+    no network call unless the build has both values and the user taps "Sign in with Google".
+  - Dependencies: `androidx.credentials:credentials` and `credentials-play-services-auth` 1.3.0 plus
+    `com.google.android.libraries.identity.googleid:googleid` 1.1.1, the libraries Google documents for "Sign in
+    with Google" through Credential Manager (the older Play services sign-in API is deprecated). An R8 keep rule
+    from the Credential Manager guide keeps its reflectively loaded provider. HTTP uses the platform
+    `HttpURLConnection` (no OkHttp): five small JSON calls do not justify another library, and tests use a fake
+    `HttpTransport` instead of MockWebServer.
+  - Sign-in: `POST /v1/auth/nonce`, then Credential Manager with `GetGoogleIdOption` (`serverClientId` = the Web
+    client id, `setNonce`, `filterByAuthorizedAccounts(false)`, auto-select off), then `POST /v1/auth/google
+    { idToken }`. Leaves the phone at sign-in: the Google ID token and (inside it, and earlier from the server) the
+    nonce; nothing else. The credential's email, display name and photo are never read, stored or logged; only
+    `idToken` is taken from it. Replies are parsed into the token fields and `userId`; any other field is dropped.
+  - Tokens: the access token stays in memory only. The refresh token and `userId` are one AES-256-GCM sealed file,
+    `noBackupFilesDir/account.v1`, with a non-exportable Android Keystore key (`et_account_v1`), written by
+    temp + fsync + rename. `noBackupFilesDir` is outside every backup rule (`BackupRulesTest` checks no rule
+    could reach it). A file that will not decrypt (new phone, key lost, tampering) counts as signed out and is deleted.
+    Tokens and bodies are never logged (`toString` of requests, replies and stored state leaves them out).
+  - Refresh: one at a time (a `Mutex`); a caller that waited gets the token the other just fetched. The new refresh
+    token is saved durably before the new access token is used; if the save fails the new access token is dropped
+    and the old refresh token is kept (it still works under rule c). A lost reply keeps the old token and the retry
+    gets the same new one (rule c). A 401 from refresh signs out (`AccountEvents.signedOut`); 429 (Retry-After as
+    seconds or a date, capped at 24 h, optional) and 5xx keep the session. A 401 on a normal call refreshes once and
+    retries. Errors are decided by status; the JSON error body is optional (API Gateway errors have none).
+  - Account events: `AccountEvents { signedIn, signedOut, accountDeleted, accountGone }` with `NoAccountEvents` as
+    the default in `AppContainer`; the outbox task wires it. Sign out calls `POST /v1/auth/logout` (best effort) and
+    clears local state. "Delete my account and data" (confirmed) calls `DELETE /v1/me`: 204 fires `accountDeleted`,
+    404 is treated as "already gone" (`accountGone`) since the contract has no other "gone" signal yet.
+  - Settings: an "Account" section, only when both values are set: "Sign in with Google", or "Signed in" (no email
+    or name shown) with "Sign out" and "Delete my account and data". No upload switch here (another task).
