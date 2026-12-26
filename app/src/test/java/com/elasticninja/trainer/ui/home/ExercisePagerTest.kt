@@ -1,5 +1,6 @@
 package com.elasticninja.trainer.ui.home
 
+import com.elasticninja.trainer.ui.components.TimerItemRef
 import com.elasticninja.trainer.model.v2.Day
 import com.elasticninja.trainer.model.v2.Exercise
 import com.elasticninja.trainer.model.v2.Item
@@ -92,14 +93,15 @@ class ExercisePagerTest {
     @Test fun advancesOnlyForANewRunOnThisDayWhileItsPageIsStillShown() {
         val positions = listOf(0, 1, 2, 3)
         val ticked = listOf(false, true, false, false)
-        fun go(tag: String? = "t", handled: String? = null, item: Pair<Int, Int>? = 5 to 1, day: Int = 5, page: Int = 1) =
+        fun go(tag: String? = "t", handled: String? = null, item: TimerItemRef? = TimerItemRef("p", 5, 1), day: Int = 5, page: Int = 1) =
             ExercisePager.advanceAfterTimer(tag, handled, item, day, positions, ticked, page)
         assertEquals(2, go())
         assertNull(go(tag = null))
         assertNull(go(handled = "t")) // once per run
-        assertNull(go(item = null)) // a day run, or no run
+        assertNull(go(item = null)) // no run
+        assertNull(go(item = TimerItemRef("p", 5, null))) // a whole-day run: followRun handles it
         assertNull(go(day = 6)) // the timer was for another day
-        assertNull(go(item = 5 to 9)) // no such item
+        assertNull(go(item = TimerItemRef("p", 5, 9))) // no such item
         assertNull(go(page = 3)) // the user moved on: stay put
     }
 

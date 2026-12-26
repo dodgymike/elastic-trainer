@@ -29,6 +29,7 @@ import com.elasticninja.trainer.domain.progress.TestScores
 import com.elasticninja.trainer.model.TimingOverride
 import com.elasticninja.trainer.timer.TimerHub
 import com.elasticninja.trainer.timer.TimerState
+import com.elasticninja.trainer.ui.components.TimerItemRef
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import java.time.LocalDate
@@ -301,11 +302,15 @@ class HomeViewModel(
         }
     }
 
-    /** The day index and position of the single-card run [tag], or null (another run, or none); for the pager (D25). */
-    fun timerItem(tag: String): Pair<Int, Int>? = activeTimer?.takeIf { it.tag == tag }?.let { it.dayIndex to it.position }
-
-    /** The day index of the whole-day run [tag], or null; the pager follows it only on that day (D25). */
-    fun runDay(tag: String): Int? = activeRun?.takeIf { it.tag == tag }?.dayIndex
+    /**
+     * The run [tag] as started here: a single card's programme, day and position, or a whole-day run's programme and
+     * day with a null position. Null for another run or none (e.g. after a process restart). For the pager (D25) and
+     * the panel's figure (D26).
+     */
+    fun timerItem(tag: String): TimerItemRef? {
+        activeRun?.takeIf { it.tag == tag }?.let { return TimerItemRef(it.programmeId, it.dayIndex, null) }
+        return activeTimer?.takeIf { it.tag == tag }?.let { TimerItemRef(it.programmeId, it.dayIndex, it.position) }
+    }
 
     private val _testSave = MutableStateFlow(TimerSaveState())
     /** The latest test save, so the panel shows saving/failed and the screen closes the timer once it is saved. */

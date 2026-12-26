@@ -1,5 +1,6 @@
 package com.elasticninja.trainer.ui.home
 
+import com.elasticninja.trainer.ui.components.TimerItemRef
 import androidx.lifecycle.SavedStateHandle
 import com.elasticninja.trainer.data.ProgrammeProgress
 import com.elasticninja.trainer.data.WriteError
@@ -30,6 +31,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -784,12 +786,12 @@ class HomeViewModelTest {
         vm.startTimer(1) { request = it }
         advanceUntilIdle()
         val r = request!!
-        assertEquals(vm.ui().selectedDay.index to 1, vm.timerItem(r.tag))
+        assertEquals(TimerItemRef(vm.ui().programme.id, vm.ui().selectedDay.index, 1), vm.timerItem(r.tag))
         assertNull(vm.timerItem("another-run"))
-        assertNull(vm.runDay(r.tag)) // a card run is not a day run
+        assertNotNull(vm.timerItem(r.tag)!!.position) // a card run is not a day run
     }
 
-    @Test fun runDayNamesTheDayRunByItsOwnTagAndClearsTheCardRun() = test {
+    @Test fun timerItemNamesTheDayRunWithoutAPositionAndClearsTheCardRun() = test {
         val vm = vm(source())
         var card: TimerStartRequest? = null
         vm.startTimer(1) { card = it }
@@ -797,10 +799,11 @@ class HomeViewModelTest {
         var run: DayRunRequest? = null
         vm.startDayRun { run = it }
         advanceUntilIdle()
-        assertEquals(vm.ui().selectedDay.index, vm.runDay(run!!.tag))
-        assertNull(vm.runDay("another-run"))
+        // A day run: the programme and day it was started on, and no position (the chain says which item).
+        assertEquals(TimerItemRef(vm.ui().programme.id, vm.ui().selectedDay.index, null), vm.timerItem(run!!.tag))
+        assertEquals(run!!.programmeId, vm.timerItem(run!!.tag)!!.programmeId)
+        assertNull(vm.timerItem("another-run"))
         assertNull(vm.timerItem(card!!.tag)) // starting the day run replaced the card run
-        assertNull(vm.timerItem(run!!.tag))
     }
 
     @Test fun bothForgetTheRunOnceTheTimerCloses() = test {
@@ -818,9 +821,9 @@ class HomeViewModelTest {
         advanceUntilIdle()
         timers.value = com.elasticninja.trainer.timer.TimerState("Day", run!!.core().snapshot(0), run!!.tag)
         advanceUntilIdle()
-        assertEquals(vm.ui().selectedDay.index, vm.runDay(run!!.tag))
+        assertEquals(vm.ui().selectedDay.index, vm.timerItem(run!!.tag)!!.dayIndex)
         timers.value = null
         advanceUntilIdle()
-        assertNull(vm.runDay(run!!.tag))
+        assertNull(vm.timerItem(run!!.tag))
     }
 }

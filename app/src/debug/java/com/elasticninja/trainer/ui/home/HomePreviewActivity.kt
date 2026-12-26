@@ -104,9 +104,9 @@ private class DemoSource(weeksDone: Boolean, private val panel: SafetyPanel, pri
             custom = listOf(CustomAchievement("Invented custom goal"))).withStart(LocalDate.now().minusDays(2)),
     )
 
-    // Invented debug poses, reused across the demo moves.
+    // Invented debug poses, reused across the demo moves: two-frame reps and loops, a one-frame hold (D26).
     private val poses = DiagramFixtures.all.map { it.second }.let { f ->
-        HandoverPoses(diagrams = mapOf("march" to f[0], "wallpush" to f[1], "stepup" to DiagramFixtures.stepUpFrames, "hold" to f[3], "reach" to f[0]))
+        HandoverPoses(diagrams = mapOf("march" to f[3], "wallpush" to f[0], "stepup" to DiagramFixtures.stepUpFrames, "hold" to f[1], "reach" to f[0]))
     }
 
     override suspend fun selectedDesigner() = LoadedProgramme(programme, poses)

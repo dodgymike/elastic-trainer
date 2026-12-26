@@ -372,6 +372,49 @@ Numbered, dated, append-only.
     when one label wraps.
   - Not unit-tested: the per-timer reset of a stepper's live region (`key(timer.tag)`) is Compose state and the
     project has no Compose UI test setup, so it is left to review.
+- **D26 (2026-12-26) The exercise figure moves while its timer runs (ET-55).** The owner asked for the figures to
+  be animated while exercising. Both timer panels now show the running exercise's figure beside the totals row
+  (the single panel's elapsed/left, the day run's session line), the row with room to spare.
+  - What it does comes from the timer snapshot alone (`FigureMotion.from`, pure and unit-tested): a rep work step
+    goes frame 1 -> 2 -> 1 once per rep at the rep pace, restarting at frame 1 on each counted rep (the service
+    publishes at every count), so the count lands on frame 1 and a pace change goes on from the current pose at the
+    new rate. A late count holds the figure on frame 1 rather than starting a rep early. Timed work with two
+    frames loops every 1.8 s, or every 4.5 s in a work step longer than 20 s (`TimerSnapshot.stepMs`, the step's
+    full length), so a long move does not look rushed; with one frame it is treated as a hold (the data has no
+    other hold signal) and swells 7% over 2.4 s, enough to see. Get-ready, rest, switch, easy, a day run's get-ready (the next exercise's figure) and
+    the end show frame 1 still; paused or not yet started freezes the pose where it is.
+  - Two frames with the same shapes, joints, inks and fills morph joint by joint (`DiagramMorph`); any other pair
+    cross-fades in the middle fifth of the move. The cycle eases in and out ((1 - cos 2πp) / 2).
+  - Performance: the phase is a float state read only in draw and advanced by `withFrameNanos` while the motion
+    runs and the screen is started (lifecycle STARTED), so the panel does not recompose per frame and nothing is
+    drawn with the screen locked. Frame updates are capped at about 30 fps (28 ms apart), which is smooth for a
+    stick figure and halves the work on 60 Hz screens. Coming back mid-rep re-syncs at the next count.
+  - Size (`FigureSizing`): portrait up to 120dp, taking only the width the totals leave (never under 48dp); 96dp
+    on a short portrait screen and from font 1.3 on 400dp and wider (at 120dp it outgrew the totals and pushed
+    them into a scroll); 72dp from font 1.3 under 400dp wide (96dp still clipped there); landscape 96dp from
+    360dp tall, else 64dp; 64dp from font 1.5 on 400dp and wider; hidden from font 1.5 under 400dp wide and in
+    landscape at font 1.5, where the controls need the room. It stays 16dp clear of the controls below, and the
+    hold's swell is clipped to the light cell's rounded shape.
+  - The day run's totals are two short labels, "Done" and "Left (about)", each over a bare clock on one line, so
+    they fit beside the figure (the single panel keeps "Elapsed" and "Left"); the compact line reads
+    "Done 0:12 · Left (about) 17:02". TalkBack still hears the full sentence.
+  - The timer bar keeps its #5A7489 track (3.08:1 on the panel), but the fill (#FF8A5C) is only 2.11:1 against
+    it, and no single track colour reaches 3:1 against both the panel and the fill. So a 1dp panel-coloured edge
+    marks where the fill ends: 6.49:1 against the fill and 3.08:1 against the track.
+  - A tap on the moving figure freezes it and a second tap lets it go on (WCAG 2.2.2, pause moving content). A
+    figure that is not moving ignores taps. A freeze holds through the reps of one work step and ends at the next
+    step or exercise, a rest, a get-ready, a pause or the end, so the next work moves again unasked. While frozen a
+    16dp pause mark sits in the cell's bottom-right corner, in the far-limb grey #728B9B (3:1 on the cell; the
+    panel's light grey would vanish on the light cell). The tap is touch only: the figure stays decorative, so
+    TalkBack neither reads it nor puts it in the focus order; the panel's Pause stops the whole run for everyone.
+  - "Remove animations" (animator scale 0) shows the frames still, side by side and smaller. The figure is
+    decorative (no description, no live region), since the panel already names the exercise and the step.
+  - One lookup serves the pager and the panel: `HomeViewModel.timerItem(tag)` gives a `TimerItemRef` (programme,
+    day, and the card's position, or null for a whole-day run, whose current item comes from the chain). After a
+    process restart the run is unknown and the figure is left out. The Exercises pager's card for the item whose
+    own timer is open moves its figure too (`DiagramSlot(motion =)`), until that run finishes.
+  - The debug preview's invented poses were reshuffled so it has a two-frame rep, a two-frame loop and a one-frame
+    hold to show.
 
 - **D27 (2026-12-26) Release build with R8 and a local signing config (ET-56).** The owner wants a build for
   the phone that is smaller and closer to what ships. The release type turns on R8 (`isMinifyEnabled`,
@@ -438,7 +481,7 @@ Numbered, dated, append-only.
     only filled button is the shown page's. Pages have a faint 1dp outline so the peeking next card reads as one; the
     summary has no end padding. Counts, minutes and the button's figures keep number and word together (non-breaking
     spaces); the day run speaks "Timed 2 of 5: name", as its panel reads. While a whole-day run on that day is open the pager follows its exercise, including
-    the get-ready before it, and shows the summary when the run ends (`runDay`).
+    the get-ready before it, and shows the summary when the run ends (a `timerItem` with no position, D26).
   - Layout: one vertical scroll holds the head, the indicator and the pager, whose height is the screen less the
     indicator (at least 40% of it). Dragging a page up first scrolls the head away, so the indicator ends up pinned
     over the page; each page scrolls on its own after that (large fonts, landscape, an open timer's room at the foot).

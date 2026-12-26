@@ -197,6 +197,7 @@ class EngineCore(
             restAdjustable = !done && item != null && item.stepKind?.isWork != false,
             repSeconds = pace?.repSeconds ?: 0.0,
             paceAdjustable = pace != null,
+            stepMs = if (!done && !reps && kind.isWork && item != null) workMs(item) else 0L,
         )
     }
 

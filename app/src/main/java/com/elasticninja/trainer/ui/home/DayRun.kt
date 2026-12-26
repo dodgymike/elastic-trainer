@@ -181,7 +181,7 @@ object DayRunPanelModel {
         else -> DayRunEnding.SOME
     }
 
-    /** One line for large fonts and landscape: "Session: 0:20 done · about 12:48 to go" uses these two clocks. */
+    /** One line for large fonts and landscape: "Done 0:20 · Left (about) 12:48" uses these two clocks. */
     fun sessionClocks(ui: DayRunUi): Pair<String, String> =
         TimerPanelModel.clock(ui.sessionSeconds) to TimerPanelModel.clock(ui.leftSeconds)
 

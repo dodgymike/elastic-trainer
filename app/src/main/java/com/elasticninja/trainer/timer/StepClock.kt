@@ -53,6 +53,8 @@ data class TimerSnapshot(
     val paceAdjustable: Boolean = false,
     /** Whole-day runs only (DayChain): which exercise of the day, and the run's elapsed and estimated time left. */
     val chain: ChainInfo? = null,
+    /** The current timed work step's full length (0 for rep sets, rests and count-ups); the figure loops slower in long ones (D26). */
+    val stepMs: Long = 0,
 )
 
 /**
@@ -195,6 +197,7 @@ class StepClock(val plan: TimerPlan) : TimerCore {
             stepKind = step?.kind,
             setNumber = if (step?.isWork == true) workOrdinals[k] else 0,
             totalSets = workOrdinals.lastOrNull() ?: 0,
+            stepMs = if (step?.isWork == true && !done) step.seconds.coerceAtLeast(0) * 1000L else 0L,
         )
     }
 

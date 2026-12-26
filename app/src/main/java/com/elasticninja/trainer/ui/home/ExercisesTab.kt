@@ -104,6 +104,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.elasticninja.trainer.R
 import com.elasticninja.trainer.data.PainAdviceLine
 import com.elasticninja.trainer.model.v2.Mode
+import com.elasticninja.trainer.ui.components.DiagramMotion
+import com.elasticninja.trainer.ui.components.FigureMotion
 import com.elasticninja.trainer.ui.components.diagramFor
 import com.elasticninja.trainer.ui.components.fitWords
 import com.elasticninja.trainer.ui.theme.TrainerColors
@@ -171,7 +173,14 @@ internal fun ExercisesTab(
     }
     val t = timer
     val chain = t?.snapshot?.chain
-    val runHere = t != null && chain != null && vm.runDay(t.tag) == day
+    val ref = t?.let { vm.timerItem(it.tag) }
+    val runHere = chain != null && ref != null && ref.position == null && ref.dayIndex == day
+    // The card whose own timer is open on this day moves its figure with it (D26); a finished run goes back to still.
+    val cardPos = ref?.position?.takeIf { ref.dayIndex == day && ref.programmeId == ui.programme.id }
+    val cardMotion = if (t == null || cardPos == null || t.snapshot.finished) null else {
+        val frames = ui.items.getOrNull(cardPos)?.exercise?.diagramKey?.let { diagramFor(ui.loaded.poses, it, ui.mode) }?.size ?: 0
+        cardPos to FigureMotion.from(t.snapshot, frames)
+    }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val viewport = maxHeight
         var headPx by remember { mutableIntStateOf(0) }
@@ -258,7 +267,8 @@ internal fun ExercisesTab(
                         when (val p = pageList.getOrNull(page)) {
                             is ExercisePage.Card -> ui.items.getOrNull(p.position)?.let { item ->
                                 ItemCard(ui, item, weekColor, onTick = { vm.setTick(item.position, it) }, onEdit = vm::edit, stopActive = stopActive,
-                                    onStartTimer = { onStartTimer(item.position) }, wide = wide)
+                                    onStartTimer = { onStartTimer(item.position) }, wide = wide,
+                                    motion = cardMotion?.takeIf { it.first == item.position }?.second)
                             }
                             is ExercisePage.Summary -> {
                                 val first = ticked.indexOfFirst { !it }
@@ -580,7 +590,7 @@ private fun DoneSection(done: Boolean, onToggle: () -> Unit, onLogWent: () -> Un
 @Composable
 private fun ItemCard(
     ui: HomeUi, row: ItemRow, color: Color, onTick: (Boolean) -> Unit, onEdit: ProgressEdit, stopActive: Boolean, onStartTimer: () -> Unit,
-    wide: Boolean,
+    wide: Boolean, motion: DiagramMotion? = null,
 ) {
     val name = row.text?.name ?: row.item.exerciseKey
     Column(Modifier.background(TrainerColors.Surface).padding(horizontal = 14.dp)) {
@@ -615,12 +625,12 @@ private fun ItemCard(
             // From 600dp wide (landscape, tablets) the diagram sits left and the tip, action and sheet right (D23).
             if (wide && hasDiagram) {
                 Row(Modifier.padding(start = 48.dp, bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Box(Modifier.weight(1f)) { DiagramSlot(row.exercise.diagramKey!!, ui.mode, ui.loaded.poses, name) }
+                    Box(Modifier.weight(1f)) { DiagramSlot(row.exercise.diagramKey!!, ui.mode, ui.loaded.poses, name, motion = motion) }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) { details() }
                 }
             } else {
                 Column(Modifier.padding(start = 48.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    row.exercise.diagramKey?.let { DiagramSlot(it, ui.mode, ui.loaded.poses, name) }
+                    row.exercise.diagramKey?.let { DiagramSlot(it, ui.mode, ui.loaded.poses, name, motion = motion) }
                     details()
                 }
             }
