@@ -56,14 +56,16 @@ means "signed out".
 
 ## 3. What the backend stores about a person
 
-- A backend user id, the Google `sub`, and created and last-seen times. Nothing else: no name, email,
-  photo, locale, device identifier or stored IP address.
+- A backend user id, a keyed hash of the Google account id (`sub`), and created and last-seen times.
+  Nothing else: no name, email, photo, locale, device identifier or stored IP address. Google's ID token
+  also carries the email, name and picture; the backend and the app drop them at once (D28).
 - Logs never contain tokens or request bodies.
 - Accounts unused for 24 months are deleted. Deleted data can remain in backups for up to 7 days.
 
 ## 4. Uploading results: `POST /v1/results`
 
-Only the app's keep-list fields leave the phone (`ResultExport.UPLOAD_FIELDS` plus `resultId`,
+Nothing is uploaded unless the user turns on "Upload my results" in Settings (off by default; signing in
+alone uploads nothing). Only the app's keep-list fields leave the phone (`ResultExport.UPLOAD_FIELDS` plus `resultId`,
 approved 2026-12-26, and `EXERCISE_UPLOAD_FIELDS`).
 
 ```json
@@ -101,10 +103,11 @@ approved 2026-12-26, and `EXERCISE_UPLOAD_FIELDS`).
 
 ## 5. The app's outbox
 
-- Results join the outbox only while signed in, tagged with that `userId`. Results finished while
-  signed out are not queued.
+- Results join the outbox only while signed in with uploads switched on, tagged with that `userId`.
+  Results finished otherwise are not queued.
 - Upload sends only the signed-in user's own entries. Signing out keeps the entries tagged to that
-  user but never uploads them under another account. Deleting the account purges that user's entries.
+  user for 30 days, never uploading them under another account, then wipes them. Deleting the account, or
+  the server reporting it gone, purges that user's entries at once.
 - A WorkManager job uploads when the network is available, batches of at most 50, exponential
   backoff; it stops on 4xx other than 401 and 429. On 429 it waits for `Retry-After`, or a backoff if
   that header is missing.
@@ -121,7 +124,8 @@ approved 2026-12-26, and `EXERCISE_UPLOAD_FIELDS`).
 
 ## 7. Set up by the owner (Google Cloud)
 
-- An OAuth consent screen with the `openid` scope only.
+- An OAuth consent screen with the `openid` scope only. Sign in with Google still puts the email, name and
+  picture in the ID token; both sides discard them.
 - A **Web** OAuth client: its client ID is the backend's `aud` and the app's `serverClientId`. Its
   secret is not used.
 - **Android** OAuth clients for `com.elasticninja.trainer`, one per signing key SHA-1 (each build
