@@ -26,7 +26,7 @@ EventBridge, daily -----------------------------> Lambda "sweep" (same code) -->
 | Compute | Lambda, `provided.al2023`, arm64 | Nothing runs when nobody uses it. Containers or a VM would cost more and need patching. |
 | Front door | API Gateway HTTP API | Cheaper and simpler than a REST API. |
 | Database | DynamoDB, on-demand, one table | Every lookup is by user, so SQL adds nothing. No server or connections to manage. |
-| Sign-in | Google ID token, then our own tokens | As in the contract. Cognito was rejected: it adds a second user store, and we want to hold only the Google `sub`. |
+| Sign-in | Google ID token, then our own tokens | As in the contract. Cognito was rejected: it adds a second user store, and we want to hold as little as possible. |
 | Keys | KMS: one P-256 signing key, one HMAC key | Private keys never leave KMS or enter Terraform state. |
 | Infrastructure | Terraform, including the DNS records | State is remote, encrypted and locked, and never in git. |
 | Address | `api.trainer.elasticninja.com`, `api.trainer-dev.elasticninja.com` | See section 10. |
@@ -42,10 +42,10 @@ EventBridge, daily -----------------------------> Lambda "sweep" (same code) -->
    `iss` is `accounts.google.com` or `https://accounts.google.com`; `alg` is RS256; `sub` is present; the nonce has
    our HMAC and has not expired.
 4. Only after all of those pass is the nonce recorded as used, with a conditional write, so an ID token works once.
-5. The user is found or created by `sub`, in one transaction so that two sign-ins cannot create two users.
+5. The user is found or created by a keyed hash of `sub` (see MACs), in one transaction so that two sign-ins cannot create two users.
 
-Google's token also carries the email, name and picture by default. Only `sub` and the fields needed for checking are
-kept; the rest is dropped at once. A test with a made-up email and name shows that neither reaches the database or logs.
+Google's token also carries the email, name and picture by default. Only `sub` and the fields
+needed for checking are used; the rest is dropped at once, and `sub` itself is never stored. A test with a made-up email and name shows that neither reaches the database or logs.
 
 Sign-in and refresh are refused while an account is being deleted, and a new sign-in never attaches to one.
 
@@ -89,13 +89,17 @@ HMAC-SHA-256 through KMS (`GenerateMac`, `VerifyMac`), with the full 32-byte tag
 purpose, so a nonce can never pass as a refresh token:
 - `et-nonce-v1|<random>|<expiry>`
 - `et-refresh-v1|<key id>|<userId>|<familyId>|<generation>`
+- `et-google-sub-v1|<sub>`, whose tag is stored in place of the Google account id
 
 No field may contain the separator. Length, number of parts and generation are bounded before KMS is called.
 
 ### Key rotation
 The key id is in every token. To rotate: add the new key, sign with it, accept both, then retire the old key once its
-tokens have expired (15 minutes for access tokens, up to 365 days for refresh tokens). If a key is suspected of
-misuse, retire it at once; everyone signs in again.
+tokens have expired (15 minutes for access tokens, up to 365 days for refresh tokens). If a signing or
+token key is suspected of misuse, retire it at once; everyone signs in again.
+
+The key behind `googleKey` is the exception. It is the same HMAC key today, but has its own setting, because replacing it
+would cut every user off from their account. That key is never deleted.
 
 ## 4. Choices behind the contract
 
@@ -116,8 +120,8 @@ One table, keys `pk` and `sk`, encrypted at rest, with TTL on `expiresAt`.
 
 | Item | pk | sk | Attributes |
 |---|---|---|---|
-| Google account | `SUB#<sub>` | `USER` | `userId` |
-| User | `USER#<userId>` | `PROFILE` | `sub`, `createdAt`, `lastSeenAt` (to the day), `status` |
+| Google account | `GOOGLE#<googleKey>` | `USER` | `userId` |
+| User | `USER#<userId>` | `PROFILE` | `googleKey`, `createdAt`, `lastSeenAt` (to the day), `status` |
 | Token family | `USER#<userId>` | `FAMILY#<familyId>` | `generation`, `used`, `createdAt`, `expiresAt` |
 | Result | `USER#<userId>` | `RESULT#<resultId>` | the upload fields, `receivedAt` |
 | Used nonce | `NONCE#<hash>` | `USED` | `expiresAt` |
@@ -135,7 +139,8 @@ One table, keys `pk` and `sk`, encrypted at rest, with TTL on `expiresAt`.
 
 ## 6. Privacy
 
-- Stored about a person: a random user id, the Google `sub`, dates and the uploaded results. No name, email, IP
+- Stored about a person: a random user id, a keyed hash of the Google account id, dates and the uploaded
+  results. No name, email, IP
   address or device identifier.
 - **Logs** hold the request id, route, status, duration and error code; nothing
   else. API Gateway logs only a fixed list: request id, route, status, response size, latency and error code, with no IP
@@ -262,6 +267,7 @@ Each line is one task for the Spec Server, to be filed now that this is approved
 | 3 | Inactive accounts | Delete after 24 months |
 | 4 | Environments | `dev` first, `prod` later |
 | 5 | DNS records | Terraform |
+| 6 | Google account id | Stored only as a keyed hash |
 
 Every resource name starts with `elastic-trainer-<env>-` and is tagged with the project and environment. Stop if a plan
 touches anything else.
