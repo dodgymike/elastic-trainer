@@ -16,8 +16,8 @@ The screenshots use demo data, not a real programme.
 
 ## What it does
 
-- **Four bottom tabs:** Progress (trail map, week tabs, start today), Exercises, How it went (log and
-  scores) and Settings.
+- **Four bottom tabs:** Progress (days done, the trail map, "Start today's exercises"), Exercises
+  (week and day pickers, one exercise per page), How it went (pain log, scores, achievements) and Settings.
 - **Swipe between exercises:** Exercises shows one exercise card per page, with an indicator of the place
   ("Exercise 3 of 6"), how many are done and left, and about how many minutes to go. Previous and next
   buttons work too, and a summary page follows the last exercise. Each card has how-to text, an easier
