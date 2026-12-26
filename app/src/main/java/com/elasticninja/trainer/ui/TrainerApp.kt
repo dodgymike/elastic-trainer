@@ -12,6 +12,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberCoroutineScope
+import android.content.Context
+import androidx.lifecycle.createSavedStateHandle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -37,6 +40,7 @@ import com.elasticninja.trainer.ui.session.SessionScreen
 import com.elasticninja.trainer.ui.session.SessionViewModel
 import com.elasticninja.trainer.ui.theme.TrainerColors
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 object Routes {
@@ -62,10 +66,8 @@ fun TrainerApp(container: AppContainer) {
             }
             else -> {
                 // Home is the start for the v2 designer programme; the 5-week plan keeps the v1 screens.
-                val start by produceState<String?>(null, container) {
-                    val designer = withContext(Dispatchers.IO) { ContainerHomeSource(container).selectedDesigner() }
-                    value = if (designer != null) Routes.HOME else Routes.PROGRESS
-                }
+                val context = LocalContext.current
+                val start by produceState<String?>(null, container) { value = startRoute(container, context) }
                 when (val s = start) {
                     null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = TrainerColors.Accent) }
                     else -> AppNavHost(container, s)
@@ -78,14 +80,21 @@ fun TrainerApp(container: AppContainer) {
 @Composable
 private fun AppNavHost(container: AppContainer, startDestination: String) {
     val nav = rememberNavController()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    // The selection changed (or turned out not to be the designer programme): start again on the right screen.
+    val onSelectionChanged: () -> Unit = {
+        scope.launch {
+            val route = startRoute(container, context)
+            nav.navigate(route) { popUpTo(nav.graph.id) { inclusive = true }; launchSingleTop = true }
+        }
+    }
     NavHost(navController = nav, startDestination = startDestination) {
         composable(Routes.HOME) {
             val vm: HomeViewModel = viewModel(factory = viewModelFactory {
-                initializer { HomeViewModel(ContainerHomeSource(container)) }
+                initializer { HomeViewModel(ContainerHomeSource(container, context), createSavedStateHandle()) }
             })
-            HomeScreen(vm, onNotDesigner = {
-                nav.navigate(Routes.PROGRESS) { popUpTo(Routes.HOME) { inclusive = true }; launchSingleTop = true }
-            })
+            HomeScreen(vm, onSelectionChanged = onSelectionChanged)
         }
         composable(Routes.PROGRESS) {
             val vm: ProgressViewModel = viewModel(factory = viewModelFactory {
@@ -107,6 +116,12 @@ private fun AppNavHost(container: AppContainer, startDestination: String) {
             })
         }
     }
+}
+
+/** Home for the v2 designer programme, else the v1 progress screen; v1 when the selection can't be read. */
+private suspend fun startRoute(container: AppContainer, context: Context): String = withContext(Dispatchers.IO) {
+    val designer = runCatching { ContainerHomeSource(container, context).selectedDesigner() }.getOrNull()
+    if (designer != null) Routes.HOME else Routes.PROGRESS
 }
 
 @Composable

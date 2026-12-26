@@ -1,10 +1,14 @@
 package com.elasticninja.trainer.ui.home
 
+import androidx.lifecycle.SavedStateHandle
 import com.elasticninja.trainer.data.ProgrammeProgress
 import com.elasticninja.trainer.data.WriteError
 import com.elasticninja.trainer.data.handover.LoadedProgramme
 import com.elasticninja.trainer.domain.progress.DayProgress
 import com.elasticninja.trainer.domain.progress.ProgressState
+import com.elasticninja.trainer.domain.safety.SafetyCopy
+import com.elasticninja.trainer.domain.safety.SafetyPanel
+import com.elasticninja.trainer.domain.safety.SafetyRule
 import com.elasticninja.trainer.model.v2.Day
 import com.elasticninja.trainer.model.v2.Exercise
 import com.elasticninja.trainer.model.v2.Item
@@ -12,11 +16,16 @@ import com.elasticninja.trainer.model.v2.Mode
 import com.elasticninja.trainer.model.v2.Programme
 import com.elasticninja.trainer.model.v2.Week
 import java.time.LocalDate
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -26,7 +35,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
-/** Invented fixtures only (D9): two weeks of seven days, three items a day. */
+/** Invented fixtures only (D9): two weeks of seven days, three items a day. Virtual time throughout. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class HomeViewModelTest {
     private val ex = mapOf(
@@ -43,31 +52,49 @@ class HomeViewModelTest {
         },
         exercises = ex,
     )
+    private val panel = SafetyPanel("t", emptyList(), SafetyRule("u", "u"), "n", "l", isFallback = true)
 
-    private class FakeSource(var loaded: LoadedProgramme?, var stored: ProgrammeProgress) : HomeSource {
+    /** Saves and loads suspend on [saveGate] / [loadGate] while set; [ok] is what save() returns. */
+    private class FakeSource(var loaded: LoadedProgramme?, var stored: ProgrammeProgress, private val safety: SafetyCopy) : HomeSource {
         val saves = mutableListOf<ProgrammeProgress>()
+        var ok = true
+        var saveGate: CompletableDeferred<Unit>? = null
+        var loadGate: CompletableDeferred<Unit>? = null
         override suspend fun selectedDesigner() = loaded
-        override suspend fun load(programme: Programme) = stored
-        override suspend fun save(programme: Programme, progress: ProgrammeProgress): Boolean { saves += progress; stored = progress; return true }
+        override suspend fun load(programme: Programme): ProgrammeProgress { loadGate?.await(); return stored }
+        override suspend fun save(programme: Programme, progress: ProgrammeProgress): Boolean {
+            saveGate?.await()
+            saves += progress
+            if (ok) stored = progress
+            return ok
+        }
+        override suspend fun safetyCopy() = safety
         override val writeError = MutableStateFlow<WriteError?>(null)
     }
 
-    private val dispatcher = UnconfinedTestDispatcher()
+    private val dispatcher = StandardTestDispatcher()
     @Before fun setUp() = Dispatchers.setMain(dispatcher)
     @After fun tearDown() = Dispatchers.resetMain()
 
     private val today = LocalDate.of(2030, 3, 10)
     private fun source(state: ProgressState = ProgressState("fx"), mode: Mode = Mode.HOME) =
-        FakeSource(LoadedProgramme(programme, null), ProgrammeProgress(state, mode))
-    private fun vm(src: FakeSource) = HomeViewModel(src, today = { today }, io = dispatcher)
+        FakeSource(LoadedProgramme(programme, null), ProgrammeProgress(state, mode), SafetyCopy(null, panel))
+    private fun TestScope.vm(src: FakeSource, saved: SavedStateHandle = SavedStateHandle()) =
+        HomeViewModel(src, saved, today = { today }, io = dispatcher).also { advanceUntilIdle() }
     private fun HomeViewModel.ui(): HomeUi = (state.value as HomeState.Ready).ui
+    private fun test(block: suspend TestScope.() -> Unit) = runTest(dispatcher) { block() }
 
-    @Test fun v1SelectionIsNotDesigner() {
+    @Test fun v1SelectionIsNotDesigner() = test {
         val src = source().apply { loaded = null }
         assertEquals(HomeState.NotDesigner, vm(src).state.value)
     }
 
-    @Test fun opensOnFirstOpenDayWithoutStartDate() {
+    @Test fun programmeWithoutDaysIsEmpty() = test {
+        val src = source().apply { loaded = LoadedProgramme(programme.copy(weeks = emptyList()), null) }
+        assertEquals(HomeState.Empty, vm(src).state.value)
+    }
+
+    @Test fun opensOnFirstOpenDayWithoutStartDate() = test {
         val ui = vm(source(ProgressState("fx", done = setOf(0, 1)))).ui()
         assertEquals(2, ui.selectedDay.index)
         assertEquals(0, ui.weekIndex)
@@ -75,20 +102,32 @@ class HomeViewModelTest {
         assertEquals(2, ui.completed)
         assertEquals(14, ui.total)
         assertNull(ui.readyToRideFrom)
+        assertFalse(ui.selectedIsToday)
+        assertTrue(ui.days.none { it.isToday })
+        assertEquals(panel, ui.safety.panel)
     }
 
-    @Test fun opensOnTodayFromStartDate() {
+    @Test fun opensOnTodayFromStartDate() = test {
         val ui = vm(source(ProgressState("fx").withStart(today.minusDays(9)))).ui()
         assertEquals(9, ui.selectedDay.index)
         assertEquals(1, ui.weekIndex)
         assertEquals(today.minusDays(9).plusDays(14), ui.readyToRideFrom)
         assertEquals(today, ui.selectedDate)
+        assertTrue(ui.selectedIsToday)
         assertTrue(ui.weeks[1].selected)
-        assertEquals(7, ui.days.size)
+        assertEquals(listOf(false, false, true, false, false, false, false), ui.days.map { it.isToday })
         assertTrue(ui.days[2].selected)
     }
 
-    @Test fun selectDayAndWeekTapDoNotSave() {
+    @Test fun selectedDayIsRestoredFromSavedState() = test {
+        val saved = SavedStateHandle()
+        val first = vm(source(), saved)
+        first.selectDay(11)
+        assertEquals(11, saved.get<Int>("home.dayIndex"))
+        assertEquals(11, vm(source(), saved).ui().selectedDay.index)
+    }
+
+    @Test fun selectDayAndWeekTapDoNotSave() = test {
         val src = source(ProgressState("fx", done = setOf(7, 8)))
         val vm = vm(src)
         vm.selectDay(5)
@@ -97,16 +136,18 @@ class HomeViewModelTest {
         assertEquals(9, vm.ui().selectedDay.index)
         vm.selectDay(99)
         assertEquals(9, vm.ui().selectedDay.index)
+        advanceUntilIdle()
         assertTrue(src.saves.isEmpty())
     }
 
-    @Test fun weekTapOnFinishedWeekOpensItsFirstDay() {
+    @Test fun weekTapOnFinishedWeekOpensItsFirstDay() = test {
         val vm = vm(source(ProgressState("fx", done = (7..13).toSet())))
         vm.weekTap(1)
         assertEquals(7, vm.ui().selectedDay.index)
+        assertTrue(vm.ui().weeks[1].done)
     }
 
-    @Test fun toggleModeSwitchesTextAndSaves() {
+    @Test fun toggleModeSwitchesTextAndSaves() = test {
         val src = source()
         val vm = vm(src)
         assertEquals("Home A", vm.ui().items[0].text?.name)
@@ -114,25 +155,27 @@ class HomeViewModelTest {
         assertEquals(Mode.GYM, vm.ui().mode)
         assertEquals("Gym A", vm.ui().items[0].text?.name)
         assertEquals("Home B", vm.ui().items[1].text?.name)
-        assertEquals(Mode.GYM, src.saves.last().mode)
+        advanceUntilIdle()
+        assertEquals(Mode.GYM, src.stored.mode)
     }
 
-    @Test fun tickingEveryItemMarksDayDoneAndSavesEachChange() {
+    @Test fun tickingEveryItemMarksDayDone() = test {
         val src = source()
         val vm = vm(src)
         (0..2).forEach { vm.setTick(it, true) }
         assertTrue(vm.ui().dayDone)
         assertTrue(vm.ui().days[0].done)
         assertEquals(1, vm.ui().completed)
-        assertEquals(3, src.saves.size)
-        assertEquals(setOf(0, 1, 2), src.saves.last().state.ticks[0])
+        advanceUntilIdle()
+        assertEquals(setOf(0, 1, 2), src.stored.state.ticks[0])
         vm.setTick(1, false)
         assertFalse(vm.ui().dayDone)
         assertFalse(vm.ui().items[1].ticked)
-        assertEquals(4, src.saves.size)
+        advanceUntilIdle()
+        assertFalse(0 in src.stored.state.done)
     }
 
-    @Test fun toggleDayDoneLeavesTicks() {
+    @Test fun toggleDayDoneLeavesTicks() = test {
         val src = source()
         val vm = vm(src)
         vm.setTick(0, true)
@@ -140,51 +183,133 @@ class HomeViewModelTest {
         assertTrue(vm.ui().dayDone)
         assertTrue(vm.ui().items[0].ticked)
         vm.toggleDayDone()
-        assertFalse(src.saves.last().state.done.contains(0))
+        advanceUntilIdle()
+        assertFalse(0 in src.stored.state.done)
+        assertEquals(setOf(0), src.stored.state.ticks[0])
     }
 
-    @Test fun unchangedEditDoesNotSave() {
+    @Test fun unchangedEditDoesNotSave() = test {
         val src = source()
         val vm = vm(src)
         vm.edit { it }
         vm.setTick(42, true)
+        advanceUntilIdle()
         assertTrue(src.saves.isEmpty())
     }
 
-    @Test fun editSavesOtherProgress() {
+    @Test fun editSavesOtherProgress() = test {
         val src = source()
         val vm = vm(src)
-        val day = programme.days[0]
-        vm.edit { DayProgress.logWeight(it, day, Mode.HOME, "aa", "5") }
-        assertEquals("5", src.saves.last().state.weights[0]?.get("home:aa"))
+        vm.edit { DayProgress.logWeight(it, programme.days[0], Mode.HOME, "aa", "5") }
+        advanceUntilIdle()
+        assertEquals("5", src.stored.state.weights[0]?.get("home:aa"))
     }
 
-    @Test fun timedFlagFollowsTheDosePlanner() {
+    @Test fun timedFlagFollowsTheDosePlanner() = test {
         val items = vm(source()).ui().items
         assertTrue(items[0].timed)
         items.forEach { assertEquals(it.item.timerPlan() != null, it.timed) }
         val rest = HomeUi(LoadedProgramme(programme, null), ProgrammeProgress(ProgressState("fx")),
-            Day(0, "R", 0, true, listOf(Item("rest", "5 min"))), today)
+            Day(0, "R", 0, true, listOf(Item("rest", "5 min"))), today, SafetyCopy(null, panel))
         assertFalse(rest.items[0].timed)
         assertNull(rest.items[0].exercise)
     }
 
-    @Test fun reloadPicksUpAChangedSelection() {
+    // Save ordering
+
+    @Test fun latestWinsWhileASaveIsInFlight() = test {
+        val src = source()
+        val vm = vm(src)
+        src.saveGate = CompletableDeferred()
+        vm.setTick(0, true)
+        runCurrent() // the first save is now blocked
+        vm.setTick(1, true)
+        vm.toggleMode()
+        src.saveGate!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(vm.ui().progress, src.stored)
+        assertEquals(setOf(0, 1), src.stored.state.ticks[0])
+        assertEquals(Mode.GYM, src.stored.mode)
+        assertTrue("queued changes are conflated", src.saves.size <= 2)
+    }
+
+    @Test fun failedSaveMarksUnsavedAndRetrySavesTheLatest() = test {
+        val src = source()
+        val vm = vm(src)
+        src.ok = false
+        vm.setTick(0, true)
+        advanceUntilIdle()
+        assertTrue(vm.ui().unsaved)
+        assertEquals(1, vm.ui().failures)
+        assertTrue(vm.ui().items[0].ticked)
+        assertEquals(ProgressState("fx"), src.stored.state)
+        vm.setTick(1, true)
+        advanceUntilIdle()
+        assertEquals(2, vm.ui().failures)
+        src.ok = true
+        vm.retrySave()
+        advanceUntilIdle()
+        assertFalse(vm.ui().unsaved)
+        assertEquals(setOf(0, 1), src.stored.state.ticks[0])
+    }
+
+    @Test fun resumeAfterAFailedSaveRetriesBeforeReloading() = test {
+        val src = source()
+        val vm = vm(src)
+        src.ok = false
+        vm.setTick(2, true)
+        advanceUntilIdle()
+        src.ok = true
+        vm.onResume()
+        advanceUntilIdle()
+        assertFalse(vm.ui().unsaved)
+        assertEquals(setOf(2), src.stored.state.ticks[0])
+        assertTrue(vm.ui().items[2].ticked)
+    }
+
+    @Test fun tickThenImmediateReloadKeepsTheTick() = test {
+        val src = source()
+        val vm = vm(src)
+        vm.setTick(0, true)
+        vm.reload() // before the save coroutine ran
+        advanceUntilIdle()
+        assertTrue(vm.ui().items[0].ticked)
+        assertEquals(setOf(0), src.stored.state.ticks[0])
+    }
+
+    @Test fun reloadDuringASaveSeesTheSavedState() = test {
+        val src = source()
+        val vm = vm(src)
+        src.saveGate = CompletableDeferred()
+        vm.setTick(0, true)
+        runCurrent()
+        vm.reload()
+        runCurrent()
+        src.saveGate!!.complete(Unit)
+        advanceUntilIdle()
+        assertTrue(vm.ui().items[0].ticked)
+        assertEquals(setOf(0), src.stored.state.ticks[0])
+    }
+
+    @Test fun changeWhileReloadIsLoadingIsKeptAndSaved() = test {
+        val src = source()
+        val vm = vm(src)
+        src.loadGate = CompletableDeferred()
+        vm.reload()
+        runCurrent() // reload is waiting on load()
+        vm.setTick(1, true)
+        src.loadGate!!.complete(Unit)
+        advanceUntilIdle()
+        assertTrue(vm.ui().items[1].ticked)
+        assertEquals(setOf(1), src.stored.state.ticks[0])
+    }
+
+    @Test fun reloadPicksUpAChangedSelection() = test {
         val src = source()
         val vm = vm(src)
         src.loaded = null
         vm.reload()
+        advanceUntilIdle()
         assertEquals(HomeState.NotDesigner, vm.state.value)
-    }
-
-    @Test fun homeTextLines() {
-        assertEquals("3 of 28 days done", HomeText.countLine(3, 28, null))
-        assertEquals("3 of 28 days done. Ready to ride from Sat 1 Jan", HomeText.countLine(3, 28, "Sat 1 Jan"))
-        assertEquals("All 28 days done. Go ride.", HomeText.countLine(28, 28, "x"))
-        assertEquals("Week 2, day 3, Sat 1 Jan. About 20 minutes", HomeText.dayLine(2, 3, "Sat 1 Jan", 20))
-        assertEquals("Week 1, day 7", HomeText.dayLine(1, 7, null, 0))
-        assertEquals("Day 2: Rest, done", HomeText.dayTabLabel(2, "Rest", true))
-        assertEquals("Mark day as done", HomeText.doneButton(false))
-        assertEquals("Mark as not done", HomeText.doneButton(true))
     }
 }

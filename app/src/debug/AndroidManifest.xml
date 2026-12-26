@@ -10,5 +10,11 @@
             android:exported="true"
             android:permission="android.permission.DUMP"
             tools:replace="android:exported" />
+        <!-- Home screen on an invented demo plan, for committed screenshots (adb only, like the service). -->
+        <activity
+            android:name="com.elasticninja.trainer.ui.home.HomePreviewActivity"
+            android:exported="true"
+            android:permission="android.permission.DUMP"
+            android:theme="@style/Theme.Trainer" />
     </application>
 </manifest>
