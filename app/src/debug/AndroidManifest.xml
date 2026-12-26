@@ -5,6 +5,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
     <application>
+        <activity
+            android:name="com.elasticninja.trainer.debug.ResultsPreviewActivity"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
         <service
             android:name="com.elasticninja.trainer.timer.TimerService"
             android:exported="true"
