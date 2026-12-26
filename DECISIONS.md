@@ -225,3 +225,24 @@ Numbered, dated, append-only.
     (ET-42), so no dead button ships. From font scale 1.5 the dose sits under the name, so names never break
     mid-word. The selected "No score" chip is outlined with a tick instead of filled, so it reads quieter.
   - Deferred to ET-45: landscape and wide screens keep the single column (two-column cards come with ET-45).
+- **D21 (2026-12-26) Settings storage and the programme caution (ET-44).**
+  - The name and keep-screen-on live in `user.json` (`UserState.name = ""`, `keepScreenOn = true`), not in the
+    per-programme progress: they are preferences of the person, so they survive a programme switch, an import and
+    "Clear all" (like the event date and overrides in D14/ET-52). Old files decode with the defaults. The name is
+    capped at 40 characters without splitting a surrogate pair; control and format characters (bidi overrides and
+    isolates, direction marks, zero-width) and line/paragraph separators are dropped, on input and again on load.
+    It is shown in the title as on the page and never exported: `ResultExport` takes only results and
+    `UPLOAD_FIELDS` is unchanged (UploadKeepListTest carries a marker name). Device backup includes it (D11).
+  - Keep-screen-on is honest today: the v1 session runner sets FLAG_KEEP_SCREEN_ON only while it is on; the timer
+    panel reads `HomeViewModel.keepScreenOn`.
+  - The start date stays in each programme's progress (`ProgressState.startDate`), so it is optional per programme
+    and "Clear all" blanks it, as on the page (the v1 plan's start date resets to today, ET-52).
+  - A catalog entry flagged `caution` is only selected after a confirm dialog that names the reason and says, in
+    generic words, to choose it only if jumping and landing feel comfortable and to ask a coach or health
+    professional if unsure. The UI gate is `ProgrammeSwitch.allowed`; the write path re-checks the catalog entry
+    (`ProgrammeSwitch.canSave`) so no caller can select a caution plan without the confirmation. While a caution
+    plan is selected a banner with an info icon shows at the top of its home screen (the v1 progress screen for the
+    5-week plan), saying how to change plan on that screen.
+  - Switching saves any queued change first under the home lock and refuses if that save fails, so a tick is never
+    left pending against the old programme. Name writes coalesce to the newest text under one mutex. A re-route
+    after a switch only navigates when the route changes (the home reloads itself in place).

@@ -84,9 +84,10 @@ import com.elasticninja.trainer.ui.theme.TrainerColors
 import com.elasticninja.trainer.ui.theme.TrainerType
 import kotlinx.coroutines.launch
 
+/** [keepScreenOn] is the user setting (default on); off lets the phone sleep as usual during a session. */
 @Composable
-fun SessionScreen(viewModel: SessionViewModel, onExit: () -> Unit) {
-    KeepScreenOn()
+fun SessionScreen(viewModel: SessionViewModel, onExit: () -> Unit, keepScreenOn: Boolean = true) {
+    if (keepScreenOn) KeepScreenOn()
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var confirmEnd by rememberSaveable { mutableStateOf(false) }
@@ -476,7 +477,7 @@ private fun Missing(onExit: () -> Unit) {
 private fun fraction(part: Long, whole: Long): Float =
     if (whole <= 0) 0f else (part.toFloat() / whole).coerceIn(0f, 1f)
 
-/** Keeps the display on while the runner is visible. */
+/** Keeps the display on while the runner is visible (only when the keep-screen-on setting is on). */
 @Composable
 private fun KeepScreenOn() {
     val context = LocalContext.current

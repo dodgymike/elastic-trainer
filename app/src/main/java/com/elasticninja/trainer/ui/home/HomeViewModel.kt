@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.elasticninja.trainer.AppContainer
 import com.elasticninja.trainer.data.CatalogSource
+import com.elasticninja.trainer.data.ImportResult
 import com.elasticninja.trainer.data.ProgrammeProgress
 import com.elasticninja.trainer.data.ProgrammeStore
 import com.elasticninja.trainer.data.WriteError
@@ -30,7 +31,13 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -50,7 +57,7 @@ sealed interface LoadResult {
 }
 
 /** What the home screen reads and writes; [ContainerHomeSource] in the app, a fake in tests and the debug preview. */
-interface HomeSource {
+interface HomeSource : SettingsSource {
     /** The selected programme when it is the v2 designer programme, else null (the v1 plan is selected). */
     suspend fun selectedDesigner(): LoadedProgramme?
     suspend fun load(programme: Programme): LoadResult
@@ -85,6 +92,16 @@ class ContainerHomeSource(private val container: AppContainer, context: Context)
         SafetyCopySource(SafetyCopySource.assetReader(app.assets), SafetyPanel.fallback(app.resources)).load()
     }
     override val writeError: StateFlow<WriteError?> get() = container.programmeStore.writeError
+
+    override val settings: Flow<UserSettings> get() =
+        container.repository.data.filterNotNull().map { UserSettings(it.user.name, it.user.keepScreenOn) }.distinctUntilChanged()
+    override suspend fun setName(name: String) = container.repository.setName(name)
+    override suspend fun setKeepScreenOn(on: Boolean) = container.repository.setKeepScreenOn(on)
+    override suspend fun programmes(): List<ProgrammeChoice> = ProgrammeChoice.from(container.catalog(), container.selectedProgrammeId())
+    override suspend fun selectProgramme(id: String, cautionConfirmed: Boolean): Boolean {
+        return ProgrammeSwitch.canSave(container.catalog().entry(id), cautionConfirmed) && container.programmeStore.select(id)
+    }
+    override suspend fun importBundle(json: String): ImportResult = container.repository.importBundle(json)
 }
 
 sealed interface HomeState {
@@ -167,7 +184,21 @@ class HomeViewModel(
     /** The newest unsaved (programme, progress), or null when everything is saved. */
     private val pending = AtomicReference<Pair<Programme, ProgrammeProgress>?>(null)
 
-    init { reload() }
+    /** Settings (ET-44): the user.json preferences, live. */
+    val settings: StateFlow<UserSettings> = source.settings.stateIn(viewModelScope, SharingStarted.Eagerly, UserSettings())
+    /** For the timer panel (ET-42): keep the screen on while a timer runs. Default on. */
+    val keepScreenOn: StateFlow<Boolean> = settings.map { it.keepScreenOn }.stateIn(viewModelScope, SharingStarted.Eagerly, true)
+    private val _programmes = MutableStateFlow<List<ProgrammeChoice>>(emptyList())
+    /** The catalog with the selection marked; empty until read. */
+    val programmes: StateFlow<List<ProgrammeChoice>> = _programmes.asStateFlow()
+    /** Preference writes run one at a time and always write the newest value, so typing can't save out of order. */
+    private val prefWrites = Mutex()
+    private val latestName = AtomicReference<String?>(null)
+
+    init {
+        reload()
+        refreshProgrammes()
+    }
 
     /** Loads the selection again (e.g. after the programme changed), after saving any queued change. */
     fun reload() {
@@ -221,6 +252,77 @@ class HomeViewModel(
     }
 
     private val ui: HomeUi? get() = (_state.value as? HomeState.Ready)?.ui
+
+    fun refreshProgrammes() {
+        viewModelScope.launch {
+            _programmes.value = try {
+                withContext(io) { source.programmes() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "catalog failed: ${e.javaClass.simpleName}")
+                _programmes.value
+            }
+        }
+    }
+
+    /** Saves the title name; quick typing coalesces into writes of the newest text. */
+    fun setName(name: String) {
+        latestName.set(name)
+        viewModelScope.launch {
+            prefWrites.withLock {
+                val n = latestName.getAndSet(null) ?: return@withLock
+                safely("name") { source.setName(n) }
+            }
+        }
+    }
+
+    fun setKeepScreenOn(on: Boolean) {
+        viewModelScope.launch { prefWrites.withLock { safely("screen") { source.setKeepScreenOn(on) } } }
+    }
+
+    /**
+     * Switches programme under the lock: saves any queued change to the current one first (and refuses if that
+     * fails), saves the selection, then loads. A caution plan is refused unless [cautionConfirmed] (D21).
+     */
+    fun selectProgramme(choice: ProgrammeChoice, cautionConfirmed: Boolean, onDone: (Boolean) -> Unit = {}) {
+        if (!ProgrammeSwitch.allowed(choice, cautionConfirmed)) { onDone(false); return }
+        viewModelScope.launch {
+            val ok = lock.withLock {
+                if (!flushAll()) return@withLock false
+                val saved = safely("select") { source.selectProgramme(choice.id, cautionConfirmed) }
+                if (saved) loadLocked()
+                saved
+            }
+            refreshProgrammes()
+            onDone(ok)
+        }
+    }
+
+    /** Imports a programme file; [onDone] gets the result. The list of programmes is read again afterwards. */
+    fun importBundle(json: String, onDone: (ImportResult) -> Unit) {
+        viewModelScope.launch {
+            val r = try {
+                withContext(io) { source.importBundle(json) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "import failed: ${e.javaClass.simpleName}")
+                ImportResult.Invalid(emptyList())
+            }
+            refreshProgrammes()
+            onDone(r)
+        }
+    }
+
+    private suspend fun safely(what: String, block: suspend () -> Boolean): Boolean = try {
+        withContext(io) { block() }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "$what failed: ${e.javaClass.simpleName}")
+        false
+    }
 
     fun selectDay(dayIndex: Int) = select { p, _ -> p.days.firstOrNull { it.index == dayIndex } }
 

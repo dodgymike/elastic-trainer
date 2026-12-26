@@ -49,4 +49,31 @@ interface TrainerRepository {
      * [confirm]. True once durable. The default suits fakes with nothing to clear.
      */
     suspend fun clearProgress(confirm: Boolean): Boolean = false
+    /** Saves the title name (trimmed to [UserPrefs.MAX_NAME] chars). True once durable. The default suits fakes. */
+    suspend fun setName(name: String): Boolean = false
+    /** Saves the keep-screen-on choice. True once durable. */
+    suspend fun setKeepScreenOn(on: Boolean): Boolean = false
+}
+
+/** Limits for the user preferences kept in user.json (D21). */
+object UserPrefs {
+    const val MAX_NAME = 40
+
+    /**
+     * Caps [name] without splitting a surrogate pair. Drops control and format characters (bidi overrides and
+     * isolates, marks, zero-width) and line/paragraph separators, so a name can't reorder or break the title.
+     */
+    fun cleanName(name: String): String {
+        val kept = buildString {
+            name.codePoints().forEach { cp ->
+                val type = Character.getType(cp)
+                val drop = Character.isISOControl(cp) || type == Character.FORMAT.toInt() ||
+                    type == Character.LINE_SEPARATOR.toInt() || type == Character.PARAGRAPH_SEPARATOR.toInt()
+                if (!drop) appendCodePoint(cp)
+            }
+        }
+        if (kept.length <= MAX_NAME) return kept
+        val end = if (Character.isHighSurrogate(kept[MAX_NAME - 1])) MAX_NAME - 1 else MAX_NAME
+        return kept.substring(0, end)
+    }
 }

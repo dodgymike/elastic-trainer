@@ -173,7 +173,9 @@ fun ScoresAchievementsSafetySlot(
 /** ET-44: opened from the header's gear: start date, programme choice, keep-screen-on and "Clear all" (confirmed). */
 @Composable
 fun SettingsSlot(programme: Programme, state: ProgressState, onEdit: ProgressEdit, onProgrammeChanged: () -> Unit, modifier: Modifier = Modifier) {
-    Placeholder(R.string.home_slot_settings, modifier, minHeight = 48)
+    val host = LocalSettingsHost.current
+    if (host == null) Placeholder(R.string.home_slot_settings, modifier, minHeight = 48)
+    else SettingsPanel(host, programme, state, onEdit, onProgrammeChanged, modifier)
 }
 
 @Composable

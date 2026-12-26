@@ -52,6 +52,8 @@ class FileTrainerRepository(
             val user = freshUser(bundle).copy(
                 overrides = keptOverrides(old.user.overrides, old.bundle.programme.id, bundle),
                 results = old.user.results,
+                name = old.user.name,
+                keepScreenOn = old.user.keepScreenOn,
                 importId = UUID.randomUUID().toString(),
             )
             try {
@@ -91,6 +93,13 @@ class FileTrainerRepository(
             d.copy(user = d.user.copy(results = emptyList(), startEpochDay = todayEpochDay()))
         }
     }
+
+    override suspend fun setName(name: String): Boolean {
+        val clean = UserPrefs.cleanName(name)
+        return update { it.copy(user = it.user.copy(name = clean)) }
+    }
+
+    override suspend fun setKeepScreenOn(on: Boolean): Boolean = update { it.copy(user = it.user.copy(keepScreenOn = on)) }
 
     /** Old copies of user state that could bring cleared results back: quarantined copies, temp files, journals. */
     private fun deleteLeftovers(): Boolean {
@@ -140,8 +149,12 @@ class FileTrainerRepository(
         else freshUser(bundle).copy(
             overrides = saved?.overrides.orEmpty(),
             results = saved?.results.orEmpty(),
+            name = saved?.name.orEmpty(),
+            keepScreenOn = saved?.keepScreenOn ?: true,
         )
-        val user = V1Migration.migrate(kept, bundle.programme.id)
+        val migrated = V1Migration.migrate(kept, bundle.programme.id)
+        // A hand-edited or restored file may hold characters the settings field would never save (D21).
+        val user = migrated.copy(name = UserPrefs.cleanName(migrated.name))
         if (!userFile.exists() || user != saved) bestEffortWrite(userFile, AppJson.encodeToString(user))
         return AppData(bundle, user).also { _data.value = it }
     }
