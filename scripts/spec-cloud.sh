@@ -15,6 +15,19 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HOST="${SPEC_CLOUD_HOST:-https://api.spec.elasticninja.com}"
 UA="elastic-trainer-agent/1.0"
+case "$HOST" in   # the token may only go to the Spec Server, over https
+  https://spec.elasticninja.com|https://*.spec.elasticninja.com|https://api.spec.elasticninja.com) ;;
+  *) echo "spec-cloud: refusing host $HOST" >&2; exit 2;;
+esac
+for a in "$@"; do   # verbose/trace modes would print the Authorization header
+  case "$a" in
+    --verbose|--trace*|--libcurl*) bad=1;;
+    --*) bad=0;;
+    -*v*) bad=1;;   # -v or a short-flag cluster such as -sv
+    *) bad=0;;
+  esac
+  [ "$bad" = 1 ] && { echo "spec-cloud: refusing $a (would print the token)" >&2; exit 2; }
+done
 
 path=""; idx=-1; i=0
 for a in "$@"; do   # path = first arg starting /api/; else the LAST arg starting with /

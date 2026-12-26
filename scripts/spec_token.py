@@ -70,8 +70,12 @@ def save(obj):
 def main():
     cache = {}
     if os.path.exists(CACHE):
-        with open(CACHE) as f:
-            cache = json.load(f)
+        try:
+            with open(CACHE) as f:
+                cache = json.load(f)
+        except (ValueError, OSError):  # corrupt cache: drop it and mint afresh
+            os.remove(CACHE)
+            cache = {}
         if cache.get("access_token") and cache.get("expires_at", 0) > time.time() + 120:
             print(cache["access_token"])
             return
