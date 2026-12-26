@@ -43,21 +43,23 @@ const form=\`<label>Area A, 0–10<select id="l-aa" data-l="aa"></select></label
 EOF
 }
 
-# expect <name> <want: ok|fail> <body> [extra html] [ease text]
-expect() {
-  local name="$1" want="$2" body="$3" extra="${4:-}" ease="${5:-Ease text A.}"
+now_ms() { perl -MTime::HiRes=time -e 'printf "%d", time * 1000'; }
+
+# check <name> <want: ok|fail> <page path> [max ms]: runs the extractor under a 5 s watchdog.
+check() {
+  local name="$1" want="$2" file="$3" max="${4:-5000}"
   local dir="$work/$name" marker="$work/$name/MARKER"
   mkdir -p "$dir"
-  page "$dir/index.html" "${body//MARKER_PATH/$marker}" "$extra" "$ease"
-  local start=$SECONDS
-  node "$extractor" "$dir/index.html" "$dir/out" > "$dir/log" 2>&1 &
+  local t0; t0=$(now_ms)
+  node "$extractor" "$file" "$dir/out" > "$dir/log" 2>&1 &
   local pid=$!
-  ( sleep 15; kill "$pid" 2>/dev/null ) >/dev/null 2>&1 &  # watchdog: a hang counts as a failure
+  ( sleep 5; kill "$pid" 2>/dev/null ) >/dev/null 2>&1 &  # watchdog: a hang counts as a failure
   local dog=$!
   wait "$pid"
-  local code=$? took=$((SECONDS - start)) ok=1
+  local code=$? ok=1
+  local ms=$(( $(now_ms) - t0 ))
   pkill -P "$dog" 2>/dev/null; kill "$dog" 2>/dev/null; wait "$dog" 2>/dev/null
-  [ $took -ge 15 ] && ok=0
+  [ $ms -ge "$max" ] && ok=0
   total=$((total + 1))
   if [ "$want" = ok ]; then
     [ $code -eq 0 ] && [ -f "$dir/out/copy/pain-copy.json" ] || ok=0
@@ -65,8 +67,35 @@ expect() {
     [ $code -ne 0 ] && [ ! -e "$dir/out/copy/pain-copy.json" ] || ok=0
   fi
   [ -e "$marker" ] && ok=0
-  if [ $ok -eq 1 ]; then pass=$((pass + 1)); echo "PASS $name (exit $code, ${took}s): $(tail -1 "$dir/log")"
-  else echo "FAIL $name (exit $code, marker $([ -e "$marker" ] && echo present || echo absent)): $(tail -1 "$dir/log")"; fi
+  if [ $ok -eq 1 ]; then pass=$((pass + 1)); echo "PASS $name (exit $code, ${ms}ms): $(tail -1 "$dir/log")"
+  else echo "FAIL $name (exit $code, ${ms}ms, marker $([ -e "$marker" ] && echo present || echo absent)): $(tail -1 "$dir/log")"; fi
+}
+
+# expect <name> <want: ok|fail> <body> [extra html] [ease text]
+expect() {
+  local name="$1" want="$2" body="$3" extra="${4:-}" ease="${5:-Ease text A.}"
+  local dir="$work/$name" marker="$work/$name/MARKER"
+  mkdir -p "$dir"
+  page "$dir/index.html" "${body//MARKER_PATH/$marker}" "$extra" "$ease"
+  check "$name" "$want" "$dir/index.html"
+}
+
+# flood <name> <find> <replace-prefix> <unit> [suffix]: grows the control page to the 256 KB cap
+# by repeating <unit> after <replace-prefix> in place of <find>; must be rejected in under 1 s.
+CAP=$((256 * 1024 - 64))
+flood() {
+  local name="$1" dir="$work/$1"
+  mkdir -p "$dir"
+  node -e '
+    const fs = require("fs");
+    const [src, dest, find, prefix, unit, suffix, cap] = process.argv.slice(1);
+    const base = fs.readFileSync(src, "utf8");
+    if (!base.includes(find)) { console.error("flood: find text missing"); process.exit(2); }
+    const room = +cap - base.length - prefix.length - suffix.length;
+    const page = base.replace(find, prefix + unit.repeat(Math.floor(room / unit.length)) + suffix);
+    fs.writeFileSync(dest, page);
+  ' "$work/control/index.html" "$dir/index.html" "$2" "$3" "$4" "${5:-}" "$CAP" || { total=$((total + 1)); echo "FAIL $name: could not build"; return; }
+  check "$name" fail "$dir/index.html" 1000
 }
 
 # Reaches for the host process; if it got there it creates the marker file (513 = O_WRONLY|O_CREAT).
@@ -85,6 +114,23 @@ expect g-bidi-override fail "" "" "Ease $(printf '\xe2\x80\xae')text A."
 expect h-dynamic-import fail "import('x').catch(e=>{const p=e.constructor.constructor('return process')(); $escape});"
 expect i-throwing-getter fail "throw {get stack(){for(;;){}}};"
 expect j-placeholder-expression fail "" "" "Ease \${process.exit(0)} text A."
+
+# Bounded time (ReDoS) at the page cap.
+flood k-rules-h3-flood '<div class="rules">' $'<div class="rules">\n' '<div><h3></h3><p>'
+flood l-rules-newline-flood '<div class="rules">' '<div class="rules">' $'\n' 'x'
+flood m-unclosed-script-flood '</body></html>' '</body></html>' '<script>'
+flood n-summary-flood '<summary>Panel title</summary>' '<summary>Panel title' '</summary>'
+flood o-strong-flood '  <p>General note.</p>' '  <p>General note.</p><p><strong>' '</strong> '
+
+# Not a regular file: neither may hang or read without bound.
+mkdir -p "$work/p-dev-zero" && ln -s /dev/zero "$work/p-dev-zero/index.html"
+check p-symlink-to-dev-zero fail "$work/p-dev-zero/index.html" 1000
+mkdir -p "$work/q-fifo" && mkfifo "$work/q-fifo/index.html"
+check q-fifo fail "$work/q-fifo/index.html" 1000
+
+# The output path is a symlink: refuse rather than write through it.
+mkdir -p "$work/r-dest-symlink/out/copy" && ln -s "$work/r-dest-symlink/MARKER" "$work/r-dest-symlink/out/copy/pain-copy.json"
+check r-dest-symlink fail "$work/control/index.html" 1000
 
 echo "$pass of $total extractor tests passed"
 [ $pass -eq $total ]

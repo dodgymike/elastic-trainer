@@ -24,10 +24,12 @@ data class PainCopy(
     @Serializable
     data class Rule(val heading: String, val text: String)
 
+    /** Fills both tokens in one pass, so a label holding "{score}" stays literal. */
     fun heading(area: Area, score: Int): String =
-        headingTemplate.replace("{label}", area.label).replace("{score}", score.toString())
+        TOKEN.replace(headingTemplate) { if (it.groupValues[1] == "label") area.label else score.toString() }
 
     companion object {
+        private val TOKEN = Regex("\\{(label|score)\\}")
         const val MAX_BYTES = 64 * 1024
         const val MAX_DEPTH = 8  // the schema itself nests 3 deep
 

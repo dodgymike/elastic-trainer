@@ -75,4 +75,10 @@ class PainAdviceTest {
         assertNull(PainCopy.parse(deep))
         assertNull(PainCopy.parse("{\"areas\":" + "[".repeat(10) + "]".repeat(10) + "}"))
     }
+
+    @Test fun headingFillsBothTokensInOnePass() {
+        val tricky = copy.copy(headingTemplate = "{label} at {score}.")
+        assertEquals("{score} at 4.", tricky.heading(PainCopy.Area("area1", "{score}", "x", "y"), 4))
+        assertEquals("Area B at 6.", tricky.heading(copy.areas[1], 6))
+    }
 }
