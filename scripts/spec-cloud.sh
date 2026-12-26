@@ -4,7 +4,7 @@
 # argument that starts with `/api/` as the request path (if none, the LAST argument starting with
 # `/`, so `-o /dev/null /api/...` and `-sf /readyz` both work), prepends the cloud host, adds a Bearer token
 # (minted and cached by scripts/spec_token.py from the gitignored .spec-keeper/elastic-trainer.json) and a real
-# User-Agent, and passes every other argument to curl. It prints the response body and exits
+# User-Agent. Only an allow-list of curl flags is accepted (see below). It prints the response body and exits
 # non-zero on a non-2xx status.
 #
 #   bash scripts/spec-cloud.sh -s /api/v1/projects/elastic-trainer/export > SPEC.md
@@ -15,34 +15,31 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HOST="${SPEC_CLOUD_HOST:-https://api.spec.elasticninja.com}"
 UA="elastic-trainer-agent/1.0"
-case "$HOST" in   # the token may only go to the Spec Server, over https
-  https://spec.elasticninja.com|https://*.spec.elasticninja.com|https://api.spec.elasticninja.com) ;;
+# The token may only go to the Spec Server: exact https host, no path/query/userinfo tricks.
+case "$HOST" in
+  https://spec.elasticninja.com|https://api.spec.elasticninja.com) ;;
   *) echo "spec-cloud: refusing host $HOST" >&2; exit 2;;
 esac
-for a in "$@"; do   # verbose/trace modes would print the Authorization header
-  case "$a" in
-    --verbose|--trace*|--libcurl*) bad=1;;
-    --*) bad=0;;
-    -*v*) bad=1;;   # -v or a short-flag cluster such as -sv
-    *) bad=0;;
-  esac
-  [ "$bad" = 1 ] && { echo "spec-cloud: refusing $a (would print the token)" >&2; exit 2; }
-done
 
-path=""; idx=-1; i=0
-for a in "$@"; do   # path = first arg starting /api/; else the LAST arg starting with /
-  case "$a" in
-    /api/*) if [ "${path#/api/}" = "$path" ]; then path="$a"; idx=$i; fi;;
-    /*) if [ "${path#/api/}" = "$path" ]; then path="$a"; idx=$i; fi;;
+# Strict allow-list: anything else could print the token (-v, --trace, -K file) or send it
+# elsewhere (extra URLs, --url, --resolve, --connect-to, -x, -k). Exactly one /path positional.
+die() { echo "spec-cloud: refusing $1" >&2; exit 2; }
+path=""; passthru=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -s|-S|-f|-sS|-Ss|-sf|-fs|-Sf|-fS|-sSf|-sfS|-Ssf|-Sfs|-fsS|-fSs) passthru+=("$1");;
+    -X|-H|-d|--data|--data-raw|--data-binary|-o)
+      [ $# -ge 2 ] || die "$1 without a value"
+      case "$1:$2" in -X:*[!A-Z]*) die "method $2";; esac
+      passthru+=("$1" "$2"); shift;;
+    /*) [ -z "$path" ] || die "a second path $1"
+        case "$1" in *://*|//*) die "$1";; esac
+        path="$1";;
+    *) die "$1 (not an allowed curl option)";;
   esac
-  i=$((i+1))
+  shift
 done
 [ -n "$path" ] || { echo "spec-cloud: no /path argument found" >&2; exit 2; }
-passthru=(); i=0
-for a in "$@"; do
-  [ "$i" -ne "$idx" ] && passthru+=("$a")
-  i=$((i+1))
-done
 
 if [ "${SPEC_CLOUD_DRY_RUN:-}" = 1 ]; then   # print the resolved request, never touch the token
   echo "URL=$HOST$path"
