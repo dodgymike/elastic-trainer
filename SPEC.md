@@ -153,6 +153,8 @@
 - [x] ET-53 · UI: four screens with bottom navigation: Progress, Today, How it went, Settings — ui, P1
   Owner request 2026-12-26. Split the single home into four bottom-nav screens. 1 Progress: title, days done / ready-from line, trail map (tapping a day opens it on Today), safety notes. 2 Today: week tabs, day strip, day head, Home/Gym, Run whole day, day cards with timers, stop advice banner, mark day done. 3 How it went: the pain log for the selected day plus its advice, test scores, achievements. 4 Settings: the current settings panel as a full screen (programme choice, start date, keep screen on, name, load a plan, delete all). The v1 5-week screens are unchanged. Depends on: ET-45 (partial).
   _Proof: ./gradlew testDebugUnitTest lintVitalRelease -Phandover.page=<local page>_
+- [ ] ET-60 · UI: day-run time left visible in compact landscape — ui, P3
+  At landscape font 2.0 the day-run panel's time left sits below the fold. Put the time-left line above the tip in the left column, time-left number first and larger: 'About 14:10 left · 0:03 done'. From the ET-45 part three ui review.
 - [ ] ET-47 · Verify: handover done-means checklist on emulator and Pixel 9 Pro — verify, P1
   Needs the owner. Depends on: ET-46.
 - [~] ET-46 · Docs: README, import format, architecture — docs, P2, in progress
