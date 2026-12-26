@@ -74,15 +74,22 @@ class ProgrammeStore(
         val fresh = ProgrammeProgress(ProgressState(programmeId = programme.id))
         fun ok(p: ProgrammeProgress) = LoadOutcome(p.also { last[programme.id] = it }, LoadStatus.OK)
         fun setAside() = LoadOutcome(fresh.also { last[programme.id] = it }, LoadStatus.SET_ASIDE)
+        // Quarantine swallows a failed move: only a file that is really gone counts as set aside; else keep it and block saves.
+        fun quarantined(): LoadOutcome {
+            AtomicFiles.quarantine(f, quarantineDir)
+            if (!f.exists()) {
+                forget(listOf(programme.id))
+                return setAside()
+            }
+            unreadable += programme.id
+            writeErrors.emit("Couldn't read your progress. Changes won't be saved until it can be read.")
+            return LoadOutcome(last[programme.id] ?: fresh, LoadStatus.UNREADABLE)
+        }
         if (!f.isFile) {
             forget(listOf(programme.id))
             return@io ok(fresh)
         }
-        if (f.length() > MAX_FILE_BYTES) {
-            AtomicFiles.quarantine(f, quarantineDir)
-            forget(listOf(programme.id))
-            return@io setAside()
-        }
+        if (f.length() > MAX_FILE_BYTES) return@io quarantined()
         val text = try {
             files.readText(f)
         } catch (e: Exception) {
@@ -105,8 +112,7 @@ class ProgrammeStore(
         val root = try {
             AppJson.parseToJsonElement(text).jsonObject
         } catch (e: Exception) {
-            AtomicFiles.quarantine(f, quarantineDir)
-            return@io setAside()
+            return@io quarantined()
         }
         ok(ProgressCodec.decode(root, programme))
     }
