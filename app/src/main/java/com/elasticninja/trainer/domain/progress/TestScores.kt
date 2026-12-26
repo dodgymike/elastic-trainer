@@ -45,11 +45,12 @@ object TestScores {
      * first item on the day that feeds [resultKey]. In a week without a column the score is dropped but the tick
      * still happens, as on the page.
      */
-    fun recordTestScore(state: ProgressState, programme: Programme, day: Day, resultKey: String, seconds: Double): ProgressState {
+    fun recordTestScore(state: ProgressState, programme: Programme, day: Day, resultKey: String, seconds: Double, position: Int? = null): ProgressState {
         val column = columnFor(programme, day)
         val scored = if (column == null) state else setScore(state, resultKey, column, floor(seconds).toLong().toString())
-        val position = day.items.indexOfFirst { it.resultKey == resultKey }
-        return if (position < 0) scored else DayProgress.setTick(scored, day, position, true)
+        val tickAt = position?.takeIf { it in day.items.indices && day.items[it].resultKey == resultKey }
+            ?: day.items.indexOfFirst { it.resultKey == resultKey }
+        return if (tickAt < 0) scored else DayProgress.setTick(scored, day, tickAt, true)
     }
 
     /**

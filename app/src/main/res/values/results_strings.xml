@@ -1,0 +1,22 @@
+<resources>
+    <string name="scores_start">Start</string>
+    <string name="scores_halfway">Halfway</string>
+    <string name="scores_finish">Finish</string>
+    <string name="scores_change">Change</string>
+    <string name="scores_row_desc">%1$s, %2$s</string>
+    <string name="scores_cell_desc">%1$s, %2$s, in %3$s</string>
+    <string name="scores_change_desc">Change for %1$s: %2$s</string>
+    <string name="scores_change_none">Not enough scores yet</string>
+    <string name="ach_title">Achievements</string>
+    <string name="ach_first_day">First day done</string>
+    <string name="ach_week">Week %1$d done</string>
+    <string name="ach_all_days">All days done</string>
+    <string name="ach_own_title">Your own goals</string>
+    <string name="ach_custom_title">Add your own</string>
+    <string name="ach_add_hint">A goal of your own</string>
+    <string name="ach_add">Add</string>
+    <string name="ach_remove">Remove %1$s</string>
+    <string name="ach_unlocked">%1$s, unlocked</string>
+    <string name="ach_locked">%1$s, not yet</string>
+    <string name="ach_cap_reached">You have reached the limit of %1$d goals of your own.</string>
+</resources>

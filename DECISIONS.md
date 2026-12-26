@@ -90,3 +90,8 @@ Numbered, dated, append-only.
   queue empties, and the service holds one count for the whole of a rep-counted work step (`timer/FocusPlan`),
   because a 3 s rep pace is longer than the linger and music would otherwise dip on every rep. Rests and timed
   holds use per-cue focus plus the linger. `pendingResults` keeps the last 50 runs.
+- **D14 (2026-12-26) Score cell input (ET-43).** The cell sanitises like the page's number input: ',' becomes '.',
+  the text is capped at 8 characters, and only text matching `^-?(\d+(\.\d+)?|\.\d+)([eE][+-]?\d+)?$` is stored,
+  else "". The field keeps what was typed (so "1." survives) while the stored value is the sanitised text.
+  The UI stops offering "add" at 100 own goals (soft cap; the domain has none). `recordTestScore` takes an optional
+  `position` so the timer ticks the opened item; without it the first feeding item is ticked, as before.

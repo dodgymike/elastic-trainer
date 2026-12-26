@@ -68,6 +68,16 @@ class ResultsAndAchievementsTest {
         assertEquals(row("42", "48", "61"), s.tests["rx"])
     }
 
+    @Test fun recordWithPositionTicksThatItemOnly() {
+        val d = Day(50, "D", 10, false, listOf(Item("qx", "t", "rx"), Item("qx", "t", "rx")))
+        val s = TestScores.recordTestScore(empty, p, d, "rx", 5.0, position = 1)
+        assertFalse(DayProgress.isTicked(s, d, 0))
+        assertTrue(DayProgress.isTicked(s, d, 1))
+        // A position that does not feed the key falls back to the first feeder.
+        val t = TestScores.recordTestScore(empty, p, day(0), "rx", 5.0, position = 0)
+        assertTrue(DayProgress.isTicked(t, day(0), 1))
+    }
+
     @Test fun recordingTheLastItemMarksTheDayDone() {
         var s = DayProgress.setTick(empty, day(0), 0, true)
         s = TestScores.recordTestScore(s, p, day(0), "rx", 5.0)
