@@ -54,9 +54,9 @@
 
 - [ ] ET-41 · UI: pain log and advice banner — ui, P1
   Depends on: ET-24, ET-37.
-- [ ] ET-36 · Privacy: backup includes progress by owner choice; upload keep-list excludes health data — data, P1
+- [~] ET-36 · Privacy: backup includes progress by owner choice; upload keep-list excludes health data — data, P1, in progress
   Backup rules updated (D11); a test that pain scores, notes, weights, name and custom achievements never appear in the upload export. Depends on: ET-34.
-- [ ] ET-38 · UI: exercise diagrams on Compose Canvas — ui, P1
+- [~] ET-38 · UI: exercise diagrams on Compose Canvas — ui, P1, in progress
   Depends on: ET-22, ET-37.
 - [x] ET-35 · Timer: controller running exercises on TimerPlan with rep voice — audio, P1
   A finished run ticks the exercise (rep runs too, 20 s default rest, adjustable); records SessionResult. Depends on: ET-23, ET-25, ET-29, ET-30.
@@ -64,7 +64,7 @@
 - [x] ET-28 · Model: programme model v2 and loader — model, P1
   A parity test against the generated programme for all 28 days; gym falls back to home; doses parsed via DosePlanner. Depends on: ET-22, ET-23.
   _Proof: ./gradlew testDebugUnitTest --tests '*HandoverProgrammeLoaderTest*'_
-- [ ] ET-39 · UI: trail map — ui, P2
+- [~] ET-39 · UI: trail map — ui, P2, in progress
   Depends on: ET-22, ET-37.
 - [x] ET-49 · Engine: ET-29 review cleanups — engine, P2
   - a 1-2 s countdown rule (record in DECISIONS or revert)
@@ -108,8 +108,10 @@
 - [x] ET-23 · Engine: turn a dose into timer steps — engine, P1
   Acceptance: engine/DosePlanner.kt is a port of the page's plan(); a unit test for every distinct timed dose in the programme; rest and pack give no timer; tests count up.
   _Proof: ./gradlew testDebugUnitTest --tests '*DosePlannerTest*'_
-- [ ] ET-37 · UI: app shell, home screen, view model and component stubs — ui, P1
+- [~] ET-37 · UI: app shell, home screen, view model and component stubs — ui, P1, in progress
   Depends on: ET-26, ET-31, ET-33, ET-34, ET-35.
+- [ ] ET-51 · Timer: carry the programme id in each completed run — timer, P3
+  So a run is filed under the programme it ran in, not the selection at save time (ET-34 review). Depends on: ET-34, ET-50.
 - [x] ET-30 · Engine: count-up stopwatch for timed tests — engine, P1
   Clock-based; limits 120/60/120; Time's up, Again, Save N sec. Depends on: ET-23.
   _Proof: ./gradlew testDebugUnitTest --tests '*StepClockTest*'_
