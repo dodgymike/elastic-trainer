@@ -31,6 +31,39 @@ object ExerciseLogs {
         return out
     }
 
+    /**
+     * Logs for timer runs: non-work items (Get ready, a final Easy) are dropped, and the work items of one
+     * dose fold into one log (sets = full work items, workSeconds = work only). A dose is a run of
+     * consecutive items with the same [PlanItem.groupId]; with no groupId, consecutive compiled items
+     * of the same exercise. Other items fold like [mergeSides].
+     */
+    fun foldSteps(plan: List<PlanItem>, logs: List<ExerciseLog>): List<ExerciseLog> {
+        val kept = plan.indices.filter { it < logs.size && plan[it].stepKind?.isWork != false }
+        val out = mutableListOf<ExerciseLog>()
+        var k = 0
+        while (k < kept.size) {
+            var end = k + 1
+            while (end < kept.size && sameDose(plan[kept[k]], plan[kept[end]])) end++
+            val group = kept.subList(k, end)
+            val parts = mergeSides(group.map { plan[it] }, group.map { logs[it] })
+            out += if (parts.size == 1) parts[0] else ExerciseLog(
+                exerciseId = parts[0].exerciseId,
+                setsCompleted = parts.sumOf { it.setsCompleted },
+                repsCompleted = parts.sumOf { it.repsCompleted },
+                workSeconds = parts.sumOf { it.workSeconds },
+                skipped = parts.any { it.skipped },
+            )
+            k = end
+        }
+        return out
+    }
+
+    private fun sameDose(a: PlanItem, b: PlanItem): Boolean = when {
+        a.exercise.id != b.exercise.id -> false
+        a.groupId != null || b.groupId != null -> a.groupId == b.groupId
+        else -> a.stepKind != null && b.stepKind != null
+    }
+
     private fun isPair(plan: List<PlanItem>, i: Int): Boolean =
         plan.getOrNull(i)?.side == "left" && plan.getOrNull(i + 1)?.side == "right"
 

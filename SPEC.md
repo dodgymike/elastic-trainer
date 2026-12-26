@@ -34,7 +34,7 @@
 - [x] ET-12 · Emulator scripts plus a verification run with screenshots of both views (mid-session and finished) — verify, P1
   _Proof: scripts/emulator.sh && scripts/install-run.sh_
 - [~] ET-18 · Progress view + theme polish (split from ET-17): countdown no longer wraps, active minutes rounded up, current-week titles not grey, on-palette secondary buttons, two-line start button — ui, P2, in progress
-- [ ] ET-19 · Data durability leftovers: reconcile bundle/user after a crash between import moves, fsync the directory after a rename, re-show a repeated save error — data, P3
+- [~] ET-19 · Data durability leftovers: reconcile bundle/user after a crash between import moves, fsync the directory after a rename, re-show a repeated save error — data, P3, in progress
 - [x] ET-13 · Engine fixes: per-side exercises timed for both sides, one shared session-duration estimate for progress and runner, NaN guard, pace change during rest applies to the next exercise, HOLD reps not counted as reps — engine, P1
   _Proof: ./gradlew testDebugUnitTest_
 - [x] ET-16 · Spec scripts: refuse -v/--trace in spec-cloud.sh, restrict host to https *.elasticninja.com, recover from a corrupt token cache — scripts, P1
@@ -58,8 +58,9 @@
   Backup rules updated (D11); a test that pain scores, notes, weights, name and custom achievements never appear in the upload export. Depends on: ET-34.
 - [ ] ET-38 · UI: exercise diagrams on Compose Canvas — ui, P1
   Depends on: ET-22, ET-37.
-- [~] ET-35 · Timer: controller running exercises on TimerPlan with rep voice — audio, P1, in progress
+- [x] ET-35 · Timer: controller running exercises on TimerPlan with rep voice — audio, P1
   A finished run ticks the exercise (rep runs too, 20 s default rest, adjustable); records SessionResult. Depends on: ET-23, ET-25, ET-29, ET-30.
+  _Proof: adb shell am start-foreground-service -n com.elasticninja.trainer/.timer.TimerService -a com.elasticninja.trainer.timer.START --es demo reps (screen off: reps counted and spoken; +300 rest extends the wake lock; pause flushes speech)_
 - [x] ET-28 · Model: programme model v2 and loader — model, P1
   A parity test against the generated programme for all 28 days; gym falls back to home; doses parsed via DosePlanner. Depends on: ET-22, ET-23.
   _Proof: ./gradlew testDebugUnitTest --tests '*HandoverProgrammeLoaderTest*'_
@@ -81,14 +82,20 @@
   _Proof: bash scripts/test-handover-extractor.sh && ./gradlew testDebugUnitTest_
 - [ ] ET-48 · Session: Run whole day chains the cards hands-free with overall timing — session, P2
   Depends on: ET-42.
-- [ ] ET-33 · Domain: test scores and achievements — domain, P2
+- [ ] ET-50 · Timer: audio focus and pending-result polish from the ET-35 review — audio, P2
+  - cap pendingResults (e.g. the last 50) or make acknowledge a required consumer step
+  - hold speech focus 1-2 s after the queue empties, instead of per line, so music does not pump on every rep
+  - one shared focus holder for Beeper and Speaker, checking on a device that a tone is not ducked under speech
+  - an EngineCore test for msUntilNextCue after a stop/start cycle
+  Depends on: ET-35.
+- [~] ET-33 · Domain: test scores and achievements — domain, P2, in progress
   Change column, test columns weeks 1/2/4, 6 auto + 6 own + custom. Depends on: ET-31.
 - [x] ET-25 · Timer: keep timing and beeping with the screen locked — engine, P1
   Acceptance: foreground service of the correct type with a notification showing time left and Stop; time worked out from the wall clock; beeps duck music; vibration at the end; unit tests on the step clock; emulator check with the screen off.
   _Proof: adb shell am start-foreground-service -n com.elasticninja.trainer/.timer.TimerService -a com.elasticninja.trainer.timer.START --ez demo true (screen off + deviceidle force-idle: finished at +185.007 s; screenshots 35, 36)_
 - [ ] ET-44 · UI: settings: name, start date, programme choice with caution, keep screen on, import, clear all — ui, P1
   Depends on: ET-34, ET-37.
-- [ ] ET-34 · Data: storage, programme catalog and selection, migration from v1 — data, P1
+- [~] ET-34 · Data: storage, programme catalog and selection, migration from v1 — data, P1, in progress
   Progress per programme; 28-day default; 5-week flagged with a caution; v1 import via adapter; builds without the handover fall back to the 5-week plan. Depends on: ET-28, ET-31, ET-19 (fold in).
 - [x] ET-27 · Docs: record D9 (programme options, handover kept local, generated content) and D11 owner choices — docs, P1
   Covers: the design adopted; 28-day default plus 5-week selectable with a caution; both timer styles; per-card timers plus Run whole day; fresh start; Google backup INCLUDED (owner choice); keep-screen-on toggle default on; the public repo means owner-specific content is generated at build time from the local handover; keep-list unchanged. Depends on: none.
@@ -120,8 +127,9 @@
   _Proof: ./gradlew testDebugUnitTest --tests '*StepCompilerTest*'_
 - [ ] ET-42 · UI: timer panel in both styles; retire the old session runner — ui, P1
   Keep-screen-on toggle default on. Depends on: ET-25, ET-35, ET-37.
-- [~] ET-31 · Domain: day progress rules — domain, P1, in progress
+- [x] ET-31 · Domain: day progress rules — domain, P1
   Ticks/done, mark day done, firstOpen, openStart, week tap, 28-day count, weekDone days 1-6, Ready to ride from, Last time. Depends on: ET-28.
+  _Proof: ./gradlew testDebugUnitTest --tests '*DayProgressTest*'_
 - [x] ET-24 · Data: pain advice word for word — data, P1
   Acceptance: data/PainAdvice.kt is a port of painNote(), using the higher of today and the previous day; tests at 3, 4, 5 and 6 for both areas.
   _Proof: bash scripts/test-extractors.sh_
