@@ -2,8 +2,6 @@ package com.elasticninja.trainer.audio
 
 import android.content.Context
 import android.media.AudioAttributes
-import android.media.AudioFocusRequest
-import android.media.AudioManager
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
@@ -22,27 +20,24 @@ interface Voice {
  * TextToSpeech wrapper. Init is async: lines spoken before it is ready are queued
  * (a flush clears the queue). If TTS is missing or fails, it stays silent instead of crashing.
  * Like the timer's tones (D10), speech uses navigation-guidance audio and holds transient may-duck
- * focus only while lines are queued or playing, so music dips instead of stopping.
+ * focus while lines are queued or playing and about 1.5 s after (so music does not dip on every rep).
  */
-class Speaker(context: Context) : Voice, TextToSpeech.OnInitListener {
+class Speaker(
+    context: Context,
+    private val focus: LingeringFocus = LingeringFocus(FocusHolder.shared(context), MainDelayScheduler()),
+) : Voice, TextToSpeech.OnInitListener {
 
     private val lock = Any()
     private val pending = ArrayDeque<Utterance>()
     private var ready = false
     private var unavailable = false
     private var nextId = 0
-    // Utterance ids queued or playing; focus is given back when this empties.
+    // Utterance ids queued or playing; focus is given back (after a short linger) when this empties.
     private val speaking = HashSet<String>()
-    private var hasFocus = false
 
-    private val audio: AudioManager? = context.applicationContext.getSystemService(AudioManager::class.java)
     private val attributes = AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-        .build()
-    private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-        .setAudioAttributes(attributes)
-        .setOnAudioFocusChangeListener { }
         .build()
 
     private val progress = object : UtteranceProgressListener() {
@@ -111,7 +106,7 @@ class Speaker(context: Context) : Voice, TextToSpeech.OnInitListener {
             speaking.clear()
         }
         runCatching { tts?.stop() }
-        synchronized(lock) { releaseFocusIfIdle() }
+        focus.releaseNow()
     }
 
     override fun shutdown() {
@@ -123,16 +118,13 @@ class Speaker(context: Context) : Voice, TextToSpeech.OnInitListener {
         runCatching { tts?.stop(); tts?.shutdown() }
         synchronized(lock) {
             speaking.clear()
-            releaseFocusIfIdle()
         }
+        focus.releaseNow()
     }
 
     /** Called with [lock] held. A line is skipped if focus is refused (e.g. during a call), like the tones. */
     private fun say(engine: TextToSpeech, text: String, flush: Boolean) {
-        if (!hasFocus) {
-            if (audio != null && audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return
-            hasFocus = audio != null
-        }
+        if (!focus.hold()) return
         val mode = if (flush) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
         if (flush) speaking.clear()
         val id = "u${nextId++}"
@@ -142,21 +134,14 @@ class Speaker(context: Context) : Voice, TextToSpeech.OnInitListener {
             .getOrDefault(false)
         if (!ok) {
             speaking -= id
-            releaseFocusIfIdle()
+            if (speaking.isEmpty()) focus.releaseSoon()
         }
     }
 
     private fun finished(id: String?) {
         synchronized(lock) {
             if (id != null) speaking -= id
-            releaseFocusIfIdle()
-        }
-    }
-
-    private fun releaseFocusIfIdle() {
-        if (hasFocus && speaking.isEmpty()) {
-            audio?.abandonAudioFocusRequest(focus)
-            hasFocus = false
+            if (speaking.isEmpty()) focus.releaseSoon()
         }
     }
 

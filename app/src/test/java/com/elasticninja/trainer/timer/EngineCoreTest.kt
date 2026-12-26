@@ -226,6 +226,18 @@ class EngineCoreTest {
         assertNull(core.msUntilNextCue(5_500))
     }
 
+    @Test fun nextCueAfterAStopStartCycleComesFromTheTimeLeftAtPause() {
+        val core = reps(sets = 1, reps = 3)
+        core.start(0)
+        core.tick(5_000)
+        val before = core.msUntilNextCue(5_500)!!
+        core.stop(5_500)
+        assertNull(core.msUntilNextCue(30_000))
+        core.start(60_000)
+        assertEquals(before, core.msUntilNextCue(60_000))
+        assertEquals(before - 100, core.msUntilNextCue(60_100))
+    }
+
     @Test fun beforeStartAndAfterResetTheFirstStepShowsItsOwnTime() {
         val repRun = reps(sets = 2, reps = 3)
         assertEquals(StepKind.GET_READY, repRun.snapshot(0).stepKind)

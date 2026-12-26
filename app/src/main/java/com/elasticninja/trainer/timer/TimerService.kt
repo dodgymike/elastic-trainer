@@ -50,11 +50,14 @@ object TimerHub {
     private val mutable = MutableStateFlow<TimerState?>(null)
     val state: StateFlow<TimerState?> = mutable.asStateFlow()
 
+    const val MAX_PENDING_RESULTS = 50
+
     private val results = MutableStateFlow<List<CompletedRun>>(emptyList())
     /**
      * Finished runs not yet stored. The consumer (ET-34) persists each, then calls [acknowledge] with its
      * runId; a run stays here until then, so nothing is lost while no one is collecting. In memory only:
-     * process death before acknowledgement loses it. Collect in an Application-scoped coroutine.
+     * process death before acknowledgement loses it. Capped at the last [MAX_PENDING_RESULTS] runs: when
+     * more arrive unacknowledged, the oldest are dropped. Collect in an Application-scoped coroutine.
      */
     val pendingResults: StateFlow<List<CompletedRun>> = results.asStateFlow()
 
@@ -77,7 +80,7 @@ object TimerHub {
     /** Queues [core]'s result if its run just finished; a core gives it once per run. */
     internal fun reportIfFinished(core: TimerCore, startedAtEpochMs: Long, nowEpochMs: Long): CompletedRun? =
         core.takeResult()?.let { CompletedRun(UUID.randomUUID().toString(), it, startedAtEpochMs, nowEpochMs) }
-            ?.also { run -> results.update { it + run } }
+            ?.also { run -> results.update { (it + run).takeLast(MAX_PENDING_RESULTS) } }
 
     internal fun restEdited(edit: RestEdit?) {
         if (edit?.persist == true) restEdits.update { it + (edit.exerciseId to edit.restSeconds) }
