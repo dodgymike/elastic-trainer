@@ -204,6 +204,27 @@ Numbered, dated, append-only.
     so a held weight is not hidden behind the hand.
   - `contentDescription` is required but nullable (null = decorative, hidden from TalkBack); two-frame
     diagrams get "2 steps. " in front, and callers describe the start and end positions in plain words.
+- **D19 (2026-12-26) Day card details (ET-40).** The card follows the page (tip, action button, collapsible
+  "How to" with the full text, the easier option lower-cased after "Easier:", and a weight/reps box with
+  "Last time" only for moves that log weights), with these choices:
+  - Rep doses get a "Count reps" button (D9's spoken counting); the page shows no button for them. Rest and
+    pack still get none. The choice is a pure rule (`DayCardRules.action`), unit-tested.
+  - The "How to" sheet is hidden only when it would be empty (no text, no easier option, no weight box).
+    Its open state is kept per day and item, like the page's `openMore`, and survives rotation.
+  - The weight box has a visible "Weight or reps" label, "Last time" as its supporting text and a TalkBack
+    label that names the move ("Weight or reps for ..."), like the page's aria-label. "Last time" is also shown
+    in the card body while the sheet is closed. A long paste is cut to 40 characters, not dropped.
+  - The sheet title lists what is inside ("How to", "How to · easier way", "How to · easier way · weight"),
+    with the chevron inline after the last word. Diagrams are decorative for TalkBack (the card names the move).
+  - The done button reads "Mark as not done" when the day is done (it said "Undo"), as on the page.
+  - Amended after review (2026-12-26): stop advice is seen wherever you are. The day's advice is worked out
+    once in HomeContent; the stop announcement (`PainStopAnnouncer`, split out of `PainAdviceBanner`) runs outside
+    the LazyColumn, keyed by day, so it fires even when the banner has scrolled out of composition. Below the pain
+    log a notice says the stop advice is at the top, with a "Show me" button that scrolls there. While stop advice
+    is active the card action is outlined, not filled. The action is hidden until a timer callback is passed
+    (ET-42), so no dead button ships. From font scale 1.5 the dose sits under the name, so names never break
+    mid-word. The selected "No score" chip is outlined with a tick instead of filled, so it reads quieter.
+  - Deferred to ET-45: landscape and wide screens keep the single column (two-column cards come with ET-45).
 - **D20 (2026-12-26) Timer panel in both styles; the v1 runner stays for the 5-week plan (ET-42).**
   - Timed doses run the designer's timer on StepClock (beeps and countdowns, no voice). Rep doses run on EngineCore
     with the spoken count, Skip and live pace and rest steppers; in a rep set the big figure is the rep, with the
@@ -229,24 +250,24 @@ Numbered, dated, append-only.
     the 5-week plan (D14) and that plan still opens the v1 Progress screen, whose runner does whole sessions (several
     exercises, logs per side, an end summary) that the per-item panel does not. Retire it once the 5-week plan opens
     in the v2 home; then `ui/session` and its tests can go.
-- **D19 (2026-12-26) Day card details (ET-40).** The card follows the page (tip, action button, collapsible
-  "How to" with the full text, the easier option lower-cased after "Easier:", and a weight/reps box with
-  "Last time" only for moves that log weights), with these choices:
-  - Rep doses get a "Count reps" button (D9's spoken counting); the page shows no button for them. Rest and
-    pack still get none. The choice is a pure rule (`DayCardRules.action`), unit-tested.
-  - The "How to" sheet is hidden only when it would be empty (no text, no easier option, no weight box).
-    Its open state is kept per day and item, like the page's `openMore`, and survives rotation.
-  - The weight box has a visible "Weight or reps" label, "Last time" as its supporting text and a TalkBack
-    label that names the move ("Weight or reps for ..."), like the page's aria-label. "Last time" is also shown
-    in the card body while the sheet is closed. A long paste is cut to 40 characters, not dropped.
-  - The sheet title lists what is inside ("How to", "How to · easier way", "How to · easier way · weight"),
-    with the chevron inline after the last word. Diagrams are decorative for TalkBack (the card names the move).
-  - The done button reads "Mark as not done" when the day is done (it said "Undo"), as on the page.
-  - Amended after review (2026-12-26): stop advice is seen wherever you are. The day's advice is worked out
-    once in HomeContent; the stop announcement (`PainStopAnnouncer`, split out of `PainAdviceBanner`) runs outside
-    the LazyColumn, keyed by day, so it fires even when the banner has scrolled out of composition. Below the pain
-    log a notice says the stop advice is at the top, with a "Show me" button that scrolls there. While stop advice
-    is active the card action is outlined, not filled. The action is hidden until a timer callback is passed
-    (ET-42), so no dead button ships. From font scale 1.5 the dose sits under the name, so names never break
-    mid-word. The selected "No score" chip is outlined with a tick instead of filled, so it reads quieter.
-  - Deferred to ET-45: landscape and wide screens keep the single column (two-column cards come with ET-45).
+- **D21 (2026-12-26) Settings storage and the programme caution (ET-44).**
+  - The name and keep-screen-on live in `user.json` (`UserState.name = ""`, `keepScreenOn = true`), not in the
+    per-programme progress: they are preferences of the person, so they survive a programme switch, an import and
+    "Clear all" (like the event date and overrides in D14/ET-52). Old files decode with the defaults. The name is
+    capped at 40 characters without splitting a surrogate pair; control and format characters (bidi overrides and
+    isolates, direction marks, zero-width) and line/paragraph separators are dropped, on input and again on load.
+    It is shown in the title as on the page and never exported: `ResultExport` takes only results and
+    `UPLOAD_FIELDS` is unchanged (UploadKeepListTest carries a marker name). Device backup includes it (D11).
+  - Keep-screen-on is honest today: the v1 session runner sets FLAG_KEEP_SCREEN_ON only while it is on; the timer
+    panel reads `HomeViewModel.keepScreenOn`.
+  - The start date stays in each programme's progress (`ProgressState.startDate`), so it is optional per programme
+    and "Clear all" blanks it, as on the page (the v1 plan's start date resets to today, ET-52).
+  - A catalog entry flagged `caution` is only selected after a confirm dialog that names the reason and says, in
+    generic words, to choose it only if jumping and landing feel comfortable and to ask a coach or health
+    professional if unsure. The UI gate is `ProgrammeSwitch.allowed`; the write path re-checks the catalog entry
+    (`ProgrammeSwitch.canSave`) so no caller can select a caution plan without the confirmation. While a caution
+    plan is selected a banner with an info icon shows at the top of its home screen (the v1 progress screen for the
+    5-week plan), saying how to change plan on that screen.
+  - Switching saves any queued change first under the home lock and refuses if that save fails, so a tick is never
+    left pending against the old programme. Name writes coalesce to the newest text under one mutex. A re-route
+    after a switch only navigates when the route changes (the home reloads itself in place).

@@ -9,6 +9,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.elasticninja.trainer.R
+import com.elasticninja.trainer.data.ImportResult
 import com.elasticninja.trainer.data.ProgrammeProgress
 import com.elasticninja.trainer.data.WriteError
 import com.elasticninja.trainer.data.handover.HandoverPoses
@@ -109,4 +111,16 @@ private class DemoSource(weeksDone: Boolean, private val panel: SafetyPanel, pri
     override val recordsTimerRuns: Boolean get() = false
     override suspend fun timerNoticeAsked(): Boolean = !offerNotice
     override suspend fun markTimerNoticeAsked(): Boolean { offerNotice = false; return true }
+
+    // ET-44 settings: a second, caution-flagged demo plan so the caution dialog and banner can be shown.
+    override val settings = MutableStateFlow(UserSettings())
+    private var selection = programme.id
+    override suspend fun setName(name: String): Boolean { settings.value = settings.value.copy(name = name); return true }
+    override suspend fun setKeepScreenOn(on: Boolean): Boolean { settings.value = settings.value.copy(keepScreenOn = on); return true }
+    override suspend fun programmes() = listOf(
+        ProgrammeChoice(programme.id, R.string.programme_title_designer, "Demo plan", false, null, selection == programme.id),
+        ProgrammeChoice("demo-jumps", R.string.programme_title_five_week, "Demo jumping plan", true, R.string.programme_caution_jumping, selection == "demo-jumps"),
+    )
+    override suspend fun selectProgramme(id: String, cautionConfirmed: Boolean): Boolean { selection = id; return true }
+    override suspend fun importBundle(json: String) = ImportResult.Invalid(listOf("not available in the preview"))
 }

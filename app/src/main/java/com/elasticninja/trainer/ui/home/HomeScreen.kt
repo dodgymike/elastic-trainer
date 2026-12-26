@@ -49,6 +49,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,9 +58,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -114,6 +115,7 @@ fun HomeScreen(vm: HomeViewModel, onSelectionChanged: () -> Unit) {
     val noticeAsked by vm.timerNoticeAsked.collectAsStateWithLifecycle()
     val tickedTag by vm.tickedTimerTag.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
+    val keepOn by vm.keepScreenOn.collectAsStateWithLifecycle()
     val go: (Int) -> Unit = { position ->
         vm.startTimer(position) { r -> TimerService.start(context, r.title, r.core(), r.programmeId, r.tag, r.record) }
     }
@@ -164,14 +166,13 @@ fun HomeScreen(vm: HomeViewModel, onSelectionChanged: () -> Unit) {
                     Text(stringResource(R.string.home_unreadable), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
                     Button(onClick = vm::tryAgain, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.home_try_again)) }
                 }
-                is HomeState.Ready -> HomeContent(s.ui, vm, onSelectionChanged, snackbar, startTimer)
+                is HomeState.Ready -> HomeContent(s.ui, vm, onSelectionChanged, snackbar, scope, startTimer)
             }
             // The snackbar sits above the timer panel, so neither hides the other.
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
                 SnackbarHost(snackbar)
-                // ET-44 hooks keepScreenOn to the saved setting (default on, D11).
                 TimerPanelSlot(
-                    timer, Modifier.padding(12.dp), keepScreenOn = true,
+                    timer, Modifier.padding(12.dp), keepScreenOn = keepOn,
                     tickedOff = timer?.tag?.let { it.isNotEmpty() && it == tickedTag } == true,
                     onSaveTest = { seconds, done ->
                         vm.saveTimerTest(seconds) { ok ->
@@ -203,28 +204,35 @@ private fun TimerNoticeSheet(onAllow: () -> Unit, onNotNow: () -> Unit) {
 }
 
 @Composable
-private fun HomeContent(ui: HomeUi, vm: HomeViewModel, onSelectionChanged: () -> Unit, snackbar: SnackbarHostState, onStartTimer: (Int) -> Unit) {
+private fun HomeContent(
+    ui: HomeUi, vm: HomeViewModel, onSelectionChanged: () -> Unit, snackbar: SnackbarHostState, scope: CoroutineScope,
+    onStartTimer: (Int) -> Unit,
+) {
     val fmt = rememberDayFormat()
     val weekColor = WeekStyle.forWeek(ui.weekIndex + 1).color
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val choices by vm.programmes.collectAsStateWithLifecycle()
+    val name = settings.name.trim()
+    val title = if (name.isEmpty()) ui.programme.title else stringResource(R.string.settings_title_with_name, name, ui.programme.title)
     val focus = LocalFocusManager.current
     // Advice is worked out once; the announcer sits outside the list so it runs wherever the user is scrolled.
     val advice = dayAdviceLines(ui.safety.copy, ui.state, ui.selectedDay)
     val stopActive = advice.any { it.stop }
     DayStopAnnouncer(advice, ui.selectedDay.index)
     val listState = rememberLazyListState()
-    val scope = rememberCoroutineScope()
     LazyColumn(Modifier.fillMaxSize(), state = listState) {
         item(key = "header") {
             Column(Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(ui.programme.title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+                    Text(title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
                     val gearState = stringResource(if (settingsOpen) R.string.home_settings_open else R.string.home_settings_closed)
                     IconButton(onClick = { settingsOpen = !settingsOpen }, Modifier.size(48.dp).semantics { stateDescription = gearState }) {
                         Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.home_settings), tint = TrainerColors.Text)
                     }
                 }
                 Column(Modifier.padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CautionBanner(choices.firstOrNull { it.selected }, R.string.settings_caution_banner_home)
                     if (ui.setAside) Text(
                         stringResource(R.string.home_set_aside),
                         Modifier.fillMaxWidth().border(2.dp, TrainerColors.Accent, RoundedCornerShape(8.dp)).padding(12.dp)
@@ -232,10 +240,12 @@ private fun HomeContent(ui: HomeUi, vm: HomeViewModel, onSelectionChanged: () ->
                         style = MaterialTheme.typography.bodyLarge,
                     )
                     Text(countLine(ui, fmt), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.titleMedium)
-                    if (settingsOpen) SettingsSlot(ui.programme, ui.state, vm::edit, onProgrammeChanged = {
-                        focus.clearFocus() // a focused score cell would ignore the new programme's values
-                        onSelectionChanged()
-                    })
+                    if (settingsOpen) CompositionLocalProvider(LocalSettingsHost provides SettingsHost(vm, snackbar, scope) { settingsOpen = false }) {
+                        SettingsSlot(ui.programme, ui.state, vm::edit, onProgrammeChanged = {
+                            focus.clearFocus() // a focused score cell would ignore the new programme's values
+                            onSelectionChanged()
+                        })
+                    }
                     TrailMapSlot(ui.programme, ui.state.done, ui.selectedDay.index, onSelectDay = vm::selectDay)
                 }
             }
