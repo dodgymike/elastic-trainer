@@ -110,3 +110,20 @@ Numbered, dated, append-only.
   - Timer runs from `TimerHub` are stored as results under the selected programme (run id = result id, so a
     retry never duplicates) and rest edits as keyed overrides, each acknowledged only after a durable save.
     Ticking the matching day item is left to the v2 screens, which can map a run's groupId to an item.
+  - Amended after review (2026-12-26): a committed import is replayed only while user.json is byte-for-byte
+    what it was at commit time (SHA-256 kept in the journal); user.json carries the import's `importId`, so an
+    applied import's leftover journal is just deleted. A failed delete is an error, never ignored; a rollback
+    that cannot fully undo keeps the journal and says the import may finish on the next start. A journal's
+    bundle is re-validated and its size capped before use. A v1 import filters only bare keys and keys of
+    the outgoing or incoming v1 programme; other programmes' overrides are untouched.
+  - Layout (`StorageLayout`): temp files in `files/tmp/`, quarantined files in `files/quarantine/` (at most 3
+    per name), so backup rules can exclude them by folder; stale temp files (over 10 minutes) are swept on load.
+    `import.journal` stays at the root. Hashed progress names use `progress-~<hex>.json` ('~' is not an id
+    character, so no plain id collides). Progress files over 256 KB are quarantined unread; a file that cannot
+    be read is never saved over. Day signatures are compared whenever stored; `own` ticks clear when the
+    own-achievements list changes.
+  - Owner defaults: with no saved selection, a user with results on the v1 plan stays on it (and that is
+    saved). "Clear all" (`AppContainer.clearAllProgress(confirm)`) deletes every progress file and also the v1
+    results and overrides in user.json, since results feed the upload export.
+  - Timer results retry failed saves with backoff (5 s doubling to 60 s). A run is filed under the programme
+    selected when it is saved, not when it started; carrying the programme id is follow-up ET-50.

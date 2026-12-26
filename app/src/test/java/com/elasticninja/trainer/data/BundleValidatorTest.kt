@@ -191,5 +191,6 @@ class BundleValidatorTest {
         assertEquals(bundleBefore, java.io.File(dir, "bundle.json").readText())
         assertEquals(before, r.data.value)
         assertEquals(emptyList<String>(), dir.list()!!.filter { it.endsWith(".tmp") || it.endsWith(".bak") })
+        assertEquals(0, java.io.File(dir, StorageLayout.TMP_DIR).list()!!.size)
     }
 }

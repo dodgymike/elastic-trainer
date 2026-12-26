@@ -42,7 +42,7 @@ class FileTrainerRepositoryTest {
         File(dir, "user.json").writeText("{not json")
         val r = repo()
         r.load()
-        assertTrue(dir.list()!!.any { it.startsWith("user.json.corrupt-") })
+        assertTrue(File(dir, StorageLayout.QUARANTINE_DIR).list()!!.any { it.startsWith("user.json.corrupt-") })
         assertEquals(20000L, r.data.value!!.user.startEpochDay)
     }
 
@@ -51,7 +51,7 @@ class FileTrainerRepositoryTest {
         File(dir, "bundle.json").writeText("")
         val r = repo()
         r.load()
-        assertTrue(dir.list()!!.any { it.startsWith("bundle.json.corrupt-") })
+        assertTrue(File(dir, StorageLayout.QUARANTINE_DIR).list()!!.any { it.startsWith("bundle.json.corrupt-") })
         assertEquals(15, r.data.value!!.bundle.programme.sessions.size)
     }
 
@@ -86,7 +86,8 @@ class FileTrainerRepositoryTest {
         val r = repo()
         r.load()
         r.recordResult(TestFixtures.result())
-        assertEquals(setOf("bundle.json", "user.json"), dir.list()!!.toSet())
+        assertEquals(setOf("bundle.json", "user.json", StorageLayout.TMP_DIR), dir.list()!!.toSet())
+        assertEquals(0, File(dir, StorageLayout.TMP_DIR).list()!!.size)
     }
 
     @Test fun repeatedCorruptionKeepsEarlierQuarantineFiles() = runTest {
@@ -96,7 +97,7 @@ class FileTrainerRepositoryTest {
         Thread.sleep(5)
         File(dir, "user.json").writeText("{bad2")
         repo().load()
-        assertEquals(2, dir.list()!!.count { it.startsWith("user.json.corrupt-") })
+        assertEquals(2, File(dir, StorageLayout.QUARANTINE_DIR).list()!!.count { it.startsWith("user.json.corrupt-") })
     }
 
     @Test fun writeFailureIsSurfacedAndLeavesDataUnchanged() = runTest {

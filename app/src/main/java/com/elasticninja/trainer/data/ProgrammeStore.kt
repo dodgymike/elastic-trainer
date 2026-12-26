@@ -3,8 +3,6 @@ package com.elasticninja.trainer.data
 import com.elasticninja.trainer.domain.progress.ProgressState
 import com.elasticninja.trainer.model.v2.Programme
 import java.io.File
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
@@ -17,65 +15,126 @@ import kotlinx.serialization.json.jsonObject
 /**
  * The selected programme and one progress file per v2 programme id (D11, D14), in [dir]. Every write is
  * atomic with a directory fsync. The v1 plan's progress stays in [FileTrainerRepository]'s user.json.
+ * [root] is app storage (normally [dir]'s parent); temp and quarantined files go to its tmp/ and quarantine/.
  */
-class ProgrammeStore(private val dir: File, fileOps: FileOps = RealFileOps) {
-    private val files = AtomicFiles(fileOps)
+class ProgrammeStore(
+    private val dir: File,
+    fileOps: FileOps = RealFileOps,
+    private val root: File = dir.absoluteFile.parentFile ?: dir,
+) {
+    private val tmpDir get() = File(root, StorageLayout.TMP_DIR)
+    private val quarantineDir get() = File(root, StorageLayout.QUARANTINE_DIR)
+    private val files = AtomicFiles(fileOps, File(root, StorageLayout.TMP_DIR))
     private val mutex = Mutex()
     private val writeErrors = WriteErrorEvents()
     val writeError: StateFlow<WriteError?> = writeErrors.flow
+    private var swept = false
+    /** Programmes whose file exists but could not be read: saving over them would lose it. */
+    private val unreadable = mutableSetOf<String>()
+    /** The last progress loaded or saved per programme, handed back when a read fails. */
+    private val last = mutableMapOf<String, ProgrammeProgress>()
 
     @Serializable
     internal data class Selection(val programmeId: String = "")
 
     /** The saved choice, or null when none was made (the catalog then picks its default). */
-    suspend fun selectedId(): String? = io {
-        val f = File(dir, SELECTION_FILE)
-        if (!f.isFile) null
-        else runCatching { AppJson.decodeFromString<Selection>(f.readText()).programmeId }.getOrNull()?.takeIf { it.isNotBlank() }
+    suspend fun selectedId(): String? = io { readSelection() }
+
+    suspend fun select(programmeId: String): Boolean = io { writeSelection(programmeId) }
+
+    /**
+     * The selected entry. With no saved choice, a user with results on the v1 plan stays on it, and that choice
+     * is saved (owner default, D14); otherwise the catalog's default, unsaved.
+     */
+    suspend fun selectedEntry(catalog: ProgrammeCatalog, hasV1Results: Boolean): CatalogEntry = io {
+        val saved = readSelection()
+        val v1 = catalog.entries.firstOrNull { it.source is CatalogSource.Bundled }
+        if (saved == null && hasV1Results && v1 != null) {
+            writeSelection(v1.id)
+            v1
+        } else catalog.selected(saved)
     }
 
-    suspend fun select(programmeId: String): Boolean = io {
-        write(File(dir, SELECTION_FILE), AppJson.encodeToString(Selection.serializer(), Selection(programmeId)))
-    }
-
-    /** Saved progress for [programme], reconciled with its current content; fresh when none or unreadable. */
+    /**
+     * Saved progress for [programme], reconciled with its current content; fresh when none. A file that cannot
+     * be read right now gives the last known progress and blocks [save] until a later load reads it.
+     */
     suspend fun load(programme: Programme): ProgrammeProgress = io {
         val f = fileFor(programme.id)
         val fresh = ProgrammeProgress(ProgressState(programmeId = programme.id))
-        if (!f.isFile) return@io fresh
-        val root = try {
-            AppJson.parseToJsonElement(f.readText()).jsonObject
-        } catch (e: java.io.IOException) {
-            return@io fresh
-        } catch (e: Exception) {
-            quarantine(f)
-            return@io fresh
+        if (!f.isFile) {
+            unreadable -= programme.id
+            return@io fresh.also { last[programme.id] = it }
         }
-        ProgressCodec.decode(root, programme)
+        if (f.length() > MAX_FILE_BYTES) {
+            AtomicFiles.quarantine(f, quarantineDir)
+            unreadable -= programme.id
+            return@io fresh.also { last[programme.id] = it }
+        }
+        val text = try {
+            files.readText(f)
+        } catch (e: java.io.IOException) {
+            unreadable += programme.id
+            writeErrors.emit("Couldn't read your progress. Changes won't be saved until it can be read.")
+            return@io last[programme.id] ?: fresh
+        }
+        unreadable -= programme.id
+        val root = try {
+            AppJson.parseToJsonElement(text).jsonObject
+        } catch (e: Exception) {
+            AtomicFiles.quarantine(f, quarantineDir)
+            return@io fresh.also { last[programme.id] = it }
+        }
+        ProgressCodec.decode(root, programme).also { last[programme.id] = it }
     }
 
-    /** True once durably saved; false on a write failure (see [writeError]). */
+    /** True once durably saved; false on a write failure or over an unreadable file (see [writeError]). */
     suspend fun save(programme: Programme, progress: ProgrammeProgress): Boolean = io {
-        write(fileFor(programme.id), ProgressCodec.encode(programme, progress))
+        if (programme.id in unreadable) {
+            writeErrors.emit("Couldn't save: your saved progress could not be read, so it was not overwritten.")
+            return@io false
+        }
+        write(fileFor(programme.id), ProgressCodec.encode(programme, progress)).also { if (it) last[programme.id] = progress }
     }
 
-    /** Deletes one programme's progress; nothing happens unless [confirm] (the UI asked first, D11). */
+    /** Deletes one programme's progress (and its leftovers); nothing happens unless [confirm] (D11). */
     suspend fun clear(programmeId: String, confirm: Boolean): Boolean = io {
         if (!confirm) return@io false
-        deleteAll(listOf(fileFor(programmeId)))
+        val name = fileFor(programmeId).name
+        forget(listOf(programmeId))
+        // The file, its quarantined copies and its temp files all start with its name (ids have no '.').
+        deleteAll(listOf(dir, quarantineDir, tmpDir).flatMap { d -> d.listFiles { f -> f.name.startsWith(name) }.orEmpty().toList() })
     }
 
-    /** Deletes every programme's progress (not the selection); nothing happens unless [confirm]. */
+    /** Deletes every programme's progress files and leftovers (not the selection); nothing happens unless [confirm]. */
     suspend fun clearAll(confirm: Boolean): Boolean = io {
         if (!confirm) return@io false
-        deleteAll(dir.listFiles { f -> f.name.startsWith(PREFIX) && f.name.endsWith(".json") }.orEmpty().toList())
+        forget(last.keys.toList() + unreadable)
+        deleteAll(listOf(dir, quarantineDir, tmpDir).flatMap { d -> d.listFiles { f -> f.name.startsWith(PREFIX) }.orEmpty().toList() })
     }
 
-    /** Plain ids map to `progress-<id>.json`; any other id is hashed, so it can never name a path. */
+    /**
+     * Plain ids map to `progress-<id>.json`. Any other id is hashed into `progress-~<hex>.json`; '~' is not an
+     * id character, so the two forms never collide and no id can name a path.
+     */
     internal fun fileFor(programmeId: String): File {
         val safe = if (SAFE_ID.matches(programmeId)) programmeId
-        else "h" + MessageDigest.getInstance("SHA-256").digest(programmeId.toByteArray()).take(12).joinToString("") { "%02x".format(it) }
+        else "~" + MessageDigest.getInstance("SHA-256").digest(programmeId.toByteArray(Charsets.UTF_8))
+            .take(12).joinToString("") { "%02x".format(it) }
         return File(dir, "$PREFIX$safe.json")
+    }
+
+    private fun readSelection(): String? {
+        val f = File(dir, SELECTION_FILE)
+        if (!f.isFile) return null
+        return runCatching { AppJson.decodeFromString<Selection>(files.readText(f)).programmeId }.getOrNull()?.takeIf { it.isNotBlank() }
+    }
+
+    private fun writeSelection(programmeId: String): Boolean =
+        write(File(dir, SELECTION_FILE), AppJson.encodeToString(Selection.serializer(), Selection(programmeId)))
+
+    private fun forget(ids: List<String>) {
+        ids.forEach { last -= it; unreadable -= it }
     }
 
     private fun write(target: File, text: String): Boolean = try {
@@ -92,22 +151,33 @@ class ProgrammeStore(private val dir: File, fileOps: FileOps = RealFileOps) {
     }
 
     private fun deleteAll(targets: List<File>): Boolean {
-        val ok = targets.all { runCatching { files.delete(it) }.getOrDefault(false) }
+        val ok = targets.map { runCatching { files.delete(it) }.getOrDefault(false) }.all { it }
         if (ok) writeErrors.clear() else writeErrors.emit("Couldn't clear your progress (storage not accessible).")
         return ok
     }
 
-    private fun quarantine(f: File) {
-        runCatching {
-            Files.move(f.toPath(), File("${f.path}.corrupt-${System.currentTimeMillis()}").toPath(), StandardCopyOption.REPLACE_EXISTING)
+    private suspend fun <T> io(block: suspend () -> T): T = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            if (!swept) {
+                swept = true
+                AtomicFiles.sweepTemp(tmpDir)
+            }
+            block()
         }
     }
-
-    private suspend fun <T> io(block: suspend () -> T): T = withContext(Dispatchers.IO) { mutex.withLock { block() } }
 
     companion object {
         const val SELECTION_FILE = "selection.json"
         const val PREFIX = "progress-"
+        /** Progress for 28 days is a few KB; anything this big is not ours and is quarantined unread. */
+        const val MAX_FILE_BYTES = 256 * 1024L
         private val SAFE_ID = Regex("^[A-Za-z0-9_-]{1,64}$")
     }
+}
+
+/** "Clear all" (D11): every v2 progress file plus the v1 results and overrides in user.json. Nothing unless [confirm]. */
+suspend fun clearAllProgress(store: ProgrammeStore, repository: TrainerRepository, confirm: Boolean): Boolean {
+    if (!confirm) return false
+    val cleared = store.clearAll(confirm = true)
+    return repository.clearProgress(confirm = true) && cleared
 }
