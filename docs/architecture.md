@@ -9,6 +9,7 @@ One Gradle module, `app/`, package `com.elasticninja.trainer`. Kotlin, Jetpack C
 | `model` | v1 serializable types: `Exercise`, `SessionItem`, `PlannedSession`, `Programme`, `ProgrammeBundle`, `SessionResult`, `UserState`. `model/v2` has the day-based programme (`ProgrammeV2`). |
 | `data` | Repositories and storage: `FileTrainerRepository` (v1 plan, user state, import), `ProgrammeStore` and `ProgrammeCatalog` (programmes and per-programme progress), `BundleValidator` (import limits), `ResultExport` (upload keep-list), `AtomicFiles`, `StorageLayout`, `V1Migration`, `TimerResults` (saves timer runs). `data/handover` loads the generated designer programme. |
 | `upload` | The on-device upload outbox (D29): `Outbox` (pure rules: who may queue, per-account batches, retry and backoff, 30-day purge after sign-out); `OutboxStore` (one atomic JSON file under `noBackupFilesDir`, cleared by "Clear all"); `UploadSettings`/`UploadSettingsStore` (the upload switch, tied to the account that turned it on, also under `noBackupFilesDir`). No network code yet. |
+| `account` | Optional Google sign-in (D30): `BackendConfig` (build-time URL and Web client id; blank hides it), `AuthApi` over an `HttpTransport` (`HttpURLConnection`), `AccountSession` (access token in memory, single-flight refresh, rotated refresh token saved first), `FileTokenStore` + `KeystoreCipher` (AES-GCM file in `noBackupFilesDir`), `GoogleIdTokens` (Credential Manager), `AccountEvents` for the outbox. |
 | `domain` | Pure rules for the v2 screens: `progress` (ticks, test scores, pain log, achievements, `ProgressState`) and `safety` (day advice and safety panel). |
 | `engine` | `SessionEngine`, a pure state machine with injected time (D4), plus `StepCompiler`, `SessionPlanner` and `DosePlanner`, which turn doses into steps. |
 | `timer` | The workout timer: `TimerService` (foreground service), `TimerCore` and its cores, `Beeper`, `FocusPlan`, notification text (D10, D12). |
@@ -72,6 +73,7 @@ Cloud backup and device transfer include `user.json`, `bundle.json` and `program
 `res/xml/backup_rules.xml` (API 30 and below) carry the rules and `BackupRulesTest` pins them. The upload
 keep-list is separate: only `ResultExport.UPLOAD_FIELDS` may ever leave the device (D5).
 The upload outbox and upload consent live in noBackupFilesDir and are never backed up or transferred (D29).
+So does the sign-in token file, `account.v1` (D30).
 
 ## Release build
 
@@ -93,7 +95,7 @@ and uploads nothing today; the contract is `docs/backend-api.md`.
 |---|---|
 | Stack, storage, engine | D1, D2, D4 |
 | Spec Server, commits, repo format | D3, D6, D8 |
-| Upload keep-list, backup, privacy | D5, D11, D16, D28, D29 |
+| Upload keep-list, backup, privacy | D5, D11, D16, D28, D29, D30 |
 | Rep pace and rest precedence | D7 |
 | Designer handover and programmes | D9, D14, D21 |
 | Timer service and cores | D10, D12, D13, D20, D22 |
