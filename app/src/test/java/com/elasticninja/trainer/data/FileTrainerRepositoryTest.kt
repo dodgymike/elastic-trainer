@@ -11,6 +11,7 @@ class FileTrainerRepositoryTest {
     private val dir: File = createTempDirectory("trainer").toFile()
     private var today = 20000L
     private fun repo() = FileTrainerRepository(dir, { TestFixtures.seedText }, { today })
+    private val P = "snowboard-5wk"
 
     @Test fun firstLoadSeedsAndSetsDates() = runTest {
         val r = repo()
@@ -57,11 +58,11 @@ class FileTrainerRepositoryTest {
     @Test fun overrideMergesNonNullFields() = runTest {
         val r = repo()
         r.load()
-        r.saveOverride("squat", TimingOverride(repSeconds = 2.0))
-        r.saveOverride("squat", TimingOverride(restSeconds = 60))
-        assertEquals(TimingOverride(2.0, 60), r.data.value!!.user.overrides["squat"])
-        r.saveOverride("squat", TimingOverride(repSeconds = 4.0))
-        assertEquals(TimingOverride(4.0, 60), r.data.value!!.user.overrides["squat"])
+        r.saveOverride(P, "squat", TimingOverride(repSeconds = 2.0))
+        r.saveOverride(P, "squat", TimingOverride(restSeconds = 60))
+        assertEquals(TimingOverride(2.0, 60), r.data.value!!.user.overrides["$P:squat"])
+        r.saveOverride(P, "squat", TimingOverride(repSeconds = 4.0))
+        assertEquals(TimingOverride(4.0, 60), r.data.value!!.user.overrides["$P:squat"])
     }
 
     @Test fun recordResultReplacesById() = runTest {
@@ -108,7 +109,7 @@ class FileTrainerRepositoryTest {
         File(dir, "user.json/keep").writeText("x")
         assertEquals(false, r.recordResult(TestFixtures.result()))  // R1: caller must not treat it as saved
         r.setEventDate(1L)
-        r.saveOverride("squat", TimingOverride(repSeconds = 2.0))
+        r.saveOverride(P, "squat", TimingOverride(repSeconds = 2.0))
         assertEquals(before, r.data.value)
         assertNotNull(r.writeError.value)
         File(dir, "user.json/keep").delete()

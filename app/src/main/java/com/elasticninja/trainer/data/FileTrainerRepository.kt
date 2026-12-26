@@ -5,6 +5,7 @@ import com.elasticninja.trainer.model.ProgrammeBundle
 import com.elasticninja.trainer.model.SessionResult
 import com.elasticninja.trainer.model.TimingOverride
 import com.elasticninja.trainer.model.UserState
+import com.elasticninja.trainer.engine.SessionPlanner
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -14,25 +15,29 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 
 /**
  * JSON-file repository (D2). [dir] is app storage, [seedJson] returns the bundled programme,
- * [todayEpochDay] is injected for tests.
+ * [todayEpochDay] and [fileOps] are injected for tests.
  */
 class FileTrainerRepository(
     private val dir: File,
     private val seedJson: () -> String,
     private val todayEpochDay: () -> Long,
+    fileOps: FileOps = RealFileOps,
 ) : TrainerRepository {
     private val _data = MutableStateFlow<AppData?>(null)
     override val data: StateFlow<AppData?> = _data
-    private val _writeError = MutableStateFlow<String?>(null)
-    override val writeError: StateFlow<String?> = _writeError
+    private val writeErrors = WriteErrorEvents()
+    override val writeError: StateFlow<WriteError?> = writeErrors.flow
+    private val files = AtomicFiles(fileOps)
     private val mutex = Mutex()
 
     private val bundleFile get() = File(dir, BUNDLE_FILE)
     private val userFile get() = File(dir, USER_FILE)
+    private val journalFile get() = File(dir, IMPORT_JOURNAL)
 
     override suspend fun load(): Unit = withContext(Dispatchers.IO) {
         mutex.withLock { loadLocked() }
@@ -45,17 +50,18 @@ class FileTrainerRepository(
             val old = _data.value ?: loadLocked()
             val ids = bundle.exercises.map { it.id }.toSet()
             val user = freshUser(bundle).copy(
-                overrides = old.user.overrides.filterKeys { it in ids },
+                // Keys are "programme:exercise" (or a bare v1 id); keep those naming an exercise still present.
+                overrides = old.user.overrides.filterKeys { it.substringAfter(':') in ids },
                 results = old.user.results,
             )
             try {
-                replaceBoth(AppJson.encodeToString(bundle), AppJson.encodeToString(user))
+                commitImport(ImportJournal(bundle, user))
             } catch (e: java.io.IOException) {
                 return@withLock ImportResult.Invalid(listOf("Could not save the programme: ${e.message}"))
             } catch (e: SecurityException) {
                 return@withLock ImportResult.Invalid(listOf("Could not save the programme: ${e.message}"))
             }
-            _writeError.value = null
+            writeErrors.clear()
             _data.value = AppData(bundle, user)
             ImportResult.Ok(bundle.exercises.size, bundle.programme.sessions.size)
         }
@@ -65,16 +71,17 @@ class FileTrainerRepository(
         update { it.copy(user = it.user.copy(eventEpochDay = epochDay)) }
     }
 
-    override suspend fun saveOverride(exerciseId: String, override: TimingOverride) {
+    override suspend fun saveOverride(programmeId: String, exerciseId: String, override: TimingOverride): Boolean =
         update { d ->
-            val old = d.user.overrides[exerciseId]
+            // The first keyed write inherits the bare v1 value field by field (SessionPlanner.override merges both).
+            val old = SessionPlanner.override(d.user.overrides, programmeId, exerciseId)
             val merged = TimingOverride(
                 repSeconds = override.repSeconds ?: old?.repSeconds,
                 restSeconds = override.restSeconds ?: old?.restSeconds,
             )
-            d.copy(user = d.user.copy(overrides = d.user.overrides + (exerciseId to merged)))
+            val key = SessionPlanner.overrideKey(programmeId, exerciseId)
+            d.copy(user = d.user.copy(overrides = d.user.overrides + (key to merged)))
         }
-    }
 
     override suspend fun recordResult(result: SessionResult): Boolean = update { d ->
         val kept = d.user.results.filterNot { it.id == result.id }
@@ -90,13 +97,13 @@ class FileTrainerRepository(
             try {
                 writeAtomic(userFile, AppJson.encodeToString(next.user))
             } catch (e: java.io.IOException) {
-                _writeError.value = "Couldn't save your progress. Check storage space and try again."
+                writeErrors.emit("Couldn't save your progress. Check storage space and try again.")
                 return@withLock false
             } catch (e: SecurityException) {
-                _writeError.value = "Couldn't save your progress (storage not accessible)."
+                writeErrors.emit("Couldn't save your progress (storage not accessible).")
                 return@withLock false
             }
-            _writeError.value = null
+            writeErrors.clear()
             _data.value = next
             true
         }
@@ -104,13 +111,15 @@ class FileTrainerRepository(
 
     private fun loadLocked(): AppData {
         dir.mkdirs()
+        replayImport()
         val bundle = readOrQuarantine<ProgrammeBundle>(bundleFile) ?: seedBundle()
         val saved = readOrQuarantine<UserState>(userFile)
-        val user = if (saved != null && saved.programmeId == bundle.programme.id) saved
+        val kept = if (saved != null && saved.programmeId == bundle.programme.id) saved
         else freshUser(bundle).copy(
             overrides = saved?.overrides.orEmpty(),
             results = saved?.results.orEmpty(),
         )
+        val user = V1Migration.migrate(kept, bundle.programme.id)
         if (!userFile.exists() || user != saved) bestEffortWrite(userFile, AppJson.encodeToString(user))
         return AppData(bundle, user).also { _data.value = it }
     }
@@ -126,9 +135,9 @@ class FileTrainerRepository(
         try {
             writeAtomic(target, text)
         } catch (e: java.io.IOException) {
-            _writeError.value = "Couldn't save to storage. Your progress may not be kept."
+            writeErrors.emit("Couldn't save to storage. Your progress may not be kept.")
         } catch (e: SecurityException) {
-            _writeError.value = "Couldn't save to storage. Your progress may not be kept."
+            writeErrors.emit("Couldn't save to storage. Your progress may not be kept.")
         }
     }
 
@@ -157,64 +166,54 @@ class FileTrainerRepository(
         }
     }
 
-    internal fun writeAtomic(target: File, text: String) {
-        val tmp = writeTemp(target, text)
-        try {
-            moveInto(tmp, target)
-        } finally {
-            tmp.delete()
-        }
-    }
+    internal fun writeAtomic(target: File, text: String) = files.write(target, text)
 
-    /** Writes [text] to a synced temp file next to [target]. */
-    private fun writeTemp(target: File, text: String): File {
-        val tmp = File.createTempFile(target.name, ".tmp", target.parentFile)
+    /**
+     * ET-19: the journal's single rename is the commit point. Before it the old programme stands; after it a
+     * crash is finished by [replayImport] on the next load, so the dates never reset half way.
+     */
+    private fun commitImport(journal: ImportJournal) {
+        val oldBundle = bundleFile.takeIf { it.isFile }?.readText()
+        val oldUser = userFile.takeIf { it.isFile }?.readText()
+        files.write(journalFile, AppJson.encodeToString(journal))
         try {
-            java.io.FileOutputStream(tmp).use { out ->
-                out.write(text.toByteArray(Charsets.UTF_8))
-                out.flush()
-                out.fd.sync()
-            }
+            applyJournal(journal)
         } catch (e: Exception) {
-            tmp.delete()
+            // Undo in place, then drop the journal, so the next load does not finish an import reported as failed.
+            runCatching { if (oldBundle != null) files.write(bundleFile, oldBundle) else files.delete(bundleFile) }
+            runCatching { if (oldUser != null) files.write(userFile, oldUser) else files.delete(userFile) }
+            runCatching { files.delete(journalFile) }
             throw e
         }
-        return tmp
+        files.delete(journalFile)
     }
 
-    private fun moveInto(tmp: File, target: File) = Files.move(
-        tmp.toPath(), target.toPath(),
-        StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING,
-    )
+    private fun applyJournal(journal: ImportJournal) {
+        files.write(bundleFile, AppJson.encodeToString(journal.bundle))
+        files.write(userFile, AppJson.encodeToString(journal.user))
+    }
 
-    /** Stages both files, then moves bundle then user; restores the old bundle if anything fails. */
-    private fun replaceBoth(bundleText: String, userText: String) {
-        val bundleTmp = writeTemp(bundleFile, bundleText)
-        var userTmp: File? = null
-        var backup: File? = null
+    /** Finishes an import that was committed but not fully applied. */
+    private fun replayImport() {
+        val journal = readOrQuarantine<ImportJournal>(journalFile) ?: return
         try {
-            userTmp = writeTemp(userFile, userText)
-            if (bundleFile.exists()) {
-                backup = File.createTempFile(bundleFile.name, ".bak", dir)
-                Files.copy(bundleFile.toPath(), backup.toPath(), StandardCopyOption.REPLACE_EXISTING)
-            }
-            moveInto(bundleTmp, bundleFile)
-            try {
-                moveInto(userTmp, userFile)
-            } catch (e: Exception) {
-                if (backup != null) runCatching { moveInto(backup, bundleFile) } else bundleFile.delete()
-                throw e
-            }
-        } finally {
-            bundleTmp.delete()
-            userTmp?.delete()
-            backup?.delete()
+            applyJournal(journal)
+            files.delete(journalFile)
+        } catch (e: java.io.IOException) {
+            writeErrors.emit("Couldn't finish importing the programme. It will be retried next time.")
+        } catch (e: SecurityException) {
+            writeErrors.emit("Couldn't finish importing the programme. It will be retried next time.")
         }
     }
+
+    /** Everything an import writes, as one file. */
+    @Serializable
+    internal data class ImportJournal(val bundle: ProgrammeBundle, val user: UserState)
 
     companion object {
         const val SEED_ASSET = "programmes/snowboard-5wk.json"
         const val BUNDLE_FILE = "bundle.json"
         const val USER_FILE = "user.json"
+        const val IMPORT_JOURNAL = "import.journal"
     }
 }
