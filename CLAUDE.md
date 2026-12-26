@@ -16,6 +16,7 @@ Adapted from `~/source/agent-harness` (software pack only: no AWS/Miro/PCB/slide
 scripts/emulator.sh                  # boot the 'trainer' AVD headless (API 35, arm64)
 scripts/install-run.sh               # build, install and launch on the running emulator
 scripts/screenshot.sh <name>         # save docs/screenshots/<name>.png
+scripts/check-no-health-text.sh design/handover/denylist.txt   # required before merging to feat/mvp or main
 ```
 Toolchain: `brew install --cask android-commandlinetools` + `brew install openjdk@17`, then
 `android sdk install platform-tools emulator platforms/android-35 build-tools/35.0.0
