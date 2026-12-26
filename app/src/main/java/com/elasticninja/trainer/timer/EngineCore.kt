@@ -44,6 +44,8 @@ class EngineCore(
     private var started = false
     private var reported = false
     private val buffer = mutableListOf<TimerCue>()
+    // Clock reading of the last call that advanced the engine; msUntilNextCue projects from it.
+    private var lastCallMs = 0L
 
     override var isRunning = false
         private set
@@ -56,6 +58,7 @@ class EngineCore(
         }
         if (isFinished) reset()
         isRunning = true
+        lastCallMs = nowMs
         if (!started) {
             started = true
             emit(engine.start(nowMs), first = true)
@@ -93,20 +96,26 @@ class EngineCore(
 
     override fun skip(nowMs: Long): List<TimerCue> = act(nowMs) { engine.skip(it) }
 
-    override fun previous(nowMs: Long): List<TimerCue> = act(nowMs) { engine.previous(it) }
+    /** During a rep run's Get ready this is a no-op: SessionEngine's previous would skip straight to work. */
+    override fun previous(nowMs: Long): List<TimerCue> = act(nowMs) {
+        if (engine.state.phase == Phase.READY) emptyList() else engine.previous(it)
+    }
 
-    override fun adjustRest(deltaSeconds: Int, nowMs: Long): RestEdit? {
+    /** Cues a shortened rest crosses (it ends now) are returned at once, not on the next tick. */
+    override fun adjustRest(deltaSeconds: Int, nowMs: Long): RestAdjustment {
         pump(nowMs)
         val s = engine.state
-        val item = s.item ?: return null
-        // A standalone Get ready / Easy hold has no rest of its own.
-        if (item.stepKind?.isWork == false) return null
+        val item = s.item
+        // Nothing to change when done, or in a standalone Get ready / Easy hold (it has no rest of its own).
+        if (item == null || s.phase == Phase.DONE || item.stepKind?.isWork == false) return RestAdjustment(null, drain())
         // In WORK this is the rest after the set, as it will run.
         val kind = restKind(s)
-        val v = (item.restSeconds + deltaSeconds).coerceIn(0, StepCompiler.MAX_REST_SECONDS)
+        // Long arithmetic, so Int.MAX_VALUE clamps to the maximum instead of overflowing.
+        val v = (item.restSeconds.toLong() + deltaSeconds.toLong()).coerceIn(0L, StepCompiler.MAX_REST_SECONDS.toLong()).toInt()
         engine.setRestSeconds(v)
+        pump(nowMs)
         // Only a real Rest between rep sets is the user's rest choice; compiled steps keep the page's timings.
-        return RestEdit(item.exercise.id, v, persist = item.stepKind == null && kind == StepKind.REST)
+        return RestAdjustment(RestEdit(item.exercise.id, v, persist = item.stepKind == null && kind == StepKind.REST), drain())
     }
 
     override fun takeResult(): RunResult? {
@@ -122,8 +131,8 @@ class EngineCore(
         )
     }
 
+    /** The state as of the last start/stop/tick/command: it never advances the run, so no cue is held back. */
     override fun snapshot(nowMs: Long): TimerSnapshot {
-        pump(nowMs)
         val s = engine.state
         val done = s.phase == Phase.DONE
         // Before start, show the first step as it will run (with readyMs = 0 the engine still says READY).
@@ -148,7 +157,7 @@ class EngineCore(
         }
         val stepLeftMs = when {
             done -> 0L
-            !started -> item?.let(::workMs) ?: 0L
+            !started -> if (phase == Phase.READY) readyMs else item?.let(::workMs) ?: 0L
             else -> s.phaseRemainingMs
         }
         val elapsed = elapsedMs(s)
@@ -180,12 +189,12 @@ class EngineCore(
 
     override fun saveValue(nowMs: Long): Int? = null
 
-    /** The next rep boundary, or the next whole second of the step's time left. */
+    /** The next rep boundary, or the next whole second of the step's time left; projected, never advances the run. */
     override fun msUntilNextCue(nowMs: Long): Long? {
-        pump(nowMs)
         if (!isRunning) return null
         val s = engine.state
-        val left = s.phaseRemainingMs
+        val since = (nowMs - lastCallMs).coerceAtLeast(0)
+        val left = s.phaseRemainingMs - since
         if (left <= 0) return 0
         val second = left % 1000L
         var next = if (second == 0L) minOf(1000L, left) else second
@@ -210,6 +219,7 @@ class EngineCore(
 
     private fun pump(nowMs: Long) {
         if (!isRunning) return
+        lastCallMs = maxOf(lastCallMs, nowMs)
         emit(engine.tick(nowMs))
         settle()
     }

@@ -8,6 +8,7 @@ import com.elasticninja.trainer.engine.TimerPlan
 import com.elasticninja.trainer.model.Exercise
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NotificationTextTest {
@@ -48,12 +49,17 @@ class NotificationTextTest {
         var t = 0L
         while (!core.isFinished) {
             val s = core.snapshot(t)
-            val line = NotificationText.publicLine(s, str)
-            assertFalse(line, "side" in line || "Private" in line || s.stepLabel.orEmpty() in line)
+            // Resource ids rendered as numbers, so only a leaked label could put words in the line.
+            val line = NotificationText.publicLine(s) { id, args -> "#$id(${args.joinToString(",")})" }
+            val label = s.stepLabel.orEmpty()
+            assertTrue("label must be present to make the check meaningful", label.isNotBlank())
+            assertFalse(line, line.contains("side", ignoreCase = true) || line.contains("private", ignoreCase = true) ||
+                line.contains(label, ignoreCase = true))
             t += 1_000
             core.tick(t)
         }
         assertEquals("done", NotificationText.publicLine(core.snapshot(t), str))
+        assertTrue(core.isFinished)
     }
 
     @Test fun privateLineMayShowTheLabel() {

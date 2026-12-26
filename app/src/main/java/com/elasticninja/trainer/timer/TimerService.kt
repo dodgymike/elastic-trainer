@@ -26,18 +26,22 @@ import com.elasticninja.trainer.engine.DosePlanner
 import com.elasticninja.trainer.engine.TimerPlan
 import com.elasticninja.trainer.model.Exercise
 import com.elasticninja.trainer.model.ExerciseKind
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import java.util.UUID
 
 /** What the UI observes: null when no timer is open. */
 data class TimerState(val title: String, val snapshot: TimerSnapshot)
 
 /** A finished run with wall-clock times, for ET-31/ET-34 to store as a SessionResult and tick the exercise. */
-data class CompletedRun(val result: RunResult, val startedAtEpochMs: Long, val finishedAtEpochMs: Long) {
+data class CompletedRun(
+    val runId: String,
+    val result: RunResult,
+    val startedAtEpochMs: Long,
+    val finishedAtEpochMs: Long,
+) {
     val groupId: String? get() = result.groupId
 }
 
@@ -46,22 +50,37 @@ object TimerHub {
     private val mutable = MutableStateFlow<TimerState?>(null)
     val state: StateFlow<TimerState?> = mutable.asStateFlow()
 
-    private val completedRuns = MutableSharedFlow<CompletedRun>(extraBufferCapacity = 16)
-    /** One emission per finished run (not replayed); persisting it is the collector's job. */
-    val completed: SharedFlow<CompletedRun> = completedRuns.asSharedFlow()
+    private val results = MutableStateFlow<List<CompletedRun>>(emptyList())
+    /**
+     * Finished runs not yet stored. The consumer (ET-34) persists each, then calls [acknowledge] with its
+     * runId; a run stays here until then, so nothing is lost while no one is collecting. In memory only:
+     * process death before acknowledgement loses it. Collect in an Application-scoped coroutine.
+     */
+    val pendingResults: StateFlow<List<CompletedRun>> = results.asStateFlow()
 
-    private val edits = MutableSharedFlow<RestEdit>(extraBufferCapacity = 16)
-    /** Rest edits to save as the exercise's rest override; only those with [RestEdit.persist] are sent. */
-    val restOverrides: SharedFlow<RestEdit> = edits.asSharedFlow()
+    private val restEdits = MutableStateFlow<Map<String, Int>>(emptyMap())
+    /**
+     * Rest choices to save as exercise overrides, exerciseId to seconds (only [RestEdit.persist] edits; the
+     * latest per exercise wins). Same contract as [pendingResults]: save, then [acknowledgeRest].
+     */
+    val pendingRestOverrides: StateFlow<Map<String, Int>> = restEdits.asStateFlow()
 
     internal fun publish(value: TimerState?) { mutable.value = value }
 
-    /** Sends [core]'s result if its run just finished; a core gives it once per run. */
+    /** Removes a stored run. */
+    fun acknowledge(runId: String) = results.update { list -> list.filterNot { it.runId == runId } }
+
+    /** Removes a saved rest choice, unless a newer value for the exercise arrived meanwhile. */
+    fun acknowledgeRest(exerciseId: String, restSeconds: Int) =
+        restEdits.update { if (it[exerciseId] == restSeconds) it - exerciseId else it }
+
+    /** Queues [core]'s result if its run just finished; a core gives it once per run. */
     internal fun reportIfFinished(core: TimerCore, startedAtEpochMs: Long, nowEpochMs: Long): CompletedRun? =
-        core.takeResult()?.let { CompletedRun(it, startedAtEpochMs, nowEpochMs) }?.also { completedRuns.tryEmit(it) }
+        core.takeResult()?.let { CompletedRun(UUID.randomUUID().toString(), it, startedAtEpochMs, nowEpochMs) }
+            ?.also { run -> results.update { it + run } }
 
     internal fun restEdited(edit: RestEdit?) {
-        if (edit?.persist == true) edits.tryEmit(edit)
+        if (edit?.persist == true) restEdits.update { it + (edit.exerciseId to edit.restSeconds) }
     }
 
     @Volatile internal var pending: Pair<String, TimerCore>? = null
@@ -79,6 +98,7 @@ class TimerService : Service() {
     companion object {
         const val ACTION_START = "com.elasticninja.trainer.timer.START"
         const val ACTION_TOGGLE = "com.elasticninja.trainer.timer.TOGGLE"
+        const val ACTION_PAUSE = "com.elasticninja.trainer.timer.PAUSE"
         const val ACTION_RESET = "com.elasticninja.trainer.timer.RESET"
         const val ACTION_CLOSE = "com.elasticninja.trainer.timer.CLOSE"
         const val ACTION_SKIP = "com.elasticninja.trainer.timer.SKIP"
@@ -103,6 +123,7 @@ class TimerService : Service() {
         fun start(context: Context, title: String, plan: TimerPlan) = start(context, title, TimerCore.of(plan))
 
         fun toggle(context: Context) = send(context, ACTION_TOGGLE)
+        fun pause(context: Context) = send(context, ACTION_PAUSE)
         fun reset(context: Context) = send(context, ACTION_RESET)
         fun close(context: Context) = send(context, ACTION_CLOSE)
         fun skip(context: Context) = send(context, ACTION_SKIP)
@@ -180,16 +201,19 @@ class TimerService : Service() {
                 }
             }
             ACTION_TOGGLE -> core?.let { if (it.isRunning) pause() else resume() } ?: stopSelf(startId)
+            ACTION_PAUSE -> core?.let { if (it.isRunning) pause() } ?: stopSelf(startId)
             ACTION_RESET -> core?.let { pause(); it.reset(); render() } ?: stopSelf(startId)
             ACTION_CLOSE -> closeTimer(startId)
             ACTION_SKIP -> core?.let { play(it.skip(now())); afterCommand(it) } ?: stopSelf(startId)
             ACTION_PREVIOUS -> core?.let { play(it.previous(now())); afterCommand(it) } ?: stopSelf(startId)
-            ACTION_ADJUST_REST -> core?.let {
-                val delta = intent.getIntExtra(EXTRA_REST_DELTA, 0)
-                val edit = it.adjustRest(delta, now())
-                debugLog("rest $edit")
-                TimerHub.restEdited(edit)
-                afterCommand(it)
+            ACTION_ADJUST_REST -> core?.let { c ->
+                val raw = if (intent.hasExtra(EXTRA_REST_DELTA)) intent.getIntExtra(EXTRA_REST_DELTA, 0) else null
+                val delta = TimerCore.restDelta(raw) ?: return@let // missing or zero: ignore
+                val change = c.adjustRest(delta, now())
+                debugLog("rest ${change.edit}")
+                play(change.cues)
+                TimerHub.restEdited(change.edit)
+                afterCommand(c)
             } ?: stopSelf(startId)
             else -> if (core == null) stopSelf(startId)
         }
@@ -210,8 +234,7 @@ class TimerService : Service() {
 
     private fun demoRequest(intent: Intent): Pair<String, TimerCore>? {
         if (!debuggable) return null
-        val extras = intent.extras
-        if (extras?.getString(EXTRA_DEMO) == "reps") {
+        if (runCatching { intent.extras?.getString(EXTRA_DEMO) }.getOrNull() == "reps") {
             // A generic demo exercise; 2 × 5 reps at 2 s with the default 20 s rest.
             val demo = Exercise(id = "demo", name = "Demo reps", howTo = "", kind = ExerciseKind.REPS, defaultRepSeconds = 2.0)
             return "Demo: 2 × 5 reps" to TimerCore.of(TimerPlan.Reps(sets = 2, reps = 5, perSide = false), demo, groupId = "demo")
@@ -223,7 +246,8 @@ class TimerService : Service() {
 
     private fun play(cues: List<TimerCue>) {
         cues.forEach {
-            debugLog(it.toString())
+            // Speech text can name an exercise, so only its kind and length are logged.
+            debugLog(if (it is TimerCue.Speak) "Speak(length=${it.text.length}, flush=${it.flush})" else it.toString())
             when (it) {
                 is TimerCue.Speak -> (speaker ?: Speaker(this).also { s -> speaker = s }).speak(it.text, it.flush)
                 else -> beeper.play(it)
@@ -234,9 +258,9 @@ class TimerService : Service() {
         }
     }
 
-    /** After skip/previous/rest edits: settle a finished run and re-arm the ticker for the new step. */
+    /** After skip/previous/rest edits: refresh the wake lock for the new time left and re-arm the ticker. */
     private fun afterCommand(c: TimerCore) {
-        if (c.isFinished) releaseWakeLock()
+        holdWakeLock(c)
         handler.removeCallbacks(ticker)
         render()
         c.msUntilNextCue(now())?.let { handler.postDelayed(ticker, it + TICK_SLACK_MS) }
@@ -251,8 +275,7 @@ class TimerService : Service() {
         val c = core ?: return
         if (c.isFinished || c.snapshot(now()).elapsedMs == 0L) runStartedEpochMs = System.currentTimeMillis()
         play(c.start(now()))
-        if (c.isFinished) releaseWakeLock()
-        if (c.isRunning) acquireWakeLock(c.snapshot(now()).let { it.totalMs - it.elapsedMs })
+        holdWakeLock(c)
         handler.removeCallbacks(ticker)
         // Publish now, so a TOGGLE sent right after START finds the timer open.
         render()
@@ -263,6 +286,7 @@ class TimerService : Service() {
         val c = core ?: return
         handler.removeCallbacks(ticker)
         play(c.stop(now()))
+        speaker?.stop()?.also { debugLog("speech flushed") }
         releaseWakeLock()
         render()
     }
@@ -272,18 +296,26 @@ class TimerService : Service() {
         debugLog("close")
         handler.removeCallbacks(ticker)
         releaseWakeLock()
+        speaker?.stop()?.also { debugLog("speech flushed") }
         core = null
         TimerHub.publish(null)
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf(startId)
     }
 
-    private fun acquireWakeLock(remainingMs: Long) {
+    /** Holds the lock for the core's time left (+ margin) while it runs, else releases it. Call after any change. */
+    private fun holdWakeLock(c: TimerCore) {
+        val timeoutMs = TimerCore.wakeLockMsFor(c.snapshot(now()))
+        if (timeoutMs == null) {
+            releaseWakeLock()
+            return
+        }
         val lock = wakeLock ?: getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ElasticTrainer:timer")
             .also { it.setReferenceCounted(false); wakeLock = it }
-        // Timeout is a safety net; pause, finish and close release it explicitly.
-        lock.acquire(remainingMs.coerceAtLeast(0) + 60_000)
+        // Timeout is a safety net; pause, finish and close release it explicitly. Re-acquiring resets it.
+        lock.acquire(timeoutMs)
+        debugLog("wakelock ${timeoutMs}ms")
     }
 
     private fun releaseWakeLock() {

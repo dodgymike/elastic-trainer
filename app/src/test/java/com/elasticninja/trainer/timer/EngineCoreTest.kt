@@ -86,11 +86,15 @@ class EngineCoreTest {
         // Each rep cue is spoken as its number, at its 2 s boundary.
         assertEquals(TimerCue.Speak("1", flush = false), cues.first { it.first == 7_000L && it.second is TimerCue.Speak }.second)
         assertEquals(TimerCue.Speak("2", flush = true), cues.first { it.first == 9_000L && it.second is TimerCue.Speak }.second)
-        val lines = spoken(cues.map { it.second })
+        // Kinds in order: ready beeps, work start, reps, rest (with its beeps), work, reps, the end.
+        val kinds = cues.map { it.second }.filter { it !is TimerCue.Speak }.map { it::class.simpleName }
         assertEquals(
-            listOf("3", "2", "1", "Go.", "1", "2", "3", "Rest. Next: last set, 3 reps.", "3", "2", "1", "Go.", "1", "2", "3", "Done."),
-            lines,
+            listOf("Beep", "Beep", "Beep", "StepChange", "Rep", "Rep", "StepChange", "Rep", "Beep", "Beep", "Beep", "StepChange", "Rep", "Rep", "Rep", "Finished"),
+            kinds,
         )
+        val lines = spoken(cues.map { it.second })
+        assertTrue(lines.any { it.startsWith("Rest. Next:") && "last set" in it })
+        assertEquals("Done.", lines.last())
         assertEquals(TimerCue.Finished, cues.last().second)
         assertTrue(core.isFinished)
     }
@@ -151,11 +155,11 @@ class EngineCoreTest {
         core.start(0)
         core.collect(100, 11_000) // through set 1 into the rest
         assertEquals(StepKind.REST, core.snapshot(11_000).stepKind)
-        assertEquals(RestEdit("sq", 30, persist = true), core.adjustRest(10, 11_000))
+        assertEquals(RestEdit("sq", 30, persist = true), core.adjustRest(10, 11_000).edit)
         assertEquals(30, core.snapshot(11_000).restSeconds)
         assertEquals(30, core.snapshot(11_000).stepSecondsLeft)
-        assertEquals(RestEdit("sq", 25, persist = true), core.adjustRest(-5, 11_000))
-        assertEquals(RestEdit("sq", 0, persist = true), core.adjustRest(-100, 11_000))
+        assertEquals(RestEdit("sq", 25, persist = true), core.adjustRest(-5, 11_000).edit)
+        assertEquals(RestEdit("sq", 0, persist = true), core.adjustRest(-100, 11_000).edit)
     }
 
     @Test fun restEditDuringTheSwitchBetweenSidesDoesNotPersist() {
@@ -163,28 +167,28 @@ class EngineCoreTest {
         core.start(0)
         core.collect(100, 5_000 + 4_000)
         assertEquals(StepKind.SWITCH, core.snapshot(9_000).stepKind)
-        assertEquals(RestEdit("sq", 30, persist = false), core.adjustRest(10, 9_000))
+        assertEquals(RestEdit("sq", 30, persist = false), core.adjustRest(10, 9_000).edit)
     }
 
     @Test fun restEditDuringCompiledNonWorkRestsDoesNotPersist() {
         val each = steps(DosePlanner.plan("x", "2 × 30 sec each") as TimerPlan.Steps)
         each.start(0)
-        assertNull("Get ready is a standalone hold with no rest", each.adjustRest(10, 0))
+        assertNull("Get ready is a standalone hold with no rest", each.adjustRest(10, 0).edit)
         each.skip(0) // Set 1, first side
         each.skip(0) // Switch sides
         assertEquals(StepKind.SWITCH, each.snapshot(0).stepKind)
-        assertEquals(false, each.adjustRest(5, 0)?.persist)
+        assertEquals(false, each.adjustRest(5, 0).edit?.persist)
         each.skip(0) // second side
         each.skip(0) // Rest between timed sets: the page's timing, not the rep rest
         assertEquals(StepKind.REST, each.snapshot(0).stepKind)
-        assertEquals(false, each.adjustRest(5, 0)?.persist)
+        assertEquals(false, each.adjustRest(5, 0).edit?.persist)
 
         val easy = steps(DosePlanner.plan("x", "3 × 30 sec, 30 sec easy") as TimerPlan.Steps)
         easy.start(0)
         easy.skip(0)
         easy.skip(0)
         assertEquals(StepKind.EASY, easy.snapshot(0).stepKind)
-        assertEquals(false, easy.adjustRest(5, 0)?.persist)
+        assertEquals(false, easy.adjustRest(5, 0).edit?.persist)
     }
 
     @Test fun resultIsGivenOncePerRunAndAgainAfterARestart() {
@@ -220,5 +224,96 @@ class EngineCoreTest {
         assertEquals(1_000L, core.msUntilNextCue(5_000)) // 6 s left: next whole second before the 2 s rep
         core.stop(5_500)
         assertNull(core.msUntilNextCue(5_500))
+    }
+
+    @Test fun beforeStartAndAfterResetTheFirstStepShowsItsOwnTime() {
+        val repRun = reps(sets = 2, reps = 3)
+        assertEquals(StepKind.GET_READY, repRun.snapshot(0).stepKind)
+        assertEquals(5, repRun.snapshot(0).stepSecondsLeft) // the 5 s Get ready, not the 6 s of work
+        repRun.start(0)
+        repRun.collect(100, 9_000)
+        repRun.reset()
+        assertEquals(5, repRun.snapshot(9_000).stepSecondsLeft)
+        assertEquals("Get ready", repRun.snapshot(9_000).stepLabel)
+
+        val single = steps(DosePlanner.plan("x", "30 sec") as TimerPlan.Steps)
+        assertEquals(30, single.snapshot(0).stepSecondsLeft)
+        val multi = steps(DosePlanner.plan("x", "3 × 30 sec") as TimerPlan.Steps)
+        assertEquals(5, multi.snapshot(0).stepSecondsLeft) // the plan's own Get ready step
+    }
+
+    @Test fun aStepChangeCrossedByARestEditIsReturnedAtOnce() {
+        val core = reps(sets = 2, reps = 3)
+        core.start(0)
+        core.collect(100, 26_000) // rest began at 11 s; 15 s of it are gone
+        val change = core.adjustRest(-10, 26_000) // 10 s, shorter than the elapsed 15 s: ends now
+        assertEquals(10, change.edit?.restSeconds)
+        assertTrue(change.cues.any { it is TimerCue.StepChange && it.isWork })
+        assertEquals(StepKind.WORK, core.snapshot(26_000).stepKind)
+        assertEquals(emptyList<TimerCue>(), core.tick(26_000).filter { it is TimerCue.StepChange })
+    }
+
+    @Test fun snapshotAndNextCueNeverHoldCuesBack() {
+        val core = reps(sets = 1, reps = 3)
+        core.start(0)
+        core.snapshot(6_000)
+        assertEquals(0L, core.msUntilNextCue(6_000)) // projected past the end of Get ready
+        // The step change crossed is still returned by the next tick, not swallowed by snapshot.
+        assertTrue(core.tick(6_000).any { it is TimerCue.StepChange })
+    }
+
+    @Test fun restDeltaIsClampedWithoutOverflow() {
+        val core = reps(sets = 2, reps = 3)
+        core.start(0)
+        assertEquals(StepCompiler.MAX_REST_SECONDS, core.adjustRest(Int.MAX_VALUE, 0).edit?.restSeconds)
+        assertEquals(0, core.adjustRest(Int.MIN_VALUE, 0).edit?.restSeconds)
+        assertNull(TimerCore.restDelta(null))
+        assertNull(TimerCore.restDelta(0))
+        assertEquals(600, TimerCore.restDelta(Int.MAX_VALUE))
+        assertEquals(-600, TimerCore.restDelta(Int.MIN_VALUE))
+        assertEquals(15, TimerCore.restDelta(15))
+    }
+
+    @Test fun previousDuringGetReadyDoesNotSkipToWork() {
+        val repRun = reps(sets = 2, reps = 3)
+        repRun.start(0)
+        repRun.tick(3_000)
+        assertEquals(emptyList<TimerCue>(), repRun.previous(3_000))
+        assertEquals(StepKind.GET_READY, repRun.snapshot(3_000).stepKind)
+        assertEquals(2, repRun.snapshot(3_000).stepSecondsLeft)
+
+        // A compiled plan's Get ready step is item 0: previous restarts it.
+        val multi = steps(DosePlanner.plan("x", "3 × 30 sec") as TimerPlan.Steps)
+        multi.start(0)
+        multi.tick(3_000)
+        multi.previous(3_000)
+        assertEquals("Get ready", multi.snapshot(3_000).stepLabel)
+        assertEquals(5, multi.snapshot(3_000).stepSecondsLeft)
+    }
+
+    @Test fun previousGraceIsTwoSecondsExactly() {
+        fun atSet2(after: Long): String? {
+            val core = steps(DosePlanner.plan("x", "3 × 30 sec") as TimerPlan.Steps)
+            core.start(0)
+            core.skip(0); core.skip(0); core.skip(0) // Set 2 of 3 starts at 0
+            core.tick(after)
+            core.previous(after)
+            return core.snapshot(after).stepLabel
+        }
+        assertEquals("Set 1 of 3", atSet2(2_000)) // within the grace: back to the previous step
+        assertEquals("Set 2 of 3", atSet2(2_001)) // past it: restart this one
+    }
+
+    @Test fun wakeLockCoversTheTimeLeftPlusAMarginOnlyWhileRunning() {
+        val core = reps(sets = 2, reps = 3)
+        assertNull(TimerCore.wakeLockMsFor(core.snapshot(0)))
+        core.start(0)
+        assertEquals(37_000L + TimerCore.WAKE_LOCK_MARGIN_MS, TimerCore.wakeLockMsFor(core.snapshot(0)))
+        core.collect(100, 12_000) // in the 20 s rest
+        core.adjustRest(300, 12_000)
+        // 300 s more rest: the lock must be re-acquired for the longer run.
+        assertEquals(37_000L - 12_000 + 300_000 + TimerCore.WAKE_LOCK_MARGIN_MS, TimerCore.wakeLockMsFor(core.snapshot(12_000)))
+        core.stop(12_000)
+        assertNull(TimerCore.wakeLockMsFor(core.snapshot(12_000)))
     }
 }

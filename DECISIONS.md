@@ -78,3 +78,8 @@ Numbered, dated, append-only.
   real Rest between rep sets: compiled Switch sides, Easy, Get ready and the page's timed-set Rest keep the
   page's timings, and the switch between the sides of a rep pair is not the between-sets rest. The lock-screen
   line is built from StepKind and counts, never from labels.
+  Amended after review: finished runs and persistable rest edits wait in `TimerHub.pendingResults` /
+  `pendingRestOverrides` (StateFlows) until the consumer acknowledges them, instead of a SharedFlow that drops
+  values with no collector; they are in memory only until ET-34 persists them. The wake lock is re-acquired
+  for the time left after every command. The voice ducks music like the tones (navigation-guidance speech,
+  transient may-duck focus while lines play), and pause, reset and close flush it.
