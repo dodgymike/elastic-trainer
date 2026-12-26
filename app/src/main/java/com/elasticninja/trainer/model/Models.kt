@@ -104,7 +104,13 @@ data class UserState(
     val keepScreenOn: Boolean = true,
     /** The lock-screen timer notice was offered once (ET-42), so it is not asked again after a restart. */
     val timerNoticeAsked: Boolean = false,
+    /** Upload choices (D28, D29): off until the user turns them on. */
+    val upload: UploadSettings = UploadSettings(),
 )
+
+/** Signing in uploads nothing; only [uploadEnabled] lets results join the outbox (D28). */
+@Serializable
+data class UploadSettings(val uploadEnabled: Boolean = false)
 
 /** Everything the UI needs, as one immutable snapshot. */
 data class AppData(

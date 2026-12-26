@@ -4,6 +4,7 @@ import com.elasticninja.trainer.model.AppData
 import com.elasticninja.trainer.model.ProgrammeBundle
 import com.elasticninja.trainer.model.SessionResult
 import com.elasticninja.trainer.model.TimingOverride
+import com.elasticninja.trainer.model.UploadSettings
 import com.elasticninja.trainer.model.UserState
 import com.elasticninja.trainer.engine.SessionPlanner
 import java.io.File
@@ -55,6 +56,7 @@ class FileTrainerRepository(
                 name = old.user.name,
                 keepScreenOn = old.user.keepScreenOn,
                 timerNoticeAsked = old.user.timerNoticeAsked,
+                upload = old.user.upload,
                 importId = UUID.randomUUID().toString(),
             )
             try {
@@ -104,6 +106,9 @@ class FileTrainerRepository(
     }
 
     override suspend fun setKeepScreenOn(on: Boolean): Boolean = update { it.copy(user = it.user.copy(keepScreenOn = on)) }
+
+    override suspend fun setUploadEnabled(on: Boolean): Boolean =
+        update { it.copy(user = it.user.copy(upload = UploadSettings(uploadEnabled = on))) }
 
     /** Old copies of user state that could bring cleared results back: quarantined copies, temp files, journals. */
     private fun deleteLeftovers(): Boolean {
@@ -156,6 +161,7 @@ class FileTrainerRepository(
             name = saved?.name.orEmpty(),
             keepScreenOn = saved?.keepScreenOn ?: true,
             timerNoticeAsked = saved?.timerNoticeAsked ?: false,
+            upload = saved?.upload ?: UploadSettings(),
         )
         val migrated = V1Migration.migrate(kept, bundle.programme.id)
         // A hand-edited or restored file may hold characters the settings field would never save (D21).
