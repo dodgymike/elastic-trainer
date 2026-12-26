@@ -6,5 +6,6 @@
     <string name="trail_state_not_done">Not done yet</string>
     <string name="trail_state_rest">Rest day</string>
     <string name="trail_state_today">Today, %1$s</string>
+    <string name="trail_state_selected">Selected, %1$s</string>
     <string name="trail_open_day">Open day</string>
 </resources>

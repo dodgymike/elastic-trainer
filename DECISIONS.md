@@ -94,8 +94,10 @@ Numbered, dated, append-only.
   380dp map, too close for a 48dp touch target. `TrailLayout` widens the rows (week 1 spans 110 to 510 page units,
   later weeks fan out to 35..585) so neighbours are at least 40dp apart, and draws markers at radius 14 instead
   of 11. This is a deliberate deviation from the page for touch accuracy. Taps pick the nearest day within 24dp
-  (measured in pixels), TalkBack nodes shrink to the local spacing, and more than 6 weeks or 7 days shrink the
-  marker and the per-day slope so markers never touch.
+  (measured in pixels), more than 6 weeks or 7 days shrink the marker and the per-day slope so markers never touch.
+  At 360dp wide week 1 is about 35dp apart (40dp at 380dp); taps still resolve to the nearest marker. TalkBack
+  nodes are Buttons of up to 48dp that can overlap; nothing relies on them not overlapping. Selection is spoken
+  in the state text ("Selected, ..."), never via selected/checked flags, which would announce a toggle.
 - **D15 (2026-12-26) Score cell input (ET-43).** The cell filters as you type, so what is shown is what is stored:
   ',' becomes '.', only digits and one '.' are kept (no minus; the page has min=0), and an edit that would pass
   8 characters is rejected, not truncated. Stored text must still match `^-?(\d+(\.\d+)?|\.\d+)([eE][+-]?\d+)?$`

@@ -34,7 +34,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.isTraversalGroup
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.semantics.onClick
@@ -54,7 +53,7 @@ private const val REACH_DP = 24
 /**
  * The designer's trail map: one traverse per week, one marker per day. Done days are filled with the
  * week colour and a tick; [selectedDay] gets a ring; the rider stands on the first day not in [done].
- * The map is capped at [maxHeight] (aspect kept, centred). Taps pick the nearest day within 24dp; each day is also a 48dp (or less where days are closer) TalkBack node.
+ * The map is capped at [maxHeight] (aspect kept, centred). Taps pick the nearest day within 24dp; each day is also a TalkBack button node (up to 48dp; nodes may overlap, taps resolve by nearest marker).
  */
 @Composable
 fun TrailMap(
@@ -78,6 +77,8 @@ fun TrailMap(
     )
     // Static scenery is cached per size and layout; only markers and the rider read `done`.
     val scene = remember(mapSize.width, pos, radius) { buildScene(mapSize.width.toFloat(), pos, radius) }
+    val todayFmt = stringResource(R.string.trail_state_today)
+    val selectedFmt = stringResource(R.string.trail_state_selected)
     val ringPx = with(density) { 3.dp.toPx() }
     val outlinePx = with(density) { 1.5.dp.toPx() }
     Box(modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
@@ -104,7 +105,10 @@ fun TrailMap(
                 val state = when (TrailLayout.dayState(isDone, p.index in rest)) {
                     DayState.Done -> labels.done; DayState.Rest -> labels.rest; DayState.NotDone -> labels.notDone
                 }
-                val stateText = if (p.index == rider) stringResource(R.string.trail_state_today, state) else state
+                val stateText = TrailLayout.stateText(
+                    state, today = p.index == rider, selected = p.index == selectedDay,
+                    todayFormat = todayFmt, selectedFormat = selectedFmt,
+                )
                 val dayText = stringResource(R.string.trail_day, p.week + 1, p.dayInWeek + 1)
                 val nodePx = minOf(with(density) { HIT_DP.dp.toPx() }, near[i])
                 val half = nodePx / 2
@@ -116,7 +120,6 @@ fun TrailMap(
                             traversalIndex = p.index.toFloat()
                             contentDescription = dayText
                             stateDescription = stateText
-                            selected = p.index == selectedDay
                             role = Role.Button
                             onClick(label = labels.openDay) { onDayTap(p.index); true }
                         },
@@ -168,7 +171,7 @@ private fun buildScene(widthPx: Float, pos: List<DayPos>, radius: Float): Scene 
         poly(0f, 400f, 60f, 270f, 120f, 300f, 330f, 60f, 455f, 205f, 540f, 180f, 620f, 330f, 620f, 430f, 0f, 430f),
         poly(0f, 430f, 45f, 330f, 120f, 215f, 178f, 98f, 250f, 72f, 330f, 12f, 385f, 62f, 448f, 100f, 520f, 205f, 600f, 330f, 620f, 430f),
         poly(330f, 12f, 385f, 62f, 448f, 100f, 520f, 205f, 600f, 330f, 620f, 430f, 470f, 430f, 410f, 250f, 372f, 150f),
-        listOf(30f to 405f, 52f to 418f, 592f to 412f, 572f to 424f, 14f to 420f).map { (x, y) -> poly(x, y - 26f, x + 9f, y, x - 9f, y) },
+        TrailLayout.TREES.map { (x, y) -> poly(x, y - 26f, x + 9f, y, x - 9f, y) },
         trails, markers,
     )
 }

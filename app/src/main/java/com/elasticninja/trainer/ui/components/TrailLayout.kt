@@ -21,6 +21,9 @@ object TrailLayout {
     const val PAGE_H = 430f
     const val MAX_MARKER_RADIUS = 14f
 
+    /** Tree bases in page units, kept clear of the week rows (see the test). */
+    val TREES = listOf(14f to 430f, 34f to 430f, 580f to 430f, 600f to 430f)
+
     private const val TOP_Y = 112f
     private const val BOTTOM_Y = 372f
 
@@ -73,5 +76,14 @@ object TrailLayout {
     /** Distance from each day to its nearest neighbour in px, used to keep 48dp touch nodes from swamping each other. */
     fun neighbourPx(positions: List<DayPos>, widthPx: Float, heightPx: Float): List<Float> = positions.map { p ->
         positions.filter { it !== p }.minOfOrNull { hypot((it.x - p.x) * widthPx, (it.y - p.y) * heightPx) } ?: Float.MAX_VALUE
+    }
+
+    /**
+     * Spoken state of a day: "Done" etc., with "Today, " on the rider's day and "Selected, " in front when selected.
+     * Selection lives in text, not in a selected/checked flag, so a Button is not announced as a toggle.
+     */
+    fun stateText(base: String, today: Boolean, selected: Boolean, todayFormat: String, selectedFormat: String): String {
+        val t = if (today) String.format(todayFormat, base) else base
+        return if (selected) String.format(selectedFormat, t) else t
     }
 }

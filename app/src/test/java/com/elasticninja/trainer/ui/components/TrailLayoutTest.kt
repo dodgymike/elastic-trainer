@@ -99,6 +99,36 @@ class TrailLayoutTest {
         assertEquals(13, TrailLayout.firstOpen(p, p.days.map { it.index }.toSet()))
     }
 
+    @Test fun selectedDayStateTextStartsWithSelected() {
+        val t = "Today, %1\$s"; val sel = "Selected, %1\$s"
+        assertEquals("Selected, Done", TrailLayout.stateText("Done", false, true, t, sel))
+        assertEquals("Selected, Today, Not done yet", TrailLayout.stateText("Not done yet", true, true, t, sel))
+        assertEquals("Today, Done", TrailLayout.stateText("Done", true, false, t, sel))
+        assertEquals("Rest day", TrailLayout.stateText("Rest day", false, false, t, sel))
+    }
+
+    @Test fun mapNeverUsesSelectedOrToggleSemantics() {
+        // A Button with selected/toggleable state is announced as a toggle; selection is spoken via the state text instead.
+        val src = File("src/main/java/com/elasticninja/trainer/ui/components/TrailMap.kt")
+        assumeTrue(src.isFile)
+        val text = src.readText()
+        assertTrue(!Regex("(?m)^\\s*selected\\s*=").containsMatchIn(text.lines().filter { !it.trimStart().startsWith("*") && !it.trimStart().startsWith("//") }.joinToString("\n")))
+        assertTrue(!text.contains("toggleableState"))
+    }
+
+    @Test fun noTreeSitsOnADayMarker() {
+        val p = fixture(4)
+        val r = TrailLayout.markerRadius(p)
+        TrailLayout.positions(p).forEach { d ->
+            val dx = d.x * TrailLayout.PAGE_W; val dy = d.y * TrailLayout.PAGE_H
+            TrailLayout.TREES.forEach { (tx, ty) ->
+                listOf(ty, ty - 13f, ty - 26f).forEach { y ->
+                    assertTrue("tree ($tx,$ty) near day ${d.index}", hypot(tx - dx, y - dy) >= r + 4f)
+                }
+            }
+        }
+    }
+
     @Test fun dayStateOrder() {
         assertEquals(DayState.Done, TrailLayout.dayState(done = true, rest = true))
         assertEquals(DayState.Rest, TrailLayout.dayState(done = false, rest = true))
