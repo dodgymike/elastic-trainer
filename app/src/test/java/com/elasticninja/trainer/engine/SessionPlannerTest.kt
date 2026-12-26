@@ -71,4 +71,21 @@ class SessionPlannerTest {
         ).single()
         assertEquals(3.0, item.repSeconds, 0.0)
     }
+
+    @Test fun overridesAreKeyedPerProgrammeWithTheOldBareKeyAsFallback() {
+        val bare = mapOf("squat" to TimingOverride(restSeconds = 11))
+        val keyed = bare + mapOf(
+            SessionPlanner.overrideKey("home", "squat") to TimingOverride(restSeconds = 22),
+            SessionPlanner.overrideKey("gym", "squat") to TimingOverride(restSeconds = 33),
+        )
+        fun rest(o: Map<String, TimingOverride>, programme: String?) =
+            SessionPlanner.plan(session(SessionItem("squat")), exercises, o, programme).single().restSeconds
+        assertEquals("home:squat", SessionPlanner.overrideKey("home", "squat"))
+        assertEquals(22, rest(keyed, "home"))
+        assertEquals(33, rest(keyed, "gym"))
+        assertEquals(11, rest(keyed, "other")) // falls back to existing user data
+        assertEquals(11, rest(bare, "home"))
+        assertEquals(11, rest(keyed, null))
+        assertEquals(45, rest(mapOf("gym:squat" to TimingOverride(restSeconds = 33)), "home"))
+    }
 }

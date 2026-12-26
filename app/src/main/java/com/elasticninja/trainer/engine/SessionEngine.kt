@@ -15,6 +15,13 @@ data class PlanItem(
     val restSeconds: Int,
     /** "left"/"right" when a perSide exercise was split into two items; null otherwise. */
     val side: String? = null,
+    /** Timer-step label ("Set 1 of 3", "Get ready") for items compiled from a TimerPlan; null otherwise. */
+    val label: String? = null,
+    /** Step kind of the WORK phase for compiled items; a non-work kind is a standalone non-work hold. */
+    val stepKind: StepKind? = null,
+    /** Label and kind of the REST phase after this item, for compiled items ("Rest", "Switch sides"). */
+    val restLabel: String? = null,
+    val restKind: StepKind? = null,
 )
 
 enum class Phase { READY, WORK, REST, DONE }
@@ -50,6 +57,7 @@ sealed interface EngineEvent {
 /**
  * Pure state machine for one training session. No Android, no clocks: callers pass
  * monotonic `nowMs` to every call. Flow: READY -> (WORK -> REST)* -> DONE; no REST after the last set.
+ * A [readyMs] of 0 skips READY entirely: no READY event, the first WORK starts at once.
  */
 class SessionEngine(
     plan: List<PlanItem>,
@@ -119,6 +127,10 @@ class SessionEngine(
         if (items.isEmpty()) {
             sessionStart = 0L
             enterDone(0L, out)
+        } else if (readyMs <= 0) {
+            sessionStart = 0L
+            enterWork(0 to 1, 0L, out)
+            run(out)
         } else {
             enterTimed(Phase.READY, 0L, out)
             run(out)
@@ -200,7 +212,7 @@ class SessionEngine(
             while (nextCountdown > 0 && end - nextCountdown * 1000L < t) nextCountdown--
             var rearm = 3
             while (rearm > nextCountdown && (rearm * 1000L > phaseDuration() || end - rearm * 1000L <= t)) rearm--
-            nextCountdown = maxOf(nextCountdown, rearm)
+            nextCountdown = if (phaseDuration() < MIN_COUNTDOWN_MS) 0 else maxOf(nextCountdown, rearm)
         }
     }
 
@@ -346,10 +358,8 @@ class SessionEngine(
         phase = p
         phaseStart = at
         out += EngineEvent.PhaseStarted(p, items[idx], set)
-        // Countdowns only for timed phases, and only those that fit inside the phase.
-        nextCountdown = if (isRepsWork()) 0 else 3
-        val duration = phaseDuration()
-        while (nextCountdown > 0 && nextCountdown * 1000L > duration) nextCountdown--
+        // 3-2-1 only for timed phases of 3 s or more.
+        nextCountdown = if (isRepsWork() || phaseDuration() < MIN_COUNTDOWN_MS) 0 else 3
     }
 
     private fun enterDone(at: Long, out: MutableList<EngineEvent>) {
@@ -389,5 +399,6 @@ class SessionEngine(
         const val MAX_REP_SECONDS = 30.0
         const val MAX_REST_SECONDS = 600
         const val PREVIOUS_GRACE_MS = 2_000L
+        const val MIN_COUNTDOWN_MS = 3_000L
     }
 }
