@@ -13,6 +13,8 @@ data class PlanItem(
     val holdSeconds: Int,
     val repSeconds: Double,
     val restSeconds: Int,
+    /** "left"/"right" when a perSide exercise was split into two items; null otherwise. */
+    val side: String? = null,
 )
 
 enum class Phase { READY, WORK, REST, DONE }
