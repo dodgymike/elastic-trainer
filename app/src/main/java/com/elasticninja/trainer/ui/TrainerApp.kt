@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -25,8 +26,11 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.elasticninja.trainer.AppContainer
+import com.elasticninja.trainer.audio.Speaker
 import com.elasticninja.trainer.ui.progress.ProgressScreen
 import com.elasticninja.trainer.ui.progress.ProgressViewModel
+import com.elasticninja.trainer.ui.session.SessionScreen
+import com.elasticninja.trainer.ui.session.SessionViewModel
 import com.elasticninja.trainer.ui.theme.TrainerColors
 
 object Routes {
@@ -66,7 +70,16 @@ private fun AppNavHost(container: AppContainer) {
         }
         composable(Routes.SESSION, arguments = listOf(navArgument("sessionId") { type = NavType.StringType })) { entry ->
             val sessionId = entry.arguments?.getString("sessionId").orEmpty()
-            CenteredMessage("Session $sessionId")
+            val appContext = LocalContext.current.applicationContext
+            val vm: SessionViewModel = viewModel(factory = viewModelFactory {
+                initializer { SessionViewModel(sessionId, container.repository, Speaker(appContext)) }
+            })
+            SessionScreen(vm, onExit = {
+                // Guard against a double tap on Done/End popping twice.
+                if (nav.currentDestination?.route == Routes.SESSION) {
+                    if (!nav.popBackStack(Routes.PROGRESS, inclusive = false)) nav.navigate(Routes.PROGRESS)
+                }
+            })
         }
     }
 }
