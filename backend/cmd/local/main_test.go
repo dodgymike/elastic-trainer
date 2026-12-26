@@ -1,0 +1,284 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json/v2"
+	"errors"
+	"flag"
+	"io"
+	"log"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// limit only stops a broken test from hanging; nothing waits for it when passing.
+const limit = 5 * time.Second
+
+// lines passes each log record to the test.
+type lines chan string
+
+func (l lines) Write(p []byte) (int, error) {
+	l <- string(p)
+	return len(p), nil
+}
+
+func next[T any](t *testing.T, c <-chan T) T {
+	t.Helper()
+	select {
+	case v := <-c:
+		return v
+	case <-time.After(limit):
+		t.Fatal("timed out")
+		panic("unreachable")
+	}
+}
+
+func listeningAddr(t *testing.T, line string) string {
+	t.Helper()
+	var entry struct {
+		Msg  string `json:"msg"`
+		Addr string `json:"addr"`
+	}
+	if err := json.Unmarshal([]byte(line), &entry); err != nil || entry.Msg != "listening" {
+		t.Fatalf("first log line %q (%v)", line, err)
+	}
+	return entry.Addr
+}
+
+func start(t *testing.T) (addr string, out lines, cancel context.CancelFunc, done chan error) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	out, done = make(lines, 16), make(chan error, 1)
+	go func() { done <- run(ctx, []string{"-addr", "127.0.0.1:0"}, out) }()
+	return listeningAddr(t, next(t, out)), out, cancel, done
+}
+
+func dial(t *testing.T, addr string) net.Conn {
+	t.Helper()
+	conn, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	conn.SetDeadline(time.Now().Add(limit))
+	return conn
+}
+
+func readReply(t *testing.T, conn net.Conn) (int, string) {
+	t.Helper()
+	res, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	body, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res.StatusCode, string(body)
+}
+
+func TestServeAndShutDown(t *testing.T) {
+	addr, out, cancel, done := start(t)
+	if !strings.HasPrefix(addr, "127.0.0.1:") || strings.HasSuffix(addr, ":0") {
+		t.Errorf("listening on %q", addr)
+	}
+	for target, want := range map[string]struct {
+		status int
+		body   string
+	}{
+		"GET /v1/health": {200, `{"status":"ok"}`},
+		"OPTIONS *":      {404, `{"error":"not_found","message":"no such resource"}`},
+	} {
+		conn := dial(t, addr)
+		io.WriteString(conn, target+" HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+		if status, body := readReply(t, conn); status != want.status || body != want.body {
+			t.Errorf("%s: %d %s", target, status, body)
+		}
+		if line := next(t, out); !strings.Contains(line, `"msg":"request"`) || strings.Contains(line, "127.0.0.1") {
+			t.Errorf("log line %q", line)
+		}
+	}
+	cancel()
+	if err := next(t, done); err != nil {
+		t.Errorf("run returned %v", err)
+	}
+	if conn, err := net.Dial("tcp", addr); err == nil {
+		conn.Close()
+		t.Error("still listening after return")
+	}
+}
+
+func TestShutdownFinishesInFlightRequest(t *testing.T) {
+	addr, out, cancel, done := start(t)
+	conn := dial(t, addr)
+	// net/http holds the reply until the unread body arrives, which keeps the request in flight.
+	io.WriteString(conn, "GET /v1/health HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\n\r\n")
+	next(t, out) // the handler has run
+	cancel()
+	// Shutdown has started once new connections are refused.
+	for deadline := time.Now().Add(limit); ; time.Sleep(time.Millisecond) {
+		probe, err := net.Dial("tcp", addr)
+		if err != nil {
+			break
+		}
+		probe.Close()
+		if time.Now().After(deadline) {
+			t.Fatal("listener never closed")
+		}
+	}
+	select {
+	case err := <-done:
+		t.Fatalf("run returned %v with a request in flight", err)
+	default:
+	}
+	io.WriteString(conn, "12345")
+	if status, body := readReply(t, conn); status != 200 || body != `{"status":"ok"}` {
+		t.Errorf("in-flight reply %d %s", status, body)
+	}
+	if err := next(t, done); err != nil {
+		t.Errorf("run returned %v", err)
+	}
+}
+
+func TestWritesNoFiles(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	addr, out, cancel, done := start(t)
+	conn := dial(t, addr)
+	io.WriteString(conn, "GET /v1/health HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+	if status, body := readReply(t, conn); status != 200 {
+		t.Errorf("got %d %s", status, body)
+	}
+	next(t, out) // the request has been logged
+	cancel()
+	if err := next(t, done); err != nil {
+		t.Errorf("run returned %v", err)
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+		t.Errorf("working directory holds %v (%v), want nothing", entries, err)
+	}
+}
+
+func TestDefaultAddressIsLoopback(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	out, done := make(lines, 16), make(chan error, 1)
+	go func() { done <- run(ctx, nil, out) }()
+	const want = "127.0.0.1:8080"
+	select {
+	case line := <-out:
+		if got := listeningAddr(t, line); got != want {
+			t.Errorf("default address %q, want %q", got, want)
+		}
+		cancel()
+		if err := next(t, done); err != nil {
+			t.Error(err)
+		}
+	case err := <-done:
+		// The port is taken on this machine; the error still names the address tried.
+		var op *net.OpError
+		if !errors.As(err, &op) || op.Addr == nil || op.Addr.String() != want {
+			t.Errorf("run returned %v, want a listen error for %s", err, want)
+		}
+	case <-time.After(limit):
+		t.Fatal("timed out")
+	}
+}
+
+func TestRunErrors(t *testing.T) {
+	taken, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer taken.Close()
+	// Keep flag's usage text out of the test output.
+	null, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stderr := os.Stderr
+	os.Stderr = null
+	defer func() { os.Stderr = stderr; null.Close() }()
+
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	defer cancel()
+	for name, args := range map[string][]string{
+		"occupied port": {"-addr", taken.Addr().String()},
+		"bad address":   {"-addr", "not-an-address"},
+		"unknown flag":  {"-nope"},
+	} {
+		if err := run(ctx, args, io.Discard); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+	}
+	if err := run(ctx, []string{"-h"}, io.Discard); !errors.Is(err, flag.ErrHelp) {
+		t.Errorf("-h returned %v", err)
+	}
+}
+
+func TestServerLimits(t *testing.T) {
+	s := newServer(slog.New(slog.DiscardHandler))
+	for name, v := range map[string]struct{ got, want time.Duration }{
+		"ReadHeaderTimeout": {s.ReadHeaderTimeout, 5 * time.Second},
+		"ReadTimeout":       {s.ReadTimeout, 15 * time.Second},
+		"WriteTimeout":      {s.WriteTimeout, 15 * time.Second},
+		"IdleTimeout":       {s.IdleTimeout, 60 * time.Second},
+	} {
+		if v.got != v.want {
+			t.Errorf("%s = %v, want %v", name, v.got, v.want)
+		}
+	}
+	if s.MaxHeaderBytes != 16*1024 {
+		t.Errorf("MaxHeaderBytes = %d", s.MaxHeaderBytes)
+	}
+}
+
+func TestServerErrorLogIsDiscarded(t *testing.T) {
+	// All are swapped before the server is built, so a logger bound to any of them is seen.
+	stdout, err := os.Create(filepath.Join(t.TempDir(), "stdout"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stderr, err := os.Create(filepath.Join(t.TempDir(), "stderr"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out, std bytes.Buffer
+	previousStdout, previousStderr, previousLog := os.Stdout, os.Stderr, log.Writer()
+	os.Stdout, os.Stderr = stdout, stderr
+	log.SetOutput(&std)
+	t.Cleanup(func() {
+		os.Stdout, os.Stderr = previousStdout, previousStderr
+		log.SetOutput(previousLog)
+		stdout.Close()
+		stderr.Close()
+	})
+
+	s := newServer(slog.New(slog.NewJSONHandler(&out, nil)))
+	if s.ErrorLog == nil {
+		t.Fatal("no ErrorLog, so net/http would use the default logger")
+	}
+	s.ErrorLog.Print("MARKER-server-error")
+
+	printed, err := os.ReadFile(stdout.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	written, err := os.ReadFile(stderr.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Len() != 0 || std.Len() != 0 || len(printed) != 0 || len(written) != 0 {
+		t.Errorf("ErrorLog reached log %q, default log %q, stdout %q, stderr %q", out.String(), std.String(), printed, written)
+	}
+}
