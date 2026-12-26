@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings "Account" section (ET-59, D30). Shown only when the build has a backend. -->
+<resources>
+    <string name="account_title">Account</string>
+    <string name="account_help">Optional. Signing in doesn\'t upload anything by itself. The app keeps only an account number from our server, never your email, name or photo.</string>
+    <string name="account_sign_in">Sign in with Google</string>
+    <string name="account_signed_in">Signed in</string>
+    <string name="account_loading">Checking…</string>
+    <string name="account_sign_out">Sign out</string>
+    <string name="account_delete">Delete my account and data</string>
+    <string name="account_delete_title">Delete your account?</string>
+    <string name="account_delete_body">This deletes your account and every result stored with it on our server, and signs you out. Your progress on this phone stays. You can\'t undo this.</string>
+    <string name="account_delete_yes">Delete account</string>
+    <string name="account_delete_no">Keep my account</string>
+    <string name="account_done_sign_in">Signed in.</string>
+    <string name="account_done_sign_out">Signed out.</string>
+    <string name="account_done_delete">Account and its data deleted.</string>
+    <string name="account_no_google">No Google account is available on this phone, or sign-in isn\'t set up yet.</string>
+    <string name="account_offline">Couldn\'t reach the server. Check your connection and try again.</string>
+    <string name="account_busy">Too many tries. Wait a few minutes, then try again.</string>
+    <string name="account_session_ended">You\'ve been signed out. Sign in again to manage your account.</string>
+    <string name="account_failed">That didn\'t work. Try again later.</string>
+</resources>
