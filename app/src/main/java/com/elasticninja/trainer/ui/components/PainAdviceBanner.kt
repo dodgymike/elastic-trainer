@@ -44,12 +44,13 @@ import com.elasticninja.trainer.ui.theme.TrainerColors
  * [PainStopAnnouncer] outside the list instead. Place it where its height changes do not move the pickers.
  */
 @Composable
-fun PainAdviceBanner(lines: List<PainAdviceLine>, modifier: Modifier = Modifier, announce: Boolean = true) {
+fun PainAdviceBanner(lines: List<PainAdviceLine>, modifier: Modifier = Modifier, announce: Boolean = true, stopModifier: Modifier = Modifier) {
     if (announce) PainStopAnnouncer(lines)
     val shown = bannerLines(lines)
     if (shown.isEmpty()) return
     Column(modifier.widthIn(max = 600.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (line in shown) if (line.stop) StopRow(line) else CautionRow(line)
+        // [stopModifier] goes on the first stop row only (a host's scroll and focus target).
+        shown.forEachIndexed { i, line -> if (line.stop) StopRow(line, if (i == 0) stopModifier else Modifier) else CautionRow(line) }
     }
 }
 
@@ -77,9 +78,9 @@ internal fun bannerLines(lines: List<PainAdviceLine>): List<PainAdviceLine> = li
 internal fun stopAdded(before: Set<String>, after: Set<String>): Boolean = !before.containsAll(after)
 
 @Composable
-private fun StopRow(line: PainAdviceLine) {
+private fun StopRow(line: PainAdviceLine, modifier: Modifier = Modifier) {
     Surface(shape = RoundedCornerShape(12.dp), color = TrainerColors.AccentFill, contentColor = TrainerColors.OnAccent,
-        modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
+        modifier = modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.Warning, contentDescription = null, modifier = Modifier.size(32.dp))

@@ -40,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -133,7 +134,7 @@ fun TimerPanel(
                     Figures(ui, tickedOff)
                 }
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Adjusters(ui)
+                    key(timer.tag) { Adjusters(ui) } // a stepper's "pressed" resets per timer
                     Actions(ui, saving, saveFailed, save)
                 }
             }
@@ -144,7 +145,7 @@ fun TimerPanel(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) { Figures(ui, tickedOff) }
             Column(Modifier.padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Adjusters(ui)
+                key(timer.tag) { Adjusters(ui) }
                 Actions(ui, saving, saveFailed, save)
             }
         }

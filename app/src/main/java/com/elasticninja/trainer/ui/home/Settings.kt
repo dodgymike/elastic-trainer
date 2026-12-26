@@ -85,18 +85,18 @@ import kotlinx.coroutines.withContext
 
 /**
  * What the settings panel needs from the home screen, provided around [SettingsSlot] so the slot keeps its
- * signature: the view model, the home snackbar (messages are announced there), a scope that outlives the panel,
- * and [onClose] for the Done button.
+ * signature: the view model, the home snackbar (messages are announced there) and a scope that outlives the panel.
  */
-class SettingsHost(val vm: HomeViewModel, val snackbar: SnackbarHostState, val scope: CoroutineScope, val onClose: () -> Unit)
+class SettingsHost(val vm: HomeViewModel, val snackbar: SnackbarHostState, val scope: CoroutineScope)
 
 val LocalSettingsHost = staticCompositionLocalOf<SettingsHost?> { null }
 
 private const val DAY_MS = 86_400_000L
 
 /**
- * The settings panel under the header's gear, in order: programme (caution-gated) and file import, start date,
- * keep screen on, name, then "Clear all" (confirmed, through [HomeViewModel.clearAll]) and Done.
+ * The settings panel (the Settings screen), in order: programme (caution-gated) and file import, start date,
+ * keep screen on, name, then "Clear all" (confirmed, through [HomeViewModel.clearAll]). [framed] draws the outline
+ * used inside another screen. The name saves as it is typed, so there is no Done (D24).
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -107,6 +107,7 @@ fun SettingsPanel(
     onEdit: ProgressEdit,
     onProgrammeChanged: () -> Unit,
     modifier: Modifier = Modifier,
+    framed: Boolean = true,
 ) {
     val vm = host.vm
     val settings by vm.settings.collectAsStateWithLifecycle()
@@ -150,7 +151,7 @@ fun SettingsPanel(
     }
 
     Column(
-        modifier.fillMaxWidth().border(1.dp, TrainerColors.Outline, RoundedCornerShape(8.dp)).padding(12.dp),
+        modifier.fillMaxWidth().then(if (framed) Modifier.border(1.dp, TrainerColors.Outline, RoundedCornerShape(8.dp)).padding(12.dp) else Modifier),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(stringResource(R.string.settings_title), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
@@ -229,10 +230,6 @@ fun SettingsPanel(
             colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
             modifier = Modifier.heightIn(min = 48.dp),
         ) { Text(stringResource(R.string.settings_clear)) }
-
-        Button(onClick = { focus.clearFocus(); host.onClose() }, modifier = Modifier.align(Alignment.End).heightIn(min = 48.dp)) {
-            Text(stringResource(R.string.settings_done))
-        }
     }
 
     if (pickingDate) {
