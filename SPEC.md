@@ -93,8 +93,9 @@
 - [x] ET-22 · Data: extract the 28-day programme from the designer page — data, P1
   Acceptance: scripts/extract-handover.mjs evaluates only the data slice in a Node vm; output is assets/programmes/first-chair-28d.json plus assets/diagrams/first-chair-poses.json; a JVM test checks 4 weeks x 7 days, every exercise key resolves, and the doses match.
   _Proof: bash scripts/test-handover-extractor.sh && ./gradlew testDebugUnitTest_
-- [~] ET-48 · Session: Run whole day chains the cards hands-free with overall timing — session, P2, in progress
+- [x] ET-48 · Session: Run whole day chains the cards hands-free with overall timing — session, P2
   Depends on: ET-42.
+  _Proof: ./gradlew testDebugUnitTest lintVitalRelease -Phandover.page=<local page>_
 - [x] ET-50 · Timer: audio focus and pending-result polish from the ET-35 review — audio, P2
   - cap pendingResults (e.g. the last 50) or make acknowledge a required consumer step
   - hold speech focus 1-2 s after the queue empties, instead of per line, so music does not pump on every rep
@@ -119,7 +120,7 @@
   _Proof: git show 506a1d1_
 - [ ] ET-47 · Verify: handover done-means checklist on emulator and Pixel 9 Pro — verify, P1
   Needs the owner. Depends on: ET-46.
-- [ ] ET-46 · Docs: README, import format, architecture — docs, P2
+- [~] ET-46 · Docs: README, import format, architecture — docs, P2, in progress
   Depends on: ET-45.
 - [x] ET-23 · Engine: turn a dose into timer steps — engine, P1
   Acceptance: engine/DosePlanner.kt is a port of the page's plan(); a unit test for every distinct timed dose in the programme; rest and pack give no timer; tests count up.
@@ -157,6 +158,6 @@
 - [x] ET-24 · Data: pain advice word for word — data, P1
   Acceptance: data/PainAdvice.kt is a port of painNote(), using the higher of today and the previous day; tests at 3, 4, 5 and 6 for both areas.
   _Proof: bash scripts/test-extractors.sh_
-- [ ] ET-45 · UI: accessibility pass — ui, P2
+- [~] ET-45 · UI: accessibility pass — ui, P2, in progress
   Depends on: ET-38, ET-39, ET-40, ET-41, ET-42, ET-43, ET-44.
 
