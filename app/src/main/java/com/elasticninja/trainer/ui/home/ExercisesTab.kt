@@ -127,7 +127,7 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun ExercisesTab(
     ui: HomeUi, vm: HomeViewModel, advice: List<PainAdviceLine>, scope: CoroutineScope, onStartTimer: (Int) -> Unit, bottom: Dp,
-    onLogWent: () -> Unit, initialPage: Int = -1,
+    onLogWent: () -> Unit, initialPage: Int = -1, focusDay: Boolean = false, onDayFocused: () -> Unit = {},
 ) {
     val fmt = rememberDayFormat()
     val weekColor = WeekStyle.forWeek(ui.weekIndex + 1).color
@@ -153,6 +153,9 @@ internal fun ExercisesTab(
     val pages = rememberSaveable(saver = PageMapSaver) { mutableStateMapOf<String, Int>().apply { if (initialPage >= 0) put(pageKey, initialPage) } }
     val outer = rememberScrollState()
     val adviceFocus = remember { FocusRequester() }
+    val titleFocus = remember { FocusRequester() }
+    // A day opened afresh (Progress' button, a map tap): focus, and TalkBack, go to its title, not the week tabs.
+    LaunchedEffect(focusDay) { if (focusDay) { awaitDayFocus(titleFocus); onDayFocused() } }
     val adviceView = remember { BringIntoViewRequester() }
     val showAdvice: () -> Unit = {
         scope.launch {
@@ -202,7 +205,7 @@ internal fun ExercisesTab(
                     Spacer(Modifier.width(8.dp))
                     Text(stringResource(R.string.home_back_to_today), color = TrainerColors.Text, style = MaterialTheme.typography.titleMedium)
                 }
-                DayHead(ui, fmt, vm::toggleMode, Modifier.padding(horizontal = 14.dp))
+                DayHead(ui, fmt, vm::toggleMode, Modifier.padding(horizontal = 14.dp), titleFocus)
                 // Advice stays above the pager, never inside a page, and above the run note that points to it; its height changes animate.
                 PainAdviceSlot(advice, Modifier.padding(horizontal = 14.dp).animateContentSize(),
                     stopModifier = Modifier.bringIntoViewRequester(adviceView).focusRequester(adviceFocus).focusable())
@@ -527,9 +530,10 @@ private fun DayStrip(ui: HomeUi, color: Color, onSelect: (Int) -> Unit) = BoxWit
 /** The day's title, then a short line ("Today · about 20 min") with Home/Gym beside it, wrapping when narrow. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DayHead(ui: HomeUi, fmt: (LocalDate) -> String, onToggleMode: () -> Unit, modifier: Modifier) {
+private fun DayHead(ui: HomeUi, fmt: (LocalDate) -> String, onToggleMode: () -> Unit, modifier: Modifier, titleFocus: FocusRequester) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(ui.selectedDay.title, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() })
+        Text(ui.selectedDay.title, style = MaterialTheme.typography.headlineMedium,
+            modifier = Modifier.focusRequester(titleFocus).focusable().semantics { heading() })
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {

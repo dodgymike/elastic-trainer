@@ -117,8 +117,11 @@ internal fun HomeTabHost(
     val holder = rememberSaveableStateHolder()
     // The preview's first page applies until a day is opened afresh (then it opens at the first unticked item).
     var firstPage by rememberSaveable { mutableIntStateOf(initialPage) }
+    // A move that asked for focus on the new tab's day heading; not saved, so rotation never moves focus.
+    var pendingFocus by remember { mutableStateOf<NavMove?>(null) }
     val go: (NavMove?) -> Unit = { move ->
         if (move != null) {
+            pendingFocus = move.takeIf { it.focusDay }
             // Exercises is not composed while another tab shows, so its saved scroll can be dropped here.
             if (move.freshExercises && tab != HomeTab.EXERCISES) { holder.removeState(HomeTab.EXERCISES.name); firstPage = -1 }
             onTab(move.tab)
@@ -127,6 +130,7 @@ internal fun HomeTabHost(
     // The tab last shown, saved: rotation or a process restore composes the same tab again, which is not an entry.
     var shown by rememberSaveable { mutableStateOf(tab.name) }
     LaunchedEffect(tab) {
+        if (pendingFocus?.tab != tab) pendingFocus = null
         val last = HomeTab.from(shown)
         shown = tab.name
         HomeNav.enterWent(last, tab, ui.programme, ui.selectedDay.index, HomeNav.calendarToday(ui.programme, ui.state, ui.today))?.let {
@@ -135,6 +139,8 @@ internal fun HomeTabHost(
             firstPage = -1
         }
     }
+    val focusDay = HomeNav.takesDayFocus(pendingFocus, tab)
+    val dayFocused = { pendingFocus = null }
     holder.SaveableStateProvider(tab.name) {
         when (tab) {
             HomeTab.PROGRESS -> ProgressTab(
@@ -142,8 +148,9 @@ internal fun HomeTabHost(
                 onOpenDay = { day -> go(HomeNav.trailTap(day, vm::selectDay)) },
                 onOpenToday = { go(HomeNav.openToday(ui.programme, ui.state, ui.today, vm::selectDay)) },
             )
-            HomeTab.EXERCISES -> ExercisesTab(ui, vm, advice, scope, onStartTimer, bottom, onLogWent = { go(NavMove(HomeTab.WENT)) }, initialPage = firstPage)
-            HomeTab.WENT -> HowItWentTab(ui, vm, advice, snackbar, bottom)
+            HomeTab.EXERCISES -> ExercisesTab(ui, vm, advice, scope, onStartTimer, bottom, onLogWent = { go(HomeNav.logWent()) }, initialPage = firstPage,
+                focusDay = focusDay, onDayFocused = dayFocused)
+            HomeTab.WENT -> HowItWentTab(ui, vm, advice, snackbar, bottom, focusDay = focusDay, onDayFocused = dayFocused)
             HomeTab.SETTINGS -> SettingsTab(ui, vm, snackbar, scope, onSelectionChanged, bottom)
         }
     }
@@ -152,9 +159,7 @@ internal fun HomeTabHost(
 /** Material 3 bar: icon plus label; the selected tab has a filled icon, a bold label and the indicator. */
 @Composable
 private fun HomeNavBar(selected: HomeTab, onSelect: (HomeTab) -> Unit) {
-    // The bar's 8dp side padding and 8dp gaps between items; a label gets about 4dp less than its item (measured).
-    val items = HomeTab.entries.size
-    val labels = tabLabels((LocalConfiguration.current.screenWidthDp.dp - 16.dp - 8.dp * (items - 1)) / items - 6.dp)
+    val labels = tabLabels(barLabelRoom(LocalConfiguration.current.screenWidthDp.dp, HomeTab.entries.size))
     NavigationBar(containerColor = TrainerColors.Surface, contentColor = TrainerColors.Text) {
         HomeTab.entries.forEach { tab ->
             val on = tab == selected
@@ -175,7 +180,7 @@ private fun HomeNavBar(selected: HomeTab, onSelect: (HomeTab) -> Unit) {
 /** The same four destinations as a Material 3 rail, for landscape. */
 @Composable
 private fun HomeNavRail(selected: HomeTab, onSelect: (HomeTab) -> Unit) {
-    val labels = tabLabels(80.dp - 8.dp)
+    val labels = tabLabels(railLabelRoom())
     // Measured with every label shown; when that is taller than the room, only the selected item keeps its label.
     val fontScale = LocalDensity.current.fontScale
     var fullPx by remember(fontScale) { mutableIntStateOf(0) }
@@ -235,6 +240,15 @@ private fun tabLabels(room: Dp): TabLabels {
     if (!tabLabelsNeedTwoLines(widths, with(density) { room.toPx() })) return TabLabels(base, false)
     return TabLabels(fitWords(names.joinToString(" "), bold, room).copy(fontWeight = null), true)
 }
+
+/**
+ * A bar label's room: Material 3's internal 8dp side padding and 8dp item gaps (BOM 2024.12.01, not public API),
+ * less 6dp (a label gets about 4dp less than its item, measured, plus 2dp slack). Re-measure after a BOM bump.
+ */
+internal fun barLabelRoom(screenWidth: Dp, items: Int): Dp = (screenWidth - 16.dp - 8.dp * (items - 1)) / items - 6.dp
+
+/** A rail label's room: the 80dp item, our 4dp padding each side, and 2dp slack for rounding (D23 part three). */
+internal fun railLabelRoom(): Dp = 80.dp - 8.dp - 2.dp
 
 /** True when any label, on one line, is wider than its item's room: then every label gets two lines. */
 internal fun tabLabelsNeedTwoLines(labelWidthsPx: List<Int>, roomPx: Float): Boolean =

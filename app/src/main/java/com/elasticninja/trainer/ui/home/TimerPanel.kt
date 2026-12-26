@@ -40,6 +40,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -49,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
@@ -137,10 +139,10 @@ fun TimerPanel(
         }
         if (landscape) {
             Row(Modifier.weight(1f, fill = false).padding(end = 12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                HintedScrollColumn(Modifier.weight(1f)) {
                     Figures(ui, tickedOff, compact = true) { PanelFigure(frames, timer, it) }
                 }
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                HintedScrollColumn(Modifier.weight(1f)) {
                     key(timer.tag) { Adjusters(ui) } // a stepper's "pressed" resets per timer
                     Actions(ui, saving, saveFailed, save)
                 }
@@ -183,6 +185,27 @@ fun TimerPanel(
             },
         )
         CloseAsk.NONE -> Unit
+    }
+}
+
+/** True while a scrolling column hides content below its end, so a "more below" hint shows. */
+internal fun scrollHintShows(value: Int, maxValue: Int): Boolean = maxValue > 0 && value < maxValue
+
+/**
+ * A panel column that scrolls, with a bottom fade and a small chevron while more is below (D23 part three). The hint
+ * is drawn only: no semantics and no touch handling, so TalkBack (which scrolls already) and taps pass it by.
+ */
+@Composable
+internal fun HintedScrollColumn(modifier: Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val scroll = rememberScrollState()
+    val more by remember(scroll) { derivedStateOf { scrollHintShows(scroll.value, scroll.maxValue) } }
+    Box(modifier) {
+        Column(Modifier.verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+        if (more) Box(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(28.dp)
+                .background(Brush.verticalGradient(listOf(Ink.copy(alpha = 0f), Ink))).clearAndSetSemantics { },
+            contentAlignment = Alignment.BottomCenter,
+        ) { Icon(Icons.Filled.ExpandMore, contentDescription = null, tint = OnInkMuted, modifier = Modifier.size(20.dp)) }
     }
 }
 

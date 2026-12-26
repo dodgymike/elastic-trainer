@@ -214,4 +214,11 @@ class TimerPanelModelTest {
         assertEquals("1:02:03", TimerPanelModel.clock(3723))
         assertEquals("0:00", TimerPanelModel.clock(-3))
     }
+
+    @Test fun scrollHintShowsOnlyWhileMoreIsBelow() {
+        assertFalse(scrollHintShows(value = 0, maxValue = 0)) // fits: no hint
+        assertTrue(scrollHintShows(value = 0, maxValue = 120))
+        assertTrue(scrollHintShows(value = 119, maxValue = 120))
+        assertFalse(scrollHintShows(value = 120, maxValue = 120)) // scrolled to the end
+    }
 }

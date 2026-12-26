@@ -108,12 +108,12 @@
     <string name="home_timer_notice_allow">Allow</string>
     <string name="home_timer_notice_not_now">Not now</string>
     <!-- Exercises pager (ET-54, D25). -->
-    <string name="pager_place">Exercise %1$d of %2$d</string>
+    <string name="pager_place">Exercise %1$d\u00A0of\u00A0%2$d</string>
     <string name="pager_summary">Day summary</string>
     <string name="pager_counts">%1$d\u00A0done · %2$d\u00A0left</string>
     <string name="pager_minutes_left">About %1$d\u00A0min\u00A0to\u00A0go</string>
     <string name="pager_all_done">All %1$d done</string>
-    <string name="pager_announce_place">Exercise %1$d of %2$d: %3$s.</string>
+    <string name="pager_announce_place">Exercise %1$d\u00A0of\u00A0%2$d: %3$s.</string>
     <string name="pager_announce_summary">Day summary.</string>
     <string name="pager_announce_counts">%1$d done, %2$d left</string>
     <plurals name="pager_announce_minutes">

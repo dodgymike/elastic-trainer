@@ -322,10 +322,23 @@ Numbered, dated, append-only.
     carry the name for TalkBack (`railHidesLabels`). Non-breaking spaces keep numbers with their words in the
     pace and rest chip and values, "N timed" and "N min" on Run whole day, "about N min" and "of N" under the
     rep count. "Load a plan from a file" is centred when it wraps.
-  - Left for later: the day-run "of N" lines (reworded with ET-54); the space before "of N" under the rep count
-    comes from Kotlin concatenation in TimerPanel/DayRunPanel (ET-55); the bar track contrast (`BarTrack` lives in
-    TimerPanel, ET-55). Once ET-54 and ET-55 merge: focus after `freshExercises` goes to the day title; "Log how it
-    went" moves focus to How it went's day header; a scroll hint for the panel in compact landscape.
+  - Left for later: the space before "of N" under the rep count comes from Kotlin concatenation in
+    TimerPanel/DayRunPanel. Done since part two: the day-run "of N" lines (ET-54's "Timed 2 of 5" strings), the bar
+    track contrast (D26's 1dp edge), and the three items below (part three).
+  - Part three (2026-12-26). Focus after navigation: a `NavMove` carries `focusDay` (true for `freshExercises`,
+    and for `HomeNav.logWent()`); `HomeNav.takesDayFocus` lets only the tab the move went to take it. Exercises
+    then requests focus on the day title (a heading), How it went on its day header, one frame after the tab is
+    laid out, and the request is dropped once used. It is held in plain `remember`, so a rotation or restore never
+    moves focus, and a bar tap never asks (TalkBack keeps its own default there, the first week tab). Checked with
+    TalkBack on the emulator: its focus box was on the title after "Start today's exercises" and after a map tap,
+    and on the day header after "Log how it went".
+  - Scroll hint: in landscape both timer panels' columns (`HintedScrollColumn`) draw a 28dp fade to the panel
+    colour and a 20dp chevron at the bottom while more is below (`scrollHintShows`), gone at the end. Drawn only,
+    with no semantics or touch handling, so TalkBack and taps pass it by. Checked at landscape font 2.0, 360dp tall:
+    the day run's left column (its clock was cut with no sign) and the timer's open steppers.
+  - The rail's label room is `80.dp - 8.dp - 2.dp` (2dp slack for rounding); the bar's room depends on Material 3's
+    internal item padding (not public API), so `barLabelRoom` has a test that pins it for a re-check after a BOM
+    bump. "Exercise N of M" keeps its numbers with "of" (non-breaking spaces), shown and spoken.
 - **D24 (2026-12-26) Four screens with bottom navigation (ET-53).** The owner asked for the plan's settings on a
   screen of their own and the home split by purpose. The v2 home now has a Material 3 bar with Progress,
   Exercises, How it went and Settings (icon plus label, 80dp items, selected state for TalkBack; in landscape a

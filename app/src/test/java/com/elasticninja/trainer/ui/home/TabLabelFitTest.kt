@@ -1,5 +1,7 @@
 package com.elasticninja.trainer.ui.home
 
+import androidx.compose.ui.unit.dp
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -28,5 +30,15 @@ class TabLabelFitTest {
     @Test fun railKeepsLabelsBeforeBothAreMeasured() {
         assertFalse(railHidesLabels(fullPx = 0, roomPx = 900))
         assertFalse(railHidesLabels(fullPx = 1200, roomPx = 0))
+    }
+
+    /** Pins the bar's room: it depends on Material 3's internal item padding, so a BOM bump must re-measure it. */
+    @Test fun barRoomFollowsMaterialPaddingOn360dp() {
+        // 360 - 16 side - 3 x 8 gaps = 320; 80 per item; less 6 = 74.
+        assertEquals(74.dp, barLabelRoom(360.dp, 4))
+    }
+
+    @Test fun railRoomLeavesTwoDpSlack() {
+        assertEquals(70.dp, railLabelRoom())
     }
 }
