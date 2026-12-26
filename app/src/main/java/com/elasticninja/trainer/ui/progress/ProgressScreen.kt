@@ -97,8 +97,8 @@ fun ProgressScreen(
     viewModel: ProgressViewModel,
     onOpenSession: (String) -> Unit,
     programmes: List<ProgrammeChoice> = emptyList(),
-    /** ET-44: switches programme (the caution, if any, was confirmed); the app then picks the start screen again. */
-    onPickProgramme: ((ProgrammeChoice, Boolean) -> Unit)? = null,
+    /** ET-44: switches programme (the caution, if any, was confirmed); false when it couldn't, shown as a message. */
+    onPickProgramme: (suspend (ProgrammeChoice, Boolean) -> Boolean)? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
@@ -109,6 +109,8 @@ fun ProgressScreen(
     var choosingProgramme by rememberSaveable { mutableStateOf(false) }
     SaveErrorEffect(viewModel.writeError, snackbar)
 
+    val unreadable = stringResource(R.string.settings_import_unreadable)
+    val switchFailed = stringResource(R.string.settings_programme_failed)
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
@@ -119,10 +121,10 @@ fun ProgressScreen(
                         ?: throw java.io.IOException("Could not open the file")
                 }
                 viewModel.import(text)
-            } catch (e: ProgressText.TooLargeException) {
-                "Import failed: ${e.message}"
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
-                "Import failed: ${e.message ?: "could not read the file"}"
+                unreadable // a fixed message: raw exception text is not for people
             }
             snackbar.showSnackbar(message, withDismissAction = true)
         }
@@ -238,7 +240,10 @@ fun ProgressScreen(
                 text = {
                     Column(Modifier.verticalScroll(rememberScrollState())) {
                         Text(stringResource(R.string.settings_programme_help))
-                        ProgrammePicker(programmes, enabled = true) { c, confirmed -> choosingProgramme = false; onPickProgramme(c, confirmed) }
+                        ProgrammePicker(programmes, enabled = true) { c, confirmed ->
+                            choosingProgramme = false
+                            scope.launch { if (!onPickProgramme(c, confirmed)) snackbar.showSnackbar(switchFailed, withDismissAction = true) }
+                        }
                     }
                 },
                 confirmButton = {

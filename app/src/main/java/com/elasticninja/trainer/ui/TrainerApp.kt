@@ -118,9 +118,10 @@ private fun AppNavHost(container: AppContainer, startDestination: String) {
                 onOpenSession = { nav.navigate(Routes.session(it)) { launchSingleTop = true } },
                 programmes = choices,
                 onPickProgramme = { c, confirmed ->
-                    if (ProgrammeSwitch.allowed(c, confirmed)) scope.launch {
-                        if (runCatching { source.selectProgramme(c.id, confirmed) }.getOrDefault(false)) onSelectionChanged()
-                    }
+                    val ok = ProgrammeSwitch.allowed(c, confirmed) &&
+                        runCatching { withContext(Dispatchers.IO) { source.selectProgramme(c.id, confirmed) } }.getOrDefault(false)
+                    if (ok) onSelectionChanged()
+                    ok
                 },
             )
         }

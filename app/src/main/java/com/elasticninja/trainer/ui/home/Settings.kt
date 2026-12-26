@@ -116,7 +116,7 @@ fun SettingsPanel(
     val fmt = rememberLongDate()
     var pickingDate by rememberSaveable { mutableStateOf(false) }
     var confirmClear by rememberSaveable { mutableStateOf(false) }
-    var busy by rememberSaveable { mutableStateOf(false) }
+    val busy by vm.busy.collectAsStateWithLifecycle()
     // Null until the user types, so the stored name shows once it has loaded.
     var typed by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -159,9 +159,7 @@ fun SettingsPanel(
         Help(R.string.settings_programme_help)
         ProgrammePicker(choices, enabled = !busy) { choice, confirmed ->
             focus.clearFocus(force = true)
-            busy = true
             vm.selectProgramme(choice, confirmed) { ok ->
-                busy = false
                 say(if (ok) switched else switchFailed)
                 if (ok) onProgrammeChanged()
             }
@@ -185,9 +183,11 @@ fun SettingsPanel(
             }
             if (start != null) TextButton(onClick = {
                 onEdit { it.withStart(null) }
+                val generation = vm.clearGeneration
                 host.scope.launch {
                     val r = host.snackbar.showSnackbar(removed, actionLabel = undo, withDismissAction = true, duration = SnackbarDuration.Long)
-                    if (r == SnackbarResult.ActionPerformed) onEdit { s -> if (s.start == null) s.withStart(start) else s }
+                    // A "Clear all" since then wins: Undo must not bring a date back into cleared progress.
+                    if (r == SnackbarResult.ActionPerformed && vm.clearGeneration == generation) onEdit { s -> if (s.start == null) s.withStart(start) else s }
                 }
             }, modifier = Modifier.heightIn(min = 48.dp)) {
                 Text(stringResource(R.string.settings_start_remove))
@@ -267,8 +267,7 @@ fun SettingsPanel(
                     confirmClear = false
                     // A focused score cell ignores the stored value (ScoreTable), so drop focus before clearing.
                     focus.clearFocus(force = true)
-                    busy = true
-                    vm.clearAll { ok -> busy = false; say(if (ok) cleared else clearFailed) }
+                    vm.clearAll { ok -> say(if (ok) cleared else clearFailed) }
                 }, colors = ButtonDefaults.textButtonColors(contentColor = error), modifier = Modifier.heightIn(min = 48.dp)) {
                     Text(stringResource(R.string.settings_clear_yes))
                 }
