@@ -79,13 +79,44 @@ class UploadBatchTest {
     @Test fun repeatedResultIdIsSentOnce() =
         assertEquals(listOf("a"), ResultExport.toUploadBatches(listOf(ok("a"), ok("a")), now).batches.single().resultIds)
 
-    @Test fun emptyInputGivesNoBatches() {
-        assertTrue(ResultExport.toUploadBatches(emptyList(), now).batches.isEmpty())
-        assertEquals("""{"results":[]}""", ResultExport.toUploadBatch(emptyList(), now).body)
+    // First copy wins (as on the backend): an id is either sent once or rejected once, never both.
+    @Test fun repeatedIdValidThenInvalidIsSentOnly() {
+        val plan = ResultExport.toUploadBatches(listOf(ok("a"), ok("a").copy(activeSeconds = -1)), now)
+        assertEquals(listOf("a"), plan.batches.single().resultIds)
+        assertTrue(plan.rejected.isEmpty())
     }
 
-    @Test(expected = IllegalArgumentException::class)
-    fun singleBatchRefusesMoreThanFifty() { ResultExport.toUploadBatch(List(51) { ok("r$it") }, now) }
+    @Test fun repeatedIdInvalidThenValidIsRejectedOnly() {
+        val plan = ResultExport.toUploadBatches(listOf(ok("a").copy(activeSeconds = -1), ok("a")), now)
+        assertTrue(plan.batches.isEmpty())
+        assertEquals(listOf(ResultExport.LocalReject("a", "negative_number")), plan.rejected)
+    }
+
+    // Regression: fewer than 50 results over the cap must still all be sent, split across bodies.
+    @Test fun underFiftyResultsOverTheCapAreAllSent() {
+        val big = List(100) { ExerciseLog("e".repeat(64), 999_999, 999_999, 86_400, false) }
+        val input = List(20) { ok("r$it").copy(exercises = big) }
+        assertTrue(input.sumOf { ResultExport.toUploadJson(listOf(it)).length } > ResultExport.MAX_BODY_BYTES)
+        val plan = ResultExport.toUploadBatches(input, now)
+        assertTrue(plan.batches.size > 1)
+        assertTrue(plan.rejected.isEmpty())
+        assertEquals(input.map { it.id }, plan.batches.flatMap { it.resultIds })
+        plan.batches.forEach { assertTrue(it.body.toByteArray().size <= ResultExport.MAX_BODY_BYTES) }
+    }
+
+    @Test fun singleResultOverTheCapIsRejectedAsTooLarge() {
+        val small = ok("s")
+        val cap = ResultExport.toUploadBatches(listOf(small), now).batches.single().body.toByteArray().size
+        val plan = ResultExport.toUploadBatches(listOf(small, ok("big").copy(exercises = List(3) { ExerciseLog("a", 1, 1, 1, false) })), now, cap)
+        assertEquals(listOf("s"), plan.batches.single().resultIds)
+        assertEquals(cap, plan.batches.single().body.toByteArray().size)
+        assertEquals(listOf(ResultExport.LocalReject("big", "too_large")), plan.rejected)
+    }
+
+    @Test fun emptyInputGivesNoBatches() {
+        val plan = ResultExport.toUploadBatches(emptyList(), now)
+        assertTrue(plan.batches.isEmpty() && plan.rejected.isEmpty())
+    }
 
     /**
      * Shared with the backend's tests. Built from the synthetic docs/examples/quick-test.json with fixed fake ids and
@@ -97,18 +128,18 @@ class UploadBatchTest {
         val p = bundle.programme
         val day = p.sessions.first()
         val t0 = 1_767_000_000_000L
-        fun rid(n: Int) = "00000000-0000-4000-8000-00000000000$n"
+        fun rid(n: Int) = "00000000-0000-4000-8000-%012d".format(n)
         val singles = day.items.mapIndexed { i, item ->
             val start = t0 + i * 600_000L
             SessionResult(rid(i + 1), p.id, item.exerciseId, start, start + 120_000, 100, true,
                 listOf(ExerciseLog(item.exerciseId, 2, if (i == 0) 6 else 0, 90, false)))
         }
         val start = t0 + 3_600_000L
-        val wholeDay = SessionResult(rid(3), p.id, day.id, start, start + 300_000, 240, false,
+        val wholeDay = SessionResult(rid(singles.size + 1), p.id, day.id, start, start + 300_000, 240, false,
             day.items.mapIndexed { i, item -> ExerciseLog(item.exerciseId, if (i == 0) 2 else 0, if (i == 0) 6 else 0, if (i == 0) 120 else 0, i != 0) })
-        val bad = SessionResult(rid(4), p.id, day.id, start, start - 1, 0, false, emptyList()) // never sent
+        val bad = SessionResult(rid(singles.size + 2), p.id, day.id, start, start - 1, 0, false, emptyList()) // never sent
         val plan = ResultExport.toUploadBatches(singles + wholeDay + bad, nowMs = t0 + ResultExport.DAY_MS)
-        assertEquals(listOf(ResultExport.LocalReject(rid(4), "started_after_finished")), plan.rejected)
+        assertEquals(listOf(ResultExport.LocalReject(bad.id, "started_after_finished")), plan.rejected)
         val actual = Json.parseToJsonElement(plan.batches.single().body)
         val pretty = Json { prettyPrint = true }.encodeToString(JsonElement.serializer(), actual) + "\n"
         val golden = File("../docs/examples/upload-batch.json")

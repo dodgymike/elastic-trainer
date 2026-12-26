@@ -87,6 +87,8 @@ permission today. The repo is planned to become `android/` plus `backend/` (ET-5
   and a test asserts that list: a random `resultId`, the session and programme ids, start and finish times,
   active seconds, whether it was completed, and per exercise its id, sets, reps, work seconds and whether it was
   skipped. No names, emails, location, device identifiers, notes or pain data are uploaded.
+  For plans loaded from a file, the programme, session and exercise ids are replaced with random codes kept on the
+  phone before any upload.
 
 ## More
 

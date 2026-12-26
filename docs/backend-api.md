@@ -63,8 +63,8 @@ means "signed out".
 
 ## 4. Uploading results: `POST /v1/results`
 
-Only the app's keep-list fields leave the phone (`ResultExport.UPLOAD_FIELDS` plus `resultId`,
-approved 2026-12-26, and `EXERCISE_UPLOAD_FIELDS`).
+Only `ResultExport.UPLOAD_FIELDS` (which includes `resultId`, approved 2026-12-26, D28) and
+`EXERCISE_UPLOAD_FIELDS` leave the phone.
 
 ```json
 {

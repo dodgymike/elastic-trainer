@@ -70,7 +70,9 @@ class UploadKeepListTest {
 
     @Test fun uploadBatchHoldsOnlyTheKeepList() = runTest {
         val all = results()
-        val batch = ResultExport.toUploadBatch(all, nowMs = 10_000L)
+        val plan = ResultExport.toUploadBatches(all, nowMs = 10_000L)
+        assertTrue(plan.rejected.isEmpty())
+        val batch = plan.batches.single()
         val root = Json.parseToJsonElement(batch.body).jsonObject
         assertEquals(setOf("results"), root.keys)
         val arr = root["results"]!!.jsonArray

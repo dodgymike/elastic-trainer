@@ -53,10 +53,11 @@ object ResultExport {
     }
 
     /**
-     * Splits [results] into request bodies of at most [MAX_BATCH] results and [MAX_BODY_BYTES] bytes, leaving out
-     * (and reporting) those that fail [check]. A result id repeated in the input is sent once.
+     * Splits [results] into request bodies of at most [MAX_BATCH] results and [maxBodyBytes] bytes, leaving out
+     * (and reporting) those that fail [check] or alone exceed the cap (`too_large`). For a repeated result id only the
+     * first copy counts (sent or rejected), matching the backend's first-upload-wins rule.
      */
-    fun toUploadBatches(results: List<SessionResult>, nowMs: Long): UploadPlan {
+    fun toUploadBatches(results: List<SessionResult>, nowMs: Long, maxBodyBytes: Int = MAX_BODY_BYTES): UploadPlan {
         val rejected = ArrayList<LocalReject>()
         val batches = ArrayList<UploadBatch>()
         var current = ArrayList<Pair<String, JsonObject>>()
@@ -69,12 +70,13 @@ object ResultExport {
             bytes = 0
         }
         for (r in results) {
+            if (!seen.add(r.id)) continue
             val reason = check(r, nowMs)
             if (reason != null) { rejected += LocalReject(r.id, reason); continue }
-            if (!seen.add(r.id)) continue
             val obj = resultJson(r)
             val size = obj.toString().toByteArray(Charsets.UTF_8).size + 1 // + the comma
-            if (current.size == MAX_BATCH || (current.isNotEmpty() && WRAPPER_BYTES + bytes + size > MAX_BODY_BYTES)) flush()
+            if (WRAPPER_BYTES + size - 1 > maxBodyBytes) { rejected += LocalReject(r.id, "too_large"); continue }
+            if (current.size == MAX_BATCH || (current.isNotEmpty() && WRAPPER_BYTES + bytes + size - 1 > maxBodyBytes)) flush()
             current += r.id to obj
             bytes += size
         }
@@ -82,14 +84,7 @@ object ResultExport {
         return UploadPlan(batches, rejected)
     }
 
-    /** One request body for at most [MAX_BATCH] results; those failing [check] are left out (see [toUploadBatches]). */
-    fun toUploadBatch(results: List<SessionResult>, nowMs: Long): UploadBatch {
-        require(results.size <= MAX_BATCH) { "At most $MAX_BATCH results per batch" }
-        val plan = toUploadBatches(results, nowMs)
-        return plan.batches.singleOrNull() ?: UploadBatch(body(emptyList()), emptyList())
-    }
-
-    /** The results as a JSON array of keep-list objects, without local checks. */
+    /** Test/export only (keep-list shape, no local checks); upload code must use [toUploadBatches]. */
     fun toUploadJson(results: List<SessionResult>): String = JsonArray(results.map(::resultJson)).toString()
 
     private fun body(objects: List<JsonObject>): String = JsonObject(mapOf("results" to JsonArray(objects))).toString()

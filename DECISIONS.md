@@ -500,6 +500,9 @@ Numbered, dated, append-only.
   - (2026-12-26, ET-20) Code: `ResultExport.toUploadBatches` builds the `{"results":[...]}` bodies (at most 50 results
     and 256 KB each) and `ResultExport.check` leaves out and reports results the backend would reject; `UploadBatchTest`
     pins them against the shared `docs/examples/upload-batch.json`.
+  - (2026-12-26, owner) Ids from imported plans (`programmeId`, `sessionId`, `exerciseId` of a plan loaded from a file)
+    are swapped for stable random ids kept on the phone before upload, since their text is chosen by the plan's
+    author; built-in programmes upload their fixed codes. Not yet implemented (its own task).
   - Signing in uploads nothing: a separate "Upload my results" switch in Settings, off by default, turns uploads on.
   - Results queued for a signed-out account, or one the server reports deleted, stay on the phone 30 days, then
     are wiped (at once when the server says the account is gone).
