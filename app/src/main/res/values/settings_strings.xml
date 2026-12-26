@@ -31,7 +31,7 @@
     <string name="settings_screen_on_help">Stops the phone going dark mid-set. Uses a bit more battery.</string>
     <string name="settings_import">Load a plan from a file</string>
     <string name="settings_import_menu">Load a plan from a file…</string>
-    <string name="settings_import_help">Use a plan file (.json) someone gave you. It replaces the 5-week plan (or the last file you loaded), not the plan you\'re using now. Your saved results stay.</string>
+    <string name="settings_import_help">Load a plan file (.json) someone gave you. It replaces the 5-week plan slot (or the last file you loaded), not the plan you\'re using now. Your saved results stay.</string>
     <string name="settings_import_unreadable">Couldn\'t read that file. Check it\'s a plan file and try again.</string>
     <string name="settings_clear">Delete all progress</string>
     <string name="settings_clear_title">Delete all progress?</string>

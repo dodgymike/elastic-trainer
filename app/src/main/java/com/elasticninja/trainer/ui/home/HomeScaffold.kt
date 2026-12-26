@@ -36,9 +36,12 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -99,7 +102,8 @@ internal fun HomeScaffold(
 /**
  * The selected tab's screen. Stop advice is worked out and announced here, once, outside every tab's scrolling
  * content, so it is heard whichever tab shows and never twice (ET-41, D24). Each tab keeps its scroll and fields
- * while another shows, except that opening a day from outside Exercises starts Exercises at its top.
+ * while another shows, except that opening a day from outside Exercises starts Exercises at its top. Entering How
+ * it went on a day after today snaps back to today (only on a real entry, not after rotation or a restore).
  */
 @Composable
 internal fun HomeTabHost(
@@ -116,6 +120,16 @@ internal fun HomeTabHost(
             onTab(move.tab)
         }
     }
+    // The tab last shown, saved: rotation or a process restore composes the same tab again, which is not an entry.
+    var shown by rememberSaveable { mutableStateOf(tab.name) }
+    LaunchedEffect(tab) {
+        val last = HomeTab.from(shown)
+        shown = tab.name
+        HomeNav.enterWent(last, tab, ui.programme, ui.selectedDay.index, HomeNav.calendarToday(ui.programme, ui.state, ui.today))?.let {
+            vm.selectDay(it)
+            holder.removeState(HomeTab.EXERCISES.name) // a new day: Exercises opens at its top, as after a map tap
+        }
+    }
     holder.SaveableStateProvider(tab.name) {
         when (tab) {
             HomeTab.PROGRESS -> ProgressTab(
@@ -123,7 +137,7 @@ internal fun HomeTabHost(
                 onOpenDay = { day -> go(HomeNav.trailTap(day, vm::selectDay)) },
                 onOpenToday = { go(HomeNav.openToday(ui.programme, ui.state, ui.today, vm::selectDay)) },
             )
-            HomeTab.EXERCISES -> ExercisesTab(ui, vm, advice, scope, onStartTimer, bottom)
+            HomeTab.EXERCISES -> ExercisesTab(ui, vm, advice, scope, onStartTimer, bottom, onLogWent = { go(NavMove(HomeTab.WENT)) })
             HomeTab.WENT -> HowItWentTab(ui, vm, advice, snackbar, bottom)
             HomeTab.SETTINGS -> SettingsTab(ui, vm, snackbar, scope, onSelectionChanged, bottom)
         }
@@ -197,7 +211,8 @@ private fun TabLabel(tab: HomeTab, on: Boolean, style: TextStyle, modifier: Modi
     Text(
         stringResource(tab.label), modifier, style = style,
         fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, textAlign = TextAlign.Center,
-        maxLines = if (large) 2 else 1, softWrap = large,
+        // Two lines tall for every label at large fonts, so the icons line up when one wraps.
+        maxLines = if (large) 2 else 1, minLines = if (large) 2 else 1, softWrap = large,
     )
 }
 

@@ -319,26 +319,33 @@ Numbered, dated, append-only.
   Exercises, How it went and Settings (icon plus label, 80dp items, selected state for TalkBack; in landscape a
   rail at the side so the day keeps its height). The v1 5-week screens are unchanged.
   - Progress: title (with the name), caution banner, set-aside notice, the count line, a full-width 56dp button
-    "Start today's exercises" ("See today" once that day is done; without a start date it opens the first day not
-    done, as at launch), the trail map and the safety notes.
+    "Start today's exercises" ("See today's exercises" once that day is done; without a start date it opens the
+    first day not done, as at launch; when a start date puts today before the plan or after its last day it reads
+    "Open the next exercises", so it never claims a day is today), the trail map and the safety notes.
   - Opening a day from outside Exercises (a map tap or that button) selects it and opens Exercises at its top
     (`NavMove.freshExercises`: its saved scroll is dropped while it is not shown). A bar tap keeps each tab
     where it was.
   - Exercises (renamed from "Today", which stays the day-strip marker): week tabs, or from font scale 1.5 a "Week 1
-    of 4" stepper; the day strip; "Back to today" (48dp) when another day is selected and there is a dated today;
+    of 4" stepper; the day strip; "Back to today" (an outlined 48dp button with a back arrow) when another day is selected and there is a dated
+    today;
     the day's title with a short line ("Today · about 20 min"; the date for another day) and Home/Gym beside it
     (no "Training at" label); Run whole day (still gated on `run != null`, from the one remembered
-    `DayRun.estimate`; the "run is off" note replaces it while stop advice shows); the stop advice; the cards;
-    "Show me" and Mark day done. "Show me" scrolls to an index looked up in one ordered row list (`ExercisesRow`),
+    `DayRun.estimate`; it says "N timed", the items the run takes, so it never contradicts "N of M exercises
+    ticked"; the "run is off" note replaces it while stop advice shows); the stop advice; the cards;
+    "Show me" and Mark day done (once done, "Log how it went" opens that tab). The stepper shows "Done ✓" beside a
+    done week, as the tabs do. "Show me" scrolls to an index looked up in one ordered row list (`ExercisesRow`),
     brings the stop row into view and moves focus (and TalkBack) to it.
   - How it went: the selected day with 56dp previous/next buttons (across weeks), its place without the minutes
-    and a status ("✓ Day done" or "3 of 5 exercises ticked"); opening it on a day after today goes back to today.
+    and a status ("✓ Day done" or "3 of 5 exercises ticked"); Next stops at a dated today (free without a start
+    date). Entering it on a day after today goes back to today; only a real entry counts (the tab last shown is
+    saved, so rotation and process restore keep the day), and when that changes the day, Exercises next opens at
+    its top, as after a map tap (`HomeNav.enterWent`).
     Then the pain log ("Pain scores", day-neutral) with its advice under it, so advice never moves the pickers,
     then scores and achievements. The stop announcement runs once in the tab host, outside every tab and list,
     keyed by day, so it is heard whichever tab shows and never twice.
   - Settings: the ET-44 panel as a screen, without its frame; the header gear is gone. Done is removed: the name
     saves as it is typed and the other settings save when changed, so it had nothing to do; the bar and back
-    leave the screen. The import help now says a file replaces the 5-week plan (or the last file loaded), not the
+    leave the screen. The import help now says a file replaces the 5-week plan slot (or the last file loaded), not the
     plan in use, which is what the import does. One snackbar host at the scaffold serves all tabs.
   - The timer and day-run panels sit at the scaffold, above the bar, so they stay visible and running on every
     tab; keep-screen-on is unchanged. Their measured height plus 16dp is each tab's bottom padding, so Mark day
@@ -349,6 +356,7 @@ Numbered, dated, append-only.
     Progress; from Progress it leaves. Selected day and mode stay in `HomeViewModel`, shared by all tabs.
   - Bar labels: one line at full size; from font scale 1.5 up to two lines, all at one size shrunk only as far as
     the longest single word needs, so no word breaks. `fitWords` is a shared component, never below 40% size and
-    unchanged when there is no room.
+    unchanged when there is no room. At those sizes every label takes two lines' height, so the icons line up
+    when one label wraps.
   - Not unit-tested: the per-timer reset of a stepper's live region (`key(timer.tag)`) is Compose state and the
     project has no Compose UI test setup, so it is left to review.

@@ -95,8 +95,7 @@ private const val DAY_MS = 86_400_000L
 
 /**
  * The settings panel (the Settings screen), in order: programme (caution-gated) and file import, start date,
- * keep screen on, name, then "Clear all" (confirmed, through [HomeViewModel.clearAll]). [framed] draws the outline
- * used inside another screen. The name saves as it is typed, so there is no Done (D24).
+ * keep screen on, name, then "Clear all" (confirmed, through [HomeViewModel.clearAll]). The name saves as it is typed, so there is no Done (D24).
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -107,7 +106,6 @@ fun SettingsPanel(
     onEdit: ProgressEdit,
     onProgrammeChanged: () -> Unit,
     modifier: Modifier = Modifier,
-    framed: Boolean = true,
 ) {
     val vm = host.vm
     val settings by vm.settings.collectAsStateWithLifecycle()
@@ -151,7 +149,7 @@ fun SettingsPanel(
     }
 
     Column(
-        modifier.fillMaxWidth().then(if (framed) Modifier.border(1.dp, TrainerColors.Outline, RoundedCornerShape(8.dp)).padding(12.dp) else Modifier),
+        modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(stringResource(R.string.settings_title), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)

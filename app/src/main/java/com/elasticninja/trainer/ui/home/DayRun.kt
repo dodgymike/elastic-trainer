@@ -80,7 +80,7 @@ object DayRun {
     }
 }
 
-/** "Run whole day · [count] exercises · [minutes] min". */
+/** "Run whole day · [count] timed · [minutes] min": [count] is the timed items the run takes, not every item. */
 data class DayRunEstimate(val count: Int, val minutes: Int)
 
 /** What the day-run panel shows: the next exercise's get-ready, an exercise, or the summary at the end. */
