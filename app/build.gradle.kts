@@ -9,18 +9,54 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-// Release signing (D27): a gitignored keystore.properties at the repo root, else unsigned;
-// -Prelease.debugSign=true signs with the debug key for local testing only.
-val keystoreProps: Properties? = rootProject.file("keystore.properties").takeIf { it.isFile }
-    ?.let { f -> Properties().apply { f.inputStream().use { load(it) } } }
+// A worktree has no gitignored design/handover/ or keystore.properties, so fall back to the main checkout's
+// copy (via commondir).
+val handoverRoot: File = run {
+    val root = rootProject.layout.projectDirectory
+    val dotGit = root.file(".git").asFile
+    if (!dotGit.isFile) return@run root.asFile
+    val gitDir = File(providers.fileContents(root.file(".git")).asText.get().trim().removePrefix("gitdir:").trim())
+        .let { if (it.isAbsolute) it else File(root.asFile, it.path) }
+    val commondir = File(gitDir, "commondir")
+    if (!commondir.isFile) return@run root.asFile
+    val common = File(commondir.readText().trim()).let { if (it.isAbsolute) it else File(gitDir, it.path) }
+    common.canonicalFile.parentFile
+}
+// Release signing (D27): a gitignored keystore.properties in this checkout, else in the main checkout;
+// without one the release is unsigned. -Prelease.debugSign=true signs with the debug key (local testing).
+val keystoreFile: File? = listOf(rootProject.file("keystore.properties"), File(handoverRoot, "keystore.properties"))
+    .firstOrNull { it.isFile }
+val keystoreProps: Properties? = keystoreFile?.let { f ->
+    Properties().apply { load(providers.fileContents(objects.fileProperty().fileValue(f)).asText.get().reader()) }
+}
+val signingKeys = listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
+// Problems name the key, never its value; they fail release tasks only, so debug builds keep working.
+val signingProblem: String? = keystoreProps?.let { props ->
+    val missing = signingKeys.filter { props.getProperty(it).isNullOrBlank() }
+    val store = props.getProperty("storeFile")?.takeIf { it.isNotBlank() }?.let(::File)
+    val repoRoots = listOf(rootProject.projectDir, handoverRoot).map { it.canonicalPath + File.separator }
+    when {
+        missing.isNotEmpty() -> "keystore.properties: missing key ${missing.joinToString()}"
+        !store!!.isAbsolute -> "keystore.properties: storeFile must be an absolute path outside the repo"
+        repoRoots.any { store.canonicalPath.startsWith(it) } -> "keystore.properties: storeFile must be outside the repo"
+        !store.isFile -> "keystore.properties: storeFile does not exist"
+        else -> null
+    }
+}
 val releaseDebugSign = providers.gradleProperty("release.debugSign").map { it.toBoolean() }.getOrElse(false)
-// versionCode: -PversionCode=N, else the commit count of HEAD (grows with every commit), else 1.
-val commitCount: Int? = runCatching {
-    providers.exec { commandLine("git", "rev-list", "--count", "HEAD"); isIgnoreExitValue = true }
-        .standardOutput.asText.get().trim().toIntOrNull()
-}.getOrNull()
-val appVersionCode: Int = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: commitCount ?: 1
-val appVersionName: String = providers.gradleProperty("versionName").orNull ?: "0.2.$appVersionCode"
+
+// Versions (D27): debug is fixed at 1, so any worktree's debug build installs over any other. Release takes
+// -PversionCode=N, else the commit count of HEAD; a shallow clone or missing git fails the release build.
+val versionCodeProperty: Int? = providers.gradleProperty("versionCode").orNull?.toIntOrNull()
+fun git(vararg args: String): String? = runCatching {
+    providers.exec { commandLine("git", *args); isIgnoreExitValue = true }.standardOutput.asText.get().trim()
+}.getOrNull()?.takeIf { it.isNotEmpty() }
+val commitCount: Int? = if (git("rev-parse", "--is-shallow-repository") == "false")
+    git("rev-list", "--count", "HEAD")?.toIntOrNull() else null
+val releaseVersionCode: Int? = versionCodeProperty ?: commitCount
+val versionProblem: String? = if (releaseVersionCode == null)
+    "release versionCode: git is missing or the clone is shallow; pass -PversionCode=N" else null
+val releaseVersionName: String = providers.gradleProperty("versionName").orNull ?: "0.2.${releaseVersionCode ?: 0}"
 
 android {
     namespace = "com.elasticninja.trainer"
@@ -30,12 +66,12 @@ android {
         applicationId = "com.elasticninja.trainer"
         minSdk = 26
         targetSdk = 35
-        versionCode = appVersionCode
-        versionName = appVersionName
+        versionCode = 1
+        versionName = "0.2-debug"
     }
     signingConfigs {
-        if (keystoreProps != null) create("release") {
-            storeFile = rootProject.file(keystoreProps.getProperty("storeFile"))
+        if (keystoreProps != null && signingProblem == null) create("release") {
+            storeFile = File(keystoreProps.getProperty("storeFile"))
             storePassword = keystoreProps.getProperty("storePassword")
             keyAlias = keystoreProps.getProperty("keyAlias")
             keyPassword = keystoreProps.getProperty("keyPassword")
@@ -47,7 +83,7 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = when {
-                keystoreProps != null -> signingConfigs.getByName("release")
+                keystoreProps != null && signingProblem == null -> signingConfigs.getByName("release")
                 releaseDebugSign -> signingConfigs.getByName("debug")
                 else -> null
             }
@@ -103,18 +139,6 @@ class HandoverAssetsArg(
     )
 }
 
-// A worktree has no gitignored design/handover/, so default to the main checkout's copy (via commondir).
-val handoverRoot: File = run {
-    val root = rootProject.layout.projectDirectory
-    val dotGit = root.file(".git").asFile
-    if (!dotGit.isFile) return@run root.asFile
-    val gitDir = File(providers.fileContents(root.file(".git")).asText.get().trim().removePrefix("gitdir:").trim())
-        .let { if (it.isAbsolute) it else File(root.asFile, it.path) }
-    val commondir = File(gitDir, "commondir")
-    if (!commondir.isFile) return@run root.asFile
-    val common = File(commondir.readText().trim()).let { if (it.isAbsolute) it else File(gitDir, it.path) }
-    common.canonicalFile.parentFile
-}
 // -Phandover.page=<path> is strict; -Phandover.page= (blank) means "no page" and stays lenient.
 val pageProperty = providers.gradleProperty("handover.page")
 val explicitPage = pageProperty.filter { it.isNotBlank() }
@@ -138,10 +162,18 @@ val generateReleaseHandoverAssets = registerHandoverTask("generateReleaseHandove
 
 // One task per build type: AGP sets each task's output dir for the variant it feeds.
 androidComponents {
+    onVariants(selector().withBuildType("release")) { v ->
+        v.outputs.forEach { it.versionCode.set(releaseVersionCode ?: 1); it.versionName.set(releaseVersionName) }
+    }
     onVariants { v ->
         val task = if (v.buildType == "release") generateReleaseHandoverAssets else generateHandoverAssets
         v.sources.assets?.addGeneratedSourceDirectory(task, GenerateHandoverAssets::outputDir)
     }
+}
+// Signing or version problems fail release builds only (checked before any release task runs).
+val releaseProblems: List<String> = listOfNotNull(signingProblem, versionProblem)
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+    doFirst { if (releaseProblems.isNotEmpty()) throw GradleException(releaseProblems.joinToString("; ")) }
 }
 tasks.withType<Test>().configureEach {
     dependsOn(generateHandoverAssets)

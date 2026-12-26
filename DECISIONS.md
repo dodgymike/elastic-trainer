@@ -365,17 +365,25 @@ Numbered, dated, append-only.
   the phone that is smaller and closer to what ships. The release type turns on R8 (`isMinifyEnabled`,
   `isShrinkResources`, `proguard-android-optimize.txt` plus `app/proguard-rules.pro`): about 1.9 MB against
   17.9 MB for debug.
-  - Keep rules: the app's `@Serializable` classes keep their generated `$$serializer`s, `Companion.serializer()`
-    and names (kotlinx.serialization's own consumer rules cover the library); `timer.TimerService` is kept
-    whole. Manifest components are kept by AGP. The handover assets are read by file name from `assets/`,
-    which resource shrinking never touches, so they need no rule. No other reflection was found.
-  - Signing: a gitignored `keystore.properties` at the repo root (`storeFile`, `storePassword`, `keyAlias`,
-    `keyPassword`; template in `keystore.properties.example`) signs the release. Without it the APK is
-    unsigned, never silently debug-signed; `-Prelease.debugSign=true` signs it with the debug key for local
-    testing only. The keystore lives outside the repo (public, auto-pushed); `*.jks`, `*.keystore` and
-    `keystore.properties` are gitignored.
-  - Versions: `versionCode` is `git rev-list --count HEAD` (a gradle property `versionCode` overrides it; 1
-    if git is unavailable), so each newer commit can update the last install; `versionName` is
-    `0.2.<versionCode>` (overridable with `versionName`). Debug builds use the same scheme.
-  - `scripts/release.sh [page]` builds it and prints the APK path, size and signing state via
-    `apksigner verify --print-certs` (certificate name and digest only). How-to: `docs/release.md`.
+  - Keep rules: kotlinx.serialization, AndroidX and Compose ship their own; AGP keeps manifest components
+    (including `timer.TimerService`). The app adds `-keepnames` for its own exceptions (shown by `simpleName` on
+    the load-error screen and in logs) and, labelled belt-and-braces, its `$$serializer`s and
+    `Companion.serializer()`. Handover assets are read by file name from `assets/`, which shrinking never touches.
+  - Signing: a gitignored `keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`;
+    template in `keystore.properties.example`), looked up in the checkout and then the main checkout (so worktree
+    builds find it). A missing key, a relative `storeFile`, one inside the repo or a missing file fails release
+    tasks only (`preReleaseBuild`), naming the key, never its value; debug builds are unaffected. Without the file
+    the APK is unsigned, never silently debug-signed; `-Prelease.debugSign=true` signs it with the debug key
+    for local testing. The keystore lives outside the repo (public, auto-pushed); `*.jks`, `*.keystore`, `*.p12`,
+    `*.pfx` and `keystore.properties*` (except the example) are gitignored.
+  - Versions: debug is fixed at versionCode 1 (`0.2-debug`), so a debug build from any worktree or older branch
+    installs over another without a downgrade failure. Release takes `-PversionCode=N`, else
+    `git rev-list --count HEAD`, so each newer commit can update the last install; a shallow clone or missing git
+    FAILS the release build (a wrong, low versionCode would block later updates silently). `versionName` is
+    `0.2.<versionCode>` (overridable). Going from a release back to debug needs `adb install -r -d`.
+  - Data: a key change means uninstalling, which deletes the app's data, and Android backup does not restore it
+    across a key change. Until there is an export/import path the docs recommend the debug build or the
+    debug-signed release (same key, `install -r`), and give `run-as` copy commands for a private copy outside
+    the repo, plus keeping `mapping.txt` per installed build.
+  - `scripts/release.sh [page]` clears old release APKs, builds, and prints the APK path, size, mapping file and
+    signing state via `apksigner verify --print-certs` (certificate name and digest only). How-to: `docs/release.md`.

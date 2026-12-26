@@ -3,6 +3,42 @@
 The release build is shrunk and obfuscated by R8 (`isMinifyEnabled`, `isShrinkResources`; rules in
 `app/proguard-rules.pro`) and is about a tenth the size of the debug APK. See D27 in DECISIONS.md.
 
+## Read this first: your own key deletes the app's data
+
+Android only updates an app with an APK signed by the same key. The debug build on your phone is signed
+with the debug key. Switching to a build signed with **your own key** means uninstalling first, and that
+**deletes the app's data** (progress, settings, logs). Android backup does **not** restore it across a key
+change. Switching back later deletes it again.
+
+Until the app has an export/import path, stay on the debug build, or use the optimised release build signed
+with the same debug key, which installs over the debug build with `adb install -r` and keeps the data:
+
+```
+GRADLE_ARGS=-Prelease.debugSign=true scripts/release.sh /path/to/design/handover/index.html
+adb install -r app/build/outputs/apk/release/app-release.apk
+```
+
+To go back from that to a debug build, use `adb install -r -d app/build/outputs/apk/debug/app-debug.apk`:
+debug builds are always versionCode 1, so `-d` (allow downgrade) is needed.
+
+### Keep a private copy of the data first
+
+The debug build allows `run-as`, so you can copy its files to your computer. Keep the copy OUTSIDE the repo
+(the repo is public):
+
+```
+mkdir -p ~/trainer-backup
+adb exec-out run-as com.elasticninja.trainer tar cf - files > ~/trainer-backup/files-$(date +%F).tar
+```
+
+Restoring needs a debug build installed again:
+
+```
+adb push ~/trainer-backup/files-YYYY-MM-DD.tar /data/local/tmp/trainer.tar
+adb shell run-as com.elasticninja.trainer tar xf /data/local/tmp/trainer.tar
+adb shell rm /data/local/tmp/trainer.tar
+```
+
 ## 1. Create a keystore (once, outside the repo)
 
 ```
@@ -11,8 +47,8 @@ keytool -genkeypair -v -keystore ~/keys/elastic-trainer.jks -alias elastic-train
   -keyalg RSA -keysize 4096 -validity 10000
 ```
 
-keytool asks for the passwords and a name. Back up the `.jks` file and its passwords: updates to an
-installed app must be signed with the same key. Never put the keystore in the repo (the repo is public).
+keytool asks for the passwords and a name. Back up the `.jks` file and its passwords: every later update must
+be signed with the same key. Never put the keystore in the repo; the build refuses a `storeFile` inside it.
 
 ## 2. Fill in keystore.properties
 
@@ -20,34 +56,36 @@ installed app must be signed with the same key. Never put the keystore in the re
 cp keystore.properties.example keystore.properties   # gitignored
 ```
 
-Set `storeFile` (absolute, or relative to the repo root), `storePassword`, `keyAlias` and `keyPassword`.
-Without this file the release APK is unsigned (`app-release-unsigned.apk`) and cannot be installed.
-For local testing only, `-Prelease.debugSign=true` signs it with the debug key instead.
+Set `storeFile` (an absolute path outside the repo), `storePassword`, `keyAlias` and `keyPassword`. A build
+from a git worktree also finds the file in the main checkout. A missing key or a bad `storeFile` fails the
+release build with the key's name (never its value). Without the file the release APK is unsigned
+(`app-release-unsigned.apk`) and cannot be installed.
 
 ## 3. Build
 
 ```
 scripts/release.sh /path/to/design/handover/index.html     # or HANDOVER_PAGE=... scripts/release.sh
-GRADLE_ARGS=-Prelease.debugSign=true scripts/release.sh ... # debug-key signed, local testing
 ```
 
-It prints the APK path, its size and its signing state (the certificate name and SHA-256, never a
-password). The release build needs the handover page: without one it fails rather than ship without
-the 28-day programme.
+It prints the APK path, its size, the R8 mapping file and the signing state (the certificate name and
+SHA-256, never a password). The release build needs the handover page: without one it fails rather than ship
+without the 28-day programme.
 
-Versions: `versionCode` is the number of commits in `HEAD` (override with `-PversionCode=N`), so each
-build from a newer commit can update the last; `versionName` is `0.2.<versionCode>` (override with
-`-PversionName=...`).
+Keep a copy of `app/build/outputs/mapping/release/mapping.txt` for each build you install (outside the repo,
+next to the backup): it is the only way to read a crash stack trace from that build.
 
-## 4. Install on the phone
+Versions: release `versionCode` is the number of commits in `HEAD`, so a build from a newer commit updates the
+last. A shallow clone or missing git fails the release build unless you pass `-PversionCode=N`. `versionName`
+is `0.2.<versionCode>` (override with `-PversionName=...`). Debug builds are always versionCode 1, `0.2-debug`.
+
+## 4. Install on the phone with your own key
+
+Only after reading the section at the top and keeping a copy of the data:
 
 ```
 adb devices
-adb install -r app/build/outputs/apk/release/app-release.apk
+adb uninstall com.elasticninja.trainer        # first switch only: DELETES the app's data
+adb install app/build/outputs/apk/release/app-release.apk
 ```
 
-The first time you switch from the debug build to a build signed with your own key, Android refuses the
-update (different signature). You must `adb uninstall com.elasticninja.trainer` first, and that **deletes
-the app's data** (progress, settings, logs). Back it up first: the app has no export yet, so use Android
-backup (`adb shell bmgr backupnow com.elasticninja.trainer`, or Settings, Google, Backup) and do not count
-on it being restored. After that, `adb install -r` with the same key keeps the data.
+After that, `adb install -r` with the same key keeps the data.

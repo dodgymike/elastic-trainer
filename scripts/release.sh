@@ -9,12 +9,14 @@ args=(assembleRelease)
 [ -n "$page" ] && args+=("-Phandover.page=$page")
 # shellcheck disable=SC2206
 args+=(${GRADLE_ARGS:-})
-./gradlew -q "${args[@]}"
 dir=app/build/outputs/apk/release
-# AGP names it app-release.apk when signed, app-release-unsigned.apk otherwise; take the newest.
-apk=$(ls -t "$dir"/app-release.apk "$dir"/app-release-unsigned.apk 2>/dev/null | head -1 || true)
+# AGP names it app-release.apk when signed, app-release-unsigned.apk otherwise: clear both so a stale one never shows.
+rm -f "$dir"/app-release.apk "$dir"/app-release-unsigned.apk
+./gradlew -q "${args[@]}"
+apk=$(ls "$dir"/app-release.apk "$dir"/app-release-unsigned.apk 2>/dev/null | head -1 || true)
 [ -n "$apk" ] || { echo "no release APK in $dir" >&2; exit 1; }
 echo "APK: $PWD/$apk ($(du -k "$apk" | cut -f1) KB)"
+echo "R8 mapping (keep one per installed build): $PWD/app/build/outputs/mapping/release/mapping.txt"
 apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1 || true)
 if [ -z "$apksigner" ]; then echo "signing: unknown (apksigner not found)"; exit 0; fi
 if out=$("$apksigner" verify --print-certs "$apk" 2>&1); then

@@ -10,7 +10,10 @@ captures/
 *.aab
 *.keystore
 *.jks
-keystore.properties
+*.p12
+*.pfx
+keystore.properties*
+!keystore.properties.example
 # IDE
 .idea/
 *.iml

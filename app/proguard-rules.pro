@@ -1,23 +1,14 @@
-# R8 rules for the release build (D27). kotlinx.serialization and AndroidX ship their own consumer
-# rules; these keep what the app itself looks up by name or reflection.
+# R8 rules for the release build (D27). kotlinx.serialization, AndroidX and Compose ship their own consumer
+# rules, and AGP keeps manifest components (the Application, MainActivity and the foreground TimerService).
+# Generated handover assets are read by file name from assets/, which R8 and resource shrinking never touch.
 
-# kotlinx.serialization: keep generated serializers and the Companion.serializer() lookups.
--keepattributes *Annotation*, InnerClasses, Signature, EnclosingMethod
--dontnote kotlinx.serialization.**
+# The app's own exceptions are shown by simpleName on the load-error screen and in logs; keep their names.
+-keepnames class com.elasticninja.trainer.** extends java.lang.Throwable
+
+# Belt-and-braces: the bundled kotlinx.serialization rules already keep these; kept explicitly so a library
+# update that changes its rules cannot silently break loading the saved progress and programmes.
+-keep,includedescriptorclasses class com.elasticninja.trainer.**$$serializer { *; }
 -keepclassmembers @kotlinx.serialization.Serializable class com.elasticninja.trainer.** {
-    static ** Companion;
-    static **$Companion Companion;
     *** Companion;
     kotlinx.serialization.KSerializer serializer(...);
 }
--keepclassmembers class com.elasticninja.trainer.**$Companion {
-    kotlinx.serialization.KSerializer serializer(...);
-}
--keep,includedescriptorclasses class com.elasticninja.trainer.**$$serializer { *; }
--keepnames @kotlinx.serialization.Serializable class com.elasticninja.trainer.**
-
-# Manifest entries (Application, Activity, the foreground TimerService) are kept by AGP; keep the
-# service's names too so its intent actions and notification stay stable.
--keep class com.elasticninja.trainer.timer.TimerService { *; }
-
-# Generated handover assets are read by file name from assets/ (never shrunk), so need no rule.
