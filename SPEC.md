@@ -64,6 +64,16 @@
   A parity test against the generated programme for all 28 days; gym falls back to home; doses parsed via DosePlanner. Depends on: ET-22, ET-23.
 - [ ] ET-39 · UI: trail map — ui, P2
   Depends on: ET-22, ET-37.
+- [~] ET-49 · Engine: ET-29 review cleanups — engine, P2, in progress
+  - a 1-2 s countdown rule (record in DECISIONS or revert)
+  - non-work steps over 600 s become standalone holds
+  - 0 s non-work steps
+  - field-wise merge of keyed and bare overrides
+  - seconds() overflow returns null
+  - Step requires kind.isWork == isWork
+  - tests: kind per table row, consecutive non-work steps, 0 s and >600 s steps, skip/previous on compiled plans, a v1 READY speech regression, the per-side engine run
+  
+  Depends on: ET-29.
 - [~] ET-22 · Data: extract the 28-day programme from the designer page — data, P1, in progress
   Acceptance: scripts/extract-handover.mjs evaluates only the data slice in a Node vm; output is assets/programmes/first-chair-28d.json plus assets/diagrams/first-chair-poses.json; a JVM test checks 4 weeks x 7 days, every exercise key resolves, and the doses match.
 - [ ] ET-48 · Session: Run whole day chains the cards hands-free with overall timing — session, P2
@@ -88,7 +98,7 @@
   _Proof: ./gradlew testDebugUnitTest --tests '*DosePlannerTest*'_
 - [ ] ET-37 · UI: app shell, home screen, view model and component stubs — ui, P1
   Depends on: ET-26, ET-31, ET-33, ET-34, ET-35.
-- [ ] ET-30 · Engine: count-up stopwatch for timed tests — engine, P1
+- [~] ET-30 · Engine: count-up stopwatch for timed tests — engine, P1, in progress
   Clock-based; limits 120/60/120; Time's up, Again, Save N sec. Depends on: ET-23.
 - [x] ET-26 · UI: light theme and week colours from the handover — ui, P2
   Acceptance: the handover colour tokens, week 1-4 colours and shapes, at least 48 dp targets, and a screenshot.
@@ -99,8 +109,9 @@
   Depends on: ET-24.
 - [ ] ET-43 · UI: test scores, achievements and safety sections — ui, P2
   Depends on: ET-32, ET-33, ET-37.
-- [~] ET-29 · Engine: compile TimerPlan onto SessionEngine, keeping rep counting — engine, P1, in progress
+- [x] ET-29 · Engine: compile TimerPlan onto SessionEngine, keeping rep counting — engine, P1
   Step labels, isWork, skippable get-ready, trailing easy step, overrides keyed programme:exercise; replaying every timed dose matches. Depends on: ET-23.
+  _Proof: ./gradlew testDebugUnitTest --tests '*StepCompilerTest*'_
 - [ ] ET-42 · UI: timer panel in both styles; retire the old session runner — ui, P1
   Keep-screen-on toggle default on. Depends on: ET-25, ET-35, ET-37.
 - [ ] ET-31 · Domain: day progress rules — domain, P1
