@@ -96,6 +96,6 @@ private class DemoSource(weeksDone: Boolean, private val panel: SafetyPanel) : H
         ProgrammeChoice(programme.id, R.string.programme_title_designer, "Demo plan", false, null, selection == programme.id),
         ProgrammeChoice("demo-jumps", R.string.programme_title_five_week, "Demo jumping plan", true, R.string.programme_caution_jumping, selection == "demo-jumps"),
     )
-    override suspend fun selectProgramme(id: String): Boolean { selection = id; return true }
+    override suspend fun selectProgramme(id: String, cautionConfirmed: Boolean): Boolean { selection = id; return true }
     override suspend fun importBundle(json: String) = ImportResult.Invalid(listOf("not available in the preview"))
 }

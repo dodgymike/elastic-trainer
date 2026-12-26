@@ -89,7 +89,10 @@ private fun AppNavHost(container: AppContainer, startDestination: String) {
     val onSelectionChanged: () -> Unit = {
         scope.launch {
             val route = startRoute(container, context)
-            nav.navigate(route) { popUpTo(nav.graph.id) { inclusive = true }; launchSingleTop = true }
+            // Home and settings may both report one change; the home reloads itself, so only a new route navigates.
+            if (nav.currentDestination?.route != route) {
+                nav.navigate(route) { popUpTo(nav.graph.id) { inclusive = true }; launchSingleTop = true }
+            }
         }
     }
     NavHost(navController = nav, startDestination = startDestination) {
@@ -105,7 +108,9 @@ private fun AppNavHost(container: AppContainer, startDestination: String) {
             })
             // ET-44: the way back from the v1 plan to the designer home (caution-gated like the settings panel).
             val source = remember { ContainerHomeSource(container, context) }
-            val choices by produceState(emptyList<ProgrammeChoice>(), source) {
+            // Keyed on the bundle, so the list is read again after a file import replaces the 5-week plan.
+            val appData by container.repository.data.collectAsStateWithLifecycle()
+            val choices by produceState(emptyList<ProgrammeChoice>(), source, appData?.bundle) {
                 value = runCatching { withContext(Dispatchers.IO) { source.programmes() } }.getOrDefault(emptyList())
             }
             ProgressScreen(
@@ -114,7 +119,7 @@ private fun AppNavHost(container: AppContainer, startDestination: String) {
                 programmes = choices,
                 onPickProgramme = { c, confirmed ->
                     if (ProgrammeSwitch.allowed(c, confirmed)) scope.launch {
-                        if (runCatching { source.selectProgramme(c.id) }.getOrDefault(false)) onSelectionChanged()
+                        if (runCatching { source.selectProgramme(c.id, confirmed) }.getOrDefault(false)) onSelectionChanged()
                     }
                 },
             )
@@ -125,7 +130,8 @@ private fun AppNavHost(container: AppContainer, startDestination: String) {
             val vm: SessionViewModel = viewModel(factory = viewModelFactory {
                 initializer { SessionViewModel(sessionId, container.repository, Speaker(appContext)) }
             })
-            SessionScreen(vm, onExit = {
+            val user by container.repository.data.collectAsStateWithLifecycle()
+            SessionScreen(vm, keepScreenOn = user?.user?.keepScreenOn ?: true, onExit = {
                 // Guard against a double tap on Done/End popping twice.
                 if (nav.currentDestination?.route == Routes.SESSION) {
                     if (!nav.popBackStack(Routes.PROGRESS, inclusive = false)) nav.navigate(Routes.PROGRESS)

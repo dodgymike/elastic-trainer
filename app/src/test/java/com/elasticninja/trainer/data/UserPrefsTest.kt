@@ -10,7 +10,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** ET-44 / D19: the name and keep-screen-on preferences in user.json. */
+/** ET-44 / D21: the name and keep-screen-on preferences in user.json. */
 class UserPrefsTest {
     private val dir: File = createTempDirectory("prefs").toFile()
     private fun repo() = FileTrainerRepository(dir, { TestFixtures.seedText }, { 20000L })
@@ -72,7 +72,23 @@ class UserPrefsTest {
         assertEquals("x".repeat(UserPrefs.MAX_NAME - 1), UserPrefs.cleanName(emoji))
     }
 
-    // D5/D19: the name lives in user.json next to the results, but never reaches the upload.
+    @Test fun nameDropsFormatAndSeparatorCharacters() {
+        val sneaky = listOf(0x202A, 0x202B, 0x202C, 0x202D, 0x202E, 0x2066, 0x2067, 0x2068, 0x2069, 0x200E, 0x200F, 0x061C, 0x2028, 0x2029, 0x200B)
+        for (cp in sneaky) assertEquals("U+%04X".format(cp), "Sam", UserPrefs.cleanName("S" + String(Character.toChars(cp)) + "am"))
+        assertEquals("Zoë Ana", UserPrefs.cleanName("Zoë Ana"))
+        assertEquals("Sam", UserPrefs.cleanName("Sam" + String(Character.toChars(0xE0041)))) // a supplementary format char
+    }
+
+    @Test fun storedNameIsCleanedAgainOnLoad() = runTest {
+        repo().load()
+        File(dir, "user.json").writeText("""{"programmeId":"snowboard-5wk","startEpochDay":5,"eventEpochDay":40,"name":"S\u202Eam\u2028"}""")
+        val r = repo()
+        r.load()
+        assertEquals("Sam", r.data.value!!.user.name)
+        assertTrue(File(dir, "user.json").readText().contains("\"name\":\"Sam\""))
+    }
+
+    // D5/D21: the name lives in user.json next to the results, but never reaches the upload.
     @Test fun nameNeverReachesTheUpload() = runTest {
         val marker = "name-marker-zq"
         val r = repo()

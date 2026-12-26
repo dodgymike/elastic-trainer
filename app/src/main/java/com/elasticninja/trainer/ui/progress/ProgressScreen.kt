@@ -144,7 +144,7 @@ fun ProgressScreen(
                         }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                             DropdownMenuItem(
-                                text = { Text("Import programme…") },
+                                text = { Text(stringResource(R.string.settings_import_menu)) },
                                 onClick = {
                                     menuOpen = false
                                     importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
@@ -177,7 +177,7 @@ fun ProgressScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            programmes.firstOrNull { it.selected && it.caution }?.let { c -> item(key = "caution") { CautionBanner(c) } }
+            programmes.firstOrNull { it.selected && it.caution }?.let { c -> item(key = "caution") { CautionBanner(c, R.string.settings_caution_banner_v1) } }
             item {
                 Header(
                     programmeName = programme.name,

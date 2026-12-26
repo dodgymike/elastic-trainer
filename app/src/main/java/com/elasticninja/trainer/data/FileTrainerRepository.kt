@@ -152,7 +152,9 @@ class FileTrainerRepository(
             name = saved?.name.orEmpty(),
             keepScreenOn = saved?.keepScreenOn ?: true,
         )
-        val user = V1Migration.migrate(kept, bundle.programme.id)
+        val migrated = V1Migration.migrate(kept, bundle.programme.id)
+        // A hand-edited or restored file may hold characters the settings field would never save (D21).
+        val user = migrated.copy(name = UserPrefs.cleanName(migrated.name))
         if (!userFile.exists() || user != saved) bestEffortWrite(userFile, AppJson.encodeToString(user))
         return AppData(bundle, user).also { _data.value = it }
     }

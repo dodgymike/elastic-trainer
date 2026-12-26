@@ -98,7 +98,9 @@ class ContainerHomeSource(private val container: AppContainer, context: Context)
     override suspend fun setName(name: String) = container.repository.setName(name)
     override suspend fun setKeepScreenOn(on: Boolean) = container.repository.setKeepScreenOn(on)
     override suspend fun programmes(): List<ProgrammeChoice> = ProgrammeChoice.from(container.catalog(), container.selectedProgrammeId())
-    override suspend fun selectProgramme(id: String): Boolean = container.catalog().entry(id) != null && container.programmeStore.select(id)
+    override suspend fun selectProgramme(id: String, cautionConfirmed: Boolean): Boolean {
+        return ProgrammeSwitch.canSave(container.catalog().entry(id), cautionConfirmed) && container.programmeStore.select(id)
+    }
     override suspend fun importBundle(json: String): ImportResult = container.repository.importBundle(json)
 }
 
@@ -281,14 +283,14 @@ class HomeViewModel(
 
     /**
      * Switches programme under the lock: saves any queued change to the current one first (and refuses if that
-     * fails), saves the selection, then loads. A caution plan is refused unless [cautionConfirmed] (D19).
+     * fails), saves the selection, then loads. A caution plan is refused unless [cautionConfirmed] (D21).
      */
     fun selectProgramme(choice: ProgrammeChoice, cautionConfirmed: Boolean, onDone: (Boolean) -> Unit = {}) {
         if (!ProgrammeSwitch.allowed(choice, cautionConfirmed)) { onDone(false); return }
         viewModelScope.launch {
             val ok = lock.withLock {
                 if (!flushAll()) return@withLock false
-                val saved = safely("select") { source.selectProgramme(choice.id) }
+                val saved = safely("select") { source.selectProgramme(choice.id, cautionConfirmed) }
                 if (saved) loadLocked()
                 saved
             }

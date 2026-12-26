@@ -1,12 +1,13 @@
 package com.elasticninja.trainer.ui.home
 
 import androidx.annotation.StringRes
+import com.elasticninja.trainer.data.CatalogEntry
 import com.elasticninja.trainer.data.ImportResult
 import com.elasticninja.trainer.data.ProgrammeCatalog
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 
-/** User preferences from user.json (D19). [name] never leaves the phone. */
+/** User preferences from user.json (D21). [name] never leaves the phone. */
 data class UserSettings(val name: String = "", val keepScreenOn: Boolean = true)
 
 /** One programme in the settings list. A [caution] plan is only selected after its caution is confirmed. */
@@ -45,6 +46,10 @@ object ProgrammeSwitch {
     /** The one check before saving a selection: a caution plan needs [cautionConfirmed]. */
     fun allowed(choice: ProgrammeChoice, cautionConfirmed: Boolean): Boolean =
         !choice.selected && (!choice.caution || cautionConfirmed)
+
+    /** The write-time check against the catalog itself: the id exists, and a caution plan was confirmed. */
+    fun canSave(entry: CatalogEntry?, cautionConfirmed: Boolean): Boolean =
+        entry != null && (!entry.caution || cautionConfirmed)
 }
 
 /**
@@ -57,8 +62,8 @@ interface SettingsSource {
     suspend fun setKeepScreenOn(on: Boolean): Boolean = false
     /** The catalog, with the current selection marked. */
     suspend fun programmes(): List<ProgrammeChoice> = emptyList()
-    /** Saves the selection. Callers check [ProgrammeSwitch.allowed] first. */
-    suspend fun selectProgramme(id: String): Boolean = false
+    /** Saves the selection. Refuses an unknown id, or a caution plan unless [cautionConfirmed] (re-checked here). */
+    suspend fun selectProgramme(id: String, cautionConfirmed: Boolean): Boolean = false
     /** The journaled, validated import of a programme file (replaces the imported/5-week slot). */
     suspend fun importBundle(json: String): ImportResult = ImportResult.Invalid(emptyList())
 }

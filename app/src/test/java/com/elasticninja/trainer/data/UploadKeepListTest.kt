@@ -35,6 +35,7 @@ class UploadKeepListTest {
         val run = CompletedRun("ZZRESULTID", RunResult("g1", "squat", 95, true,
             listOf(ExerciseLog("squat", 2, 20, 60, false))), 1000L, 2000L)
         assertTrue(TimerResults(repo) { "d28" }.persist(run))
+        assertTrue(repo.setName("ZZNAME")) // the local-only name sits in user.json next to the results (D21)
         return repo.data.value!!.user.results + TestFixtures.result("r2")
     }
 
@@ -61,7 +62,7 @@ class UploadKeepListTest {
         walk(Json.parseToJsonElement(text))
         assertEquals(ResultExport.UPLOAD_FIELDS + ResultExport.EXERCISE_UPLOAD_FIELDS, keys)
         for (s in secrets) assertFalse("upload must not contain $s", text.contains("\"$s\"") || text.contains(s + "\""))
-        for (s in listOf("ZZWEIGHT", "ZZSCORE", "ZZCUSTOM", "ZZTESTKEY", "ZZRESULTID", "ZZPAINNOTE")) assertFalse(text.contains(s))
+        for (s in listOf("ZZWEIGHT", "ZZSCORE", "ZZCUSTOM", "ZZTESTKEY", "ZZRESULTID", "ZZPAINNOTE", "ZZNAME")) assertFalse(text.contains(s))
     }
 
     @Test fun keepListFieldSetIsPinned() {

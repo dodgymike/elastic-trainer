@@ -1,5 +1,7 @@
 package com.elasticninja.trainer.ui.home
 
+import com.elasticninja.trainer.data.CatalogEntry
+import com.elasticninja.trainer.data.CatalogSource
 import com.elasticninja.trainer.data.ImportResult
 import com.elasticninja.trainer.data.ProgrammeProgress
 import com.elasticninja.trainer.data.WriteError
@@ -70,7 +72,7 @@ class SettingsTest {
             ProgrammeChoice("fx", 1, "Fixture plan", false, null, selection == "fx"),
             ProgrammeChoice("jump", 2, "Jumping plan", true, 3, selection == "jump"),
         )
-        override suspend fun selectProgramme(id: String): Boolean { events += "select:$id"; selection = id; return true }
+        override suspend fun selectProgramme(id: String, cautionConfirmed: Boolean): Boolean { events += "select:$id:$cautionConfirmed"; selection = id; return true }
         override suspend fun importBundle(json: String) = ImportResult.Ok(1, 1)
     }
 
@@ -98,6 +100,16 @@ class SettingsTest {
         assertFalse(ProgrammeSwitch.allowed(plain, cautionConfirmed = true))
     }
 
+    @Test fun theWritePathRechecksTheCatalogEntry() {
+        val bundle = CatalogSource.Bundled(com.elasticninja.trainer.data.TestFixtures.bundle())
+        val risky = CatalogEntry("jump", 2, caution = true, cautionRes = 3, source = bundle)
+        val safe = CatalogEntry("fx", 1, caution = false, cautionRes = null, source = bundle)
+        assertFalse(ProgrammeSwitch.canSave(risky, cautionConfirmed = false))
+        assertTrue(ProgrammeSwitch.canSave(risky, cautionConfirmed = true))
+        assertTrue(ProgrammeSwitch.canSave(safe, cautionConfirmed = false))
+        assertFalse(ProgrammeSwitch.canSave(null, cautionConfirmed = true))
+    }
+
     @Test fun theViewModelRefusesAnUnconfirmedCautionPlan() = test {
         val src = fake()
         val vm = vm(src)
@@ -123,7 +135,7 @@ class SettingsTest {
         src.saveGate!!.complete(Unit)
         advanceUntilIdle()
         assertEquals(true, result)
-        assertEquals(listOf("save", "select:jump"), src.events.filter { it != "load" })
+        assertEquals(listOf("save", "select:jump:true"), src.events.filter { it != "load" })
         assertTrue(0 in src.stored.state.ticks[0].orEmpty())
         // The fake shows a non-designer selection as the v1 plan, so the app re-routes.
         assertEquals(HomeState.NotDesigner, vm.state.value)
