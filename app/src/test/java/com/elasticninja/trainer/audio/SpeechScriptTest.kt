@@ -35,6 +35,12 @@ class SpeechScriptTest {
         assertTrue(u.flush)
     }
 
+    @Test fun firstRepQueuesBehindGo() {
+        val u = SpeechScript.forEvent(EngineEvent.Rep(1, 10))!!
+        assertEquals("1", u.text)
+        assertFalse(u.flush)
+    }
+
     @Test fun countdownSpeaksThreeTwoOne() {
         assertEquals(listOf("3", "2", "1"), (3 downTo 1).map { SpeechScript.forEvent(EngineEvent.Countdown(it))!!.text })
         assertTrue(SpeechScript.forEvent(EngineEvent.Countdown(1))!!.flush)
@@ -76,11 +82,25 @@ class SpeechScriptTest {
 
     @Test fun restReadyAndFinished() {
         assertEquals("Rest.", started(Phase.REST, item(), 1)!!.text)
-        assertEquals("Get ready. Squats.", started(Phase.READY, item(), 1)!!.text)
-        val done = SpeechScript.forEvent(EngineEvent.Finished)!!
-        assertEquals("Session complete. Great work.", done.text)
-        assertFalse(done.flush)
+        assertEquals("Get ready. Squats. Set 1 of 3. 10 reps.", started(Phase.READY, item(), 1)!!.text)
+        // The ViewModel speaks the summary's own line instead.
+        assertNull(SpeechScript.forEvent(EngineEvent.Finished))
         assertNull(started(Phase.DONE, null, 0))
+    }
+
+    @Test fun restLineAnnouncesWhatIsNext() {
+        val lunge = item(name = "Lunge", sets = 1, reps = 10, perSide = true, side = "left")
+        assertEquals("Rest. Next: Lunge, left side, 10 reps.", SpeechScript.restLine(lunge, 1, switchSides = false))
+        assertEquals("Rest. Switch sides.", SpeechScript.restLine(lunge.copy(side = "right"), 1, switchSides = true))
+        assertEquals("Rest. Next: set 2 of 3, 10 reps.", SpeechScript.restLine(item(), 2, switchSides = false))
+        assertEquals("Rest. Next: last set, 10 reps.", SpeechScript.restLine(item(), 3, switchSides = false))
+        val plank = item(name = "Plank", kind = ExerciseKind.HOLD, hold = 30)
+        assertEquals("Rest. Next: Plank, hold for 30 seconds.", SpeechScript.restLine(plank, 1, switchSides = false))
+    }
+
+    @Test fun goLineIsShort() {
+        assertEquals("Go.", SpeechScript.goLine(item()))
+        assertEquals("Hold.", SpeechScript.goLine(item(kind = ExerciseKind.HOLD)))
     }
 
     @Test fun splitSideIsAnnouncedOnFirstSetOnly() {

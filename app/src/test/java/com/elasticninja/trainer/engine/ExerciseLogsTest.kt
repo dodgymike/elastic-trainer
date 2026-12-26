@@ -9,8 +9,11 @@ class ExerciseLogsTest {
     private fun log(id: String, sets: Int, reps: Int, work: Int, skipped: Boolean = false) =
         ExerciseLog(id, sets, reps, work, skipped)
 
+    private fun item(id: String, side: String? = null) = PlanItem(Exercise(id, id, "how"), 1, 1, 1, 1.0, 0, side)
+
     @Test fun sidePairMergesIntoOneLog() {
-        val merged = ExerciseLogs.mergeSides(listOf(
+        val plan = listOf(item("squat"), item("rdl", "left"), item("rdl", "right"), item("plank"))
+        val merged = ExerciseLogs.mergeSides(plan, listOf(
             log("squat", 3, 30, 90), log("rdl", 3, 24, 60), log("rdl", 2, 16, 40, skipped = true), log("plank", 2, 0, 60),
         ))
         assertEquals(listOf(
@@ -19,13 +22,29 @@ class ExerciseLogsTest {
     }
 
     @Test fun nonAdjacentRepeatsStaySeparate() {
+        val plan = listOf(item("squat"), item("plank"), item("squat"))
         val logs = listOf(log("squat", 3, 30, 90), log("plank", 1, 0, 30), log("squat", 2, 20, 60))
-        assertEquals(logs, ExerciseLogs.mergeSides(logs))
+        assertEquals(logs, ExerciseLogs.mergeSides(plan, logs))
+    }
+
+    @Test fun adjacentNonSideRepeatsStaySeparate() {
+        val plan = listOf(item("squat"), item("squat"))
+        val logs = listOf(log("squat", 3, 30, 90), log("squat", 2, 20, 60))
+        assertEquals(logs, ExerciseLogs.mergeSides(plan, logs))
+    }
+
+    @Test fun perSideExerciseListedTwiceGivesTwoLogs() {
+        val plan = listOf(item("rdl", "left"), item("rdl", "right"), item("rdl", "left"), item("rdl", "right"))
+        val logs = listOf(log("rdl", 2, 20, 40), log("rdl", 2, 20, 40), log("rdl", 1, 10, 20), log("rdl", 1, 10, 20))
+        assertEquals(listOf(log("rdl", 2, 40, 80), log("rdl", 1, 20, 40)), ExerciseLogs.mergeSides(plan, logs))
     }
 
     @Test fun exerciseCountTreatsPairAsOne() {
-        val ex = Exercise("a", "A", "how")
-        fun item(side: String?) = PlanItem(ex, 1, 1, 1, 1.0, 0, side)
-        assertEquals(3, ExerciseLogs.exerciseCount(listOf(item(null), item("left"), item("right"), item(null))))
+        assertEquals(3, ExerciseLogs.exerciseCount(listOf(item("a"), item("b", "left"), item("b", "right"), item("c"))))
+    }
+
+    @Test fun exerciseNumberCountsPairOnce() {
+        val plan = listOf(item("a"), item("b", "left"), item("b", "right"), item("c"))
+        assertEquals(listOf(1, 2, 2, 3), plan.indices.map { ExerciseLogs.exerciseNumber(plan, it) })
     }
 }

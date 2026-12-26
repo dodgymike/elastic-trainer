@@ -38,6 +38,9 @@ class SessionSidesAndPaceTest {
     @Test fun eachSideOnlyForUnsplitPerSide() {
         assertEquals("Set 1 of 2", SessionText.setLine(left, 1, 2))
         assertEquals("Set 1 of 2 · each side", SessionText.setLine(item("Lunges", perSide = true), 1, 2))
+        assertEquals("", SessionText.setLine(item("Squats", sets = 1), 1, 1))
+        assertEquals("", SessionText.setLine(item("Side plank", sets = 1, perSide = true, side = "left"), 1, 1))
+        assertEquals("Each side", SessionText.setLine(item("Lunges", sets = 1, perSide = true), 1, 1))
     }
 
     @Test fun restBeforeRightHalfSaysSwitchSides() {

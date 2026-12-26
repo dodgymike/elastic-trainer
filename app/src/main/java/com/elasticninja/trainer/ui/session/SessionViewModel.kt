@@ -4,8 +4,7 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.elasticninja.trainer.audio.SpeechBatch
-import com.elasticninja.trainer.audio.SpeechScript
+import com.elasticninja.trainer.audio.SpeechCues
 import com.elasticninja.trainer.audio.Voice
 import com.elasticninja.trainer.data.TrainerRepository
 import com.elasticninja.trainer.engine.EngineEvent
@@ -34,9 +33,11 @@ import kotlinx.coroutines.withContext
 data class RunnerUi(
     val title: String,
     val engine: EngineState,
+    /** "Exercise 2 of 5": a left/right pair counts once; during REST before it, the next one. */
+    val exerciseCounter: String,
     /** 0..1 through the current rep interval (REPS work only). */
     val repFraction: Float,
-    /** Pace shown on the stepper: of [pace]'s item, which may be the upcoming one during REST. */
+    /** Pace the engine actually uses for [pace]'s item (the upcoming one during REST before it). */
     val repSeconds: Double,
     val pace: SessionText.PaceTarget?,
     val restSeconds: Int,
@@ -76,6 +77,8 @@ class SessionViewModel(
     val ui: StateFlow<RunnerUi?> = _ui.asStateFlow()
 
     private val startedAtEpochMs = wallClock()
+    private val cues = SpeechCues()
+    // Persisted per exerciseId; only used to merge both fields into one saved override.
     private val repOverride = mutableMapOf<String, Double>()
     private val restOverride = mutableMapOf<String, Int>()
     private var lastRepAtPhaseMs = 0L
@@ -129,7 +132,8 @@ class SessionViewModel(
         // During the REST before a different item, the pace applies to that upcoming item.
         val item = SessionText.paceTarget(e.state)?.item ?: return
         if (item.exercise.kind != ExerciseKind.REPS) return
-        val next = SessionText.stepRep(repSecondsFor(item), delta)
+        // The engine's own PlanItem, so a repeated exercise shows the value this index really uses.
+        val next = SessionText.stepRep(item.repSeconds, delta)
         repOverride[item.exercise.id] = next
         e.setRepSeconds(next)
         persist(item.exercise.id) { it.copy(repSeconds = next) }
@@ -139,7 +143,7 @@ class SessionViewModel(
     fun changeRestSeconds(delta: Int) {
         val e = engine ?: return
         val item = e.state.item ?: return
-        val next = SessionText.stepRest(restSecondsFor(item), delta)
+        val next = SessionText.stepRest(item.restSeconds, delta)
         restOverride[item.exercise.id] = next
         e.setRestSeconds(next)
         persist(item.exercise.id) { it.copy(restSeconds = next) }
@@ -149,17 +153,17 @@ class SessionViewModel(
     /** True while ending would throw away an active session (used for the confirm dialog). */
     val isRunning: Boolean get() = engine?.state?.phase?.let { it != Phase.DONE } ?: false
 
-    /** Called from "Done": makes sure the result is written before navigating away. */
-    suspend fun finish() {
-        val e = engine ?: return
-        if (e.state.phase == Phase.DONE) save(completed = SessionText.completed(ExerciseLogs.mergeSides(e.logs())))
+    /** Called from "Done": true once the result is written, so the screen may navigate away. */
+    suspend fun finish(): Boolean {
+        val e = engine ?: return true
+        return if (e.state.phase == Phase.DONE) save(completed = SessionText.completed(merged(e))) else true
     }
 
-    /** Ending early: record a partial result only if at least one set was done. */
-    suspend fun endEarly() {
-        val e = engine ?: return
+    /** Ending early: record a partial result only if at least one set was done. False if that save failed. */
+    suspend fun endEarly(): Boolean {
+        val e = engine ?: return true
         if (e.state.phase == Phase.DONE) return finish()
-        if (SessionText.worthRecordingEarly(e.logs())) save(completed = false)
+        return if (SessionText.worthRecordingEarly(e.logs())) save(completed = false) else true
     }
 
     override fun onCleared() {
@@ -184,22 +188,25 @@ class SessionViewModel(
             }
         }
         // State follows every event; speech only the latest ones, so a burst is not read out.
-        for (event in SpeechBatch.latestOnly(events)) {
-            SpeechScript.forEvent(event)?.let { voice.speak(it.text, it.flush) }
-        }
+        for (u in cues.utterances(events, e.state)) voice.speak(u.text, u.flush)
+        // The closing line comes from the summary, so it matches the screen.
+        if (EngineEvent.Finished in events) summary?.let { voice.speak(it.spoken, flush = false) }
     }
 
     private fun onFinished(e: SessionEngine) {
-        summary = SessionText.summary(ExerciseLogs.mergeSides(e.logs()), e.state.sessionElapsedMs, ExerciseLogs.exerciseCount(plan))
+        summary = SessionText.summary(merged(e), e.state.sessionElapsedMs, ExerciseLogs.exerciseCount(plan))
         // Save as soon as the session ends, so the result survives even if "Done" is never tapped.
-        viewModelScope.launch { save(completed = SessionText.completed(ExerciseLogs.mergeSides(e.logs()))) }
+        viewModelScope.launch { save(completed = SessionText.completed(merged(e))) }
     }
 
-    private suspend fun save(completed: Boolean) {
-        val e = engine ?: return
-        val d = data ?: return
-        saveLock.withLock {
-            if (saved) return
+    private fun merged(e: SessionEngine) = ExerciseLogs.mergeSides(plan, e.logs())
+
+    /** True once the result is durably saved (now or earlier). */
+    private suspend fun save(completed: Boolean): Boolean {
+        val e = engine ?: return false
+        val d = data ?: return false
+        return saveLock.withLock {
+            if (saved) return@withLock true
             val result = SessionResult(
                 id = UUID.randomUUID().toString(),
                 programmeId = d.bundle.programme.id,
@@ -208,7 +215,7 @@ class SessionViewModel(
                 finishedAtEpochMs = wallClock(),
                 activeSeconds = (e.state.sessionElapsedMs / 1000).toInt(),
                 completed = completed,
-                exercises = ExerciseLogs.mergeSides(e.logs()),
+                exercises = merged(e),
             )
             try {
                 // Only a durable write counts: on failure "Done" retries (writeError shows why).
@@ -216,6 +223,7 @@ class SessionViewModel(
             } catch (t: Exception) {
                 Log.e(TAG, "Could not save the session result", t)
             }
+            saved
         }
     }
 
@@ -230,18 +238,15 @@ class SessionViewModel(
         }
     }
 
-    private fun repSecondsFor(item: PlanItem) = repOverride[item.exercise.id] ?: item.repSeconds
-    private fun restSecondsFor(item: PlanItem) = restOverride[item.exercise.id] ?: item.restSeconds
-
     private fun publish() {
         val e = engine ?: return
         val s = e.state
         _engineState.value = s
         if (s.phase == Phase.DONE && summary == null) {
-            summary = SessionText.summary(ExerciseLogs.mergeSides(e.logs()), s.sessionElapsedMs, ExerciseLogs.exerciseCount(plan))
+            summary = SessionText.summary(merged(e), s.sessionElapsedMs, ExerciseLogs.exerciseCount(plan))
         }
         val item = s.item
-        val repSeconds = item?.let(::repSecondsFor) ?: 0.0
+        val repSeconds = item?.repSeconds ?: 0.0
         val fraction = if (s.phase == Phase.WORK && item?.exercise?.kind == ExerciseKind.REPS && repSeconds > 0) {
             if (s.currentRep >= s.targetReps) 1f
             else ((s.phaseElapsedMs - lastRepAtPhaseMs) / (repSeconds * 1000)).toFloat().coerceIn(0f, 1f)
@@ -250,10 +255,11 @@ class SessionViewModel(
         _ui.value = RunnerUi(
             title = session?.title.orEmpty(),
             engine = s,
+            exerciseCounter = SessionText.exerciseCounter(plan, s),
             repFraction = fraction,
-            repSeconds = pace?.item?.let(::repSecondsFor) ?: 0.0,
+            repSeconds = pace?.item?.repSeconds ?: 0.0,
             pace = pace,
-            restSeconds = item?.let(::restSecondsFor) ?: 0,
+            restSeconds = item?.restSeconds ?: 0,
             muted = voice.muted,
             summary = summary,
         )
