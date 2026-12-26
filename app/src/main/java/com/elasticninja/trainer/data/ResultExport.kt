@@ -27,6 +27,9 @@ object ResultExport {
     const val MAX_ID_LENGTH = 64
     const val DAY_MS = 24L * 60 * 60 * 1000
     const val MAX_ACTIVE_SECONDS = 24 * 60 * 60
+    const val MAX_SETS = 1_000
+    const val MAX_REPS = 100_000
+    const val MAX_WORK_SECONDS = 24 * 60 * 60
     private val ID_PATTERN = Regex("^[A-Za-z0-9._:-]{1,$MAX_ID_LENGTH}$")
 
     /** A result left out locally; [reason] is a machine code, never the result's content. */
@@ -49,6 +52,9 @@ object ResultExport {
         r.exercises.size > MAX_EXERCISES -> "too_many_exercises"
         r.exercises.any { !ID_PATTERN.matches(it.exerciseId) } -> "bad_exercise_id"
         r.exercises.any { it.setsCompleted < 0 || it.repsCompleted < 0 || it.workSeconds < 0 } -> "negative_number"
+        r.exercises.any { it.setsCompleted > MAX_SETS } -> "sets_too_large"
+        r.exercises.any { it.repsCompleted > MAX_REPS } -> "reps_too_large"
+        r.exercises.any { it.workSeconds > MAX_WORK_SECONDS } -> "work_seconds_too_large"
         else -> null
     }
 
@@ -84,7 +90,10 @@ object ResultExport {
         return UploadPlan(batches, rejected)
     }
 
-    /** Test/export only (keep-list shape, no local checks); upload code must use [toUploadBatches]. */
+    /**
+     * Test/export only (keep-list shape, no local checks). Upload code must use UploadPrep.prepare (via
+     * AppContainer.prepareUpload), which swaps imported ids before calling [toUploadBatches] (D28).
+     */
     fun toUploadJson(results: List<SessionResult>): String = JsonArray(results.map(::resultJson)).toString()
 
     private fun body(objects: List<JsonObject>): String = JsonObject(mapOf("results" to JsonArray(objects))).toString()

@@ -1,6 +1,7 @@
 package com.elasticninja.trainer.data
 
 import com.elasticninja.trainer.upload.OutboxStore
+import com.elasticninja.trainer.upload.UploadIdStore
 import com.elasticninja.trainer.upload.UploadSettingsStore
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
@@ -74,12 +75,18 @@ class BackupRulesTest {
         val r = root("data_extraction_rules.xml")
         val all = rules(root("backup_rules.xml"), "include") + rules(root("backup_rules.xml"), "exclude") +
             rules(r, "include") + rules(r, "exclude")
-        val banned = listOf(OutboxStore.DIR, OutboxStore.FILE, UploadSettingsStore.DIR, UploadSettingsStore.FILE, "no_backup")
+        val banned = listOf(OutboxStore.DIR, OutboxStore.FILE, UploadSettingsStore.DIR, UploadSettingsStore.FILE, UploadIdStore.FILE, "no_backup")
         all.forEach { rule ->
             val path = rule.substringAfter(':').trimStart('/', '.')
             banned.forEach { assertFalse("$rule names $it", path.startsWith(it) || path.contains("/$it")) }
             assertEquals("only filesDir is backed up", "file", rule.substringBefore(':'))
         }
+    }
+
+    /** D28: the upload id table is phone-only, under noBackupFilesDir/upload/. */
+    @Test fun uploadIdTableIsUnderNoBackup() {
+        val app = File("src/main/java/com/elasticninja/trainer/TrainerApplication.kt").readText()
+        assertTrue(app.contains("UploadIdStore(UploadIdStore.location(app.noBackupFilesDir, app.filesDir))"))
     }
 
     @Test fun manifestAllowsBackupWithBothRuleFiles() {
