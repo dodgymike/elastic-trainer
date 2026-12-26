@@ -21,7 +21,7 @@
     <string name="home_week_prev">Previous week</string>
     <string name="home_week_next">Next week</string>
     <string name="home_day_short_today">Today</string>
-    <string name="home_day_short_minutes">%1$s · about %2$d min</string>
+    <string name="home_day_short_minutes">%1$s · about %2$d\u00A0min</string>
     <string name="home_count">%1$d of %2$d days done</string>
     <string name="home_count_ready">%1$d of %2$d days done. Ready to ride from %3$s</string>
     <string name="home_count_all">All %1$d days done. Go ride.</string>
@@ -66,7 +66,7 @@
     <string name="home_timer_finished_ticked">Done. Ticked off.</string>
     <string name="home_timer_finished">Finished</string>
     <string name="home_timer_rep">Rep %1$d of %2$d</string>
-    <string name="home_timer_rep_of">of %1$d</string>
+    <string name="home_timer_rep_of">of\u00A0%1$d</string>
     <string name="home_timer_step_left">%1$s left</string>
     <string name="home_timer_elapsed">Elapsed</string>
     <string name="home_timer_left">Left</string>
@@ -75,14 +75,14 @@
         <item quantity="other">Save %1$d seconds</item>
     </plurals>
     <string name="home_timer_pace">Seconds per rep</string>
-    <string name="home_timer_pace_value">%1$s s</string>
+    <string name="home_timer_pace_value">%1$s\u00A0s</string>
     <string name="home_timer_pace_less">Faster</string>
     <string name="home_timer_pace_more">Slower</string>
     <string name="home_timer_rest">Rest</string>
-    <string name="home_timer_rest_value">%1$d s</string>
+    <string name="home_timer_rest_value">%1$d\u00A0s</string>
     <string name="home_timer_rest_less">Less rest</string>
     <string name="home_timer_rest_more">More rest</string>
-    <string name="home_timer_settings_compact">%1$s s per rep · %2$d s rest</string>
+    <string name="home_timer_settings_compact">%1$s\u00A0s per rep · %2$d\u00A0s rest</string>
     <string name="home_timer_settings_hide">Hide pace and rest</string>
     <string name="home_timer_seconds_left">%1$s left in this step</string>
     <string name="home_timer_seconds_counted">Elapsed %1$s</string>
