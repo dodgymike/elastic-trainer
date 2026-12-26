@@ -65,10 +65,10 @@ class BackupRulesTest {
         }
     }
 
-    /** D28: the upload id table is phone-only, under noBackupFilesDir. */
+    /** D28: the upload id table is phone-only, under noBackupFilesDir/upload/. */
     @Test fun uploadIdTableIsUnderNoBackup() {
         val app = File("src/main/java/com/elasticninja/trainer/TrainerApplication.kt").readText()
-        assertTrue(app.contains("UploadIdStore(File(app.noBackupFilesDir, UploadIdStore.FILE))"))
+        assertTrue(app.contains("UploadIdStore(UploadIdStore.location(app.noBackupFilesDir, app.filesDir))"))
     }
 
     @Test fun manifestAllowsBackupWithBothRuleFiles() {

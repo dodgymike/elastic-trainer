@@ -17,10 +17,21 @@ import kotlinx.serialization.Serializable
 
 /**
  * Which programmes upload their own ids (D28): only built-in ones ([builtInIds]) that no imported plan has ever used.
- * An import may reuse a built-in id (the validator allows any plain id), so [importedIds] wins.
+ * An import may reuse a built-in id (the validator allows any plain id), so [importedIds] wins. Without an intact
+ * record of imported ids ([recordIntact] false) nothing counts as built in: fail closed.
  */
-class ProgrammeOrigin(private val builtInIds: Set<String>, private val importedIds: Set<String>) {
-    fun isBuiltIn(programmeId: String): Boolean = programmeId in builtInIds && programmeId !in importedIds
+class ProgrammeOrigin(
+    private val builtInIds: Set<String>,
+    private val importedIds: Set<String>,
+    private val recordIntact: Boolean = true,
+) {
+    fun isBuiltIn(programmeId: String): Boolean = recordIntact && programmeId in builtInIds && programmeId !in importedIds
+
+    companion object {
+        /** From the saved [table] plus [alsoImported] (e.g. the current v1 bundle when it came from an import). */
+        fun of(builtInIds: Set<String>, table: UploadIdTable, alsoImported: Set<String> = emptySet()) =
+            ProgrammeOrigin(builtInIds, table.imported + alsoImported, recordIntact = !table.recordLost)
+    }
 }
 
 /** The phone-only table: programme ids seen as imported, and per imported programme its id swaps. */
@@ -31,6 +42,8 @@ data class UploadIdTable(
     val programmes: Map<String, String> = emptyMap(),
     /** Original programme id -> (original session or exercise id -> random id). */
     val items: Map<String, Map<String, String>> = emptyMap(),
+    /** Set when an unreadable table was set aside: which ids were imported is unknown until "Clear all". */
+    val recordLost: Boolean = false,
 )
 
 /**
@@ -88,11 +101,19 @@ object UploadPrep {
 }
 
 /**
- * The [UploadIdTable] in [file], normally noBackupFilesDir/[FILE]: on a new phone fresh random ids are fine, so it is
- * never backed up. Atomic writes; an unreadable file starts a fresh table.
+ * The [UploadIdTable] in [file], normally noBackupFilesDir/upload/[FILE] ([location]): on a new phone fresh random ids
+ * are fine, so it is never backed up. Atomic writes. An undecodable file is quarantined and replaced by a table marked
+ * [UploadIdTable.recordLost] (fail closed); a file that can't be read right now throws, so nothing is prepared.
  */
-class UploadIdStore(private val file: File, fileOps: FileOps = RealFileOps) {
-    private val files = AtomicFiles(fileOps, File(file.absoluteFile.parentFile, "tmp"))
+class UploadIdStore(
+    private val file: File,
+    fileOps: FileOps = RealFileOps,
+    private val nowMs: () -> Long = System::currentTimeMillis,
+) {
+    private val dir get() = file.absoluteFile.parentFile
+    private val tmpDir get() = File(dir, TMP_DIR)
+    private val quarantineDir get() = File(dir, QUARANTINE_DIR)
+    private val files = AtomicFiles(fileOps, File(file.absoluteFile.parentFile, TMP_DIR))
     private val mutex = Mutex()
 
     suspend fun table(): UploadIdTable = io { read() }
@@ -103,7 +124,7 @@ class UploadIdStore(private val file: File, fileOps: FileOps = RealFileOps) {
         if (programmeId !in t.imported) write(t.copy(imported = t.imported + programmeId))
     }
 
-    /** [UploadPrep.prepare] with the table loaded and new ids saved first; a failed save throws, so nothing is sent. */
+    /** [UploadPrep.prepare] with the table loaded and new ids saved first; a failed read or save throws, so nothing is sent. */
     suspend fun prepare(results: List<SessionResult>, origin: (UploadIdTable) -> ProgrammeOrigin, nowMs: Long): ResultExport.UploadPlan = io {
         val ids = UploadIdMap(read())
         val plan = UploadPrep.prepare(results, ids, origin(ids.table), nowMs)
@@ -111,16 +132,34 @@ class UploadIdStore(private val file: File, fileOps: FileOps = RealFileOps) {
         plan
     }
 
-    /** "Clear all progress": the table goes with the results. True when the file is gone. */
-    suspend fun clear(): Boolean = io { runCatching { files.delete(file) }.getOrDefault(false) }
-
-    private fun read(): UploadIdTable {
-        if (!file.exists()) return UploadIdTable()
-        return runCatching { AppJson.decodeFromString(UploadIdTable.serializer(), files.readText(file)) }.getOrDefault(UploadIdTable())
+    /** "Clear all progress": the table and its temp and quarantined copies go with the results. True when all are gone. */
+    suspend fun clear(): Boolean = io {
+        val temps = tmpDir.listFiles { f -> f.isFile && f.name.startsWith(FILE) }.orEmpty().toList()
+        (temps + quarantined() + file).map { runCatching { files.delete(it) }.getOrDefault(false) }.all { it }
     }
 
+    private fun read(): UploadIdTable {
+        // A set-aside copy without a new table (its write failed) still means the record was lost.
+        if (!file.exists()) return UploadIdTable(recordLost = quarantined().isNotEmpty())
+        val text = try {
+            if (file.length() > MAX_FILE_BYTES) null else files.readText(file)
+        } catch (e: java.io.IOException) {
+            throw java.io.IOException("Upload id table unreadable", e)
+        } catch (e: SecurityException) {
+            throw java.io.IOException("Upload id table unreadable", e)
+        }
+        val decoded = text?.let { runCatching { AppJson.decodeFromString(UploadIdTable.serializer(), it) }.getOrNull() }
+        if (decoded != null) return decoded
+        AtomicFiles.quarantine(file, quarantineDir, nowMs())
+        if (file.exists()) throw java.io.IOException("Upload id table could not be set aside")
+        return UploadIdTable(recordLost = true).also { write(it) }
+    }
+
+    private fun quarantined(): List<File> =
+        quarantineDir.listFiles { f -> f.isFile && f.name.startsWith("$FILE.corrupt-") }.orEmpty().toList()
+
     private fun write(t: UploadIdTable) {
-        file.absoluteFile.parentFile?.mkdirs()
+        dir?.mkdirs()
         files.write(file, AppJson.encodeToString(UploadIdTable.serializer(), t))
     }
 
@@ -128,5 +167,13 @@ class UploadIdStore(private val file: File, fileOps: FileOps = RealFileOps) {
 
     companion object {
         const val FILE = "upload-ids.json"
+        const val TMP_DIR = "tmp"
+        const val QUARANTINE_DIR = "quarantine"
+        /** Thousands of ids are well under this. */
+        const val MAX_FILE_BYTES = 2L * 1024 * 1024
+
+        /** noBackupFilesDir/upload/[FILE], next to the upload switch; never under [filesDir]. */
+        fun location(noBackupDir: File, filesDir: File): File =
+            File(noBackupChild(noBackupDir, filesDir, UploadSettingsStore.DIR), FILE)
     }
 }

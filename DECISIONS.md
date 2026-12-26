@@ -523,7 +523,8 @@ Numbered, dated, append-only.
     author; built-in programmes upload their fixed codes. Not yet implemented (its own task).
   - (2026-12-26, ET-61) Code: `upload/UploadIds.kt`. `UploadPrep.prepare` (via `UploadIdStore.prepare`) swaps ids
     with `UploadIdMap` ("x-" + 22 base64url chars, per programme) then batches; `ProgrammeOrigin.isBuiltIn` treats a
-    built-in id that any import has used as imported. The table is in noBackupFilesDir and "Clear all" deletes it.
+    built-in id that any import has used as imported. The table is in noBackupFilesDir/upload/ and "Clear all" deletes it.
+    If the table is undecodable it is quarantined and nothing counts as built in until "Clear all" (fail closed).
   - Signing in uploads nothing: a separate "Upload my results" switch in Settings, off by default, turns uploads on.
   - Results queued for a signed-out account, or one the server reports deleted, stay on the phone 30 days, then
     are wiped (at once when the server says the account is gone).

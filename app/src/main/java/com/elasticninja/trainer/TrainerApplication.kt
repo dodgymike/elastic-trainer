@@ -64,7 +64,7 @@ class AppContainer(context: Context) {
     val uploadSettings = UploadSettingsStore(UploadSettingsStore.location(app.noBackupFilesDir, app.filesDir))
 
     /** Random ids for imported plans' ids before upload (D28); phone-only, so outside backed-up storage. */
-    val uploadIds = UploadIdStore(File(app.noBackupFilesDir, UploadIdStore.FILE))
+    val uploadIds = UploadIdStore(UploadIdStore.location(app.noBackupFilesDir, app.filesDir))
 
     /**
      * Upload bodies for [results] with imported plans' ids swapped (D28). Built in: the 28-day and 5-week plans, unless
@@ -74,7 +74,7 @@ class AppContainer(context: Context) {
         val data = repository.data.filterNotNull().first()
         val current = setOfNotNull(data.bundle.programme.id.takeIf { data.user.importId.isNotEmpty() })
         val builtIn = withContext(Dispatchers.IO) { setOfNotNull(designer?.programme?.id, ProgrammeCatalog.FIVE_WEEK_ID) }
-        return uploadIds.prepare(results, { ProgrammeOrigin(builtIn, it.imported + current) }, nowMs)
+        return uploadIds.prepare(results, { ProgrammeOrigin.of(builtIn, it, current) }, nowMs)
     }
 
     /** The 28-day designer programme, or null in a build without the handover (then only the 5-week plan exists). */

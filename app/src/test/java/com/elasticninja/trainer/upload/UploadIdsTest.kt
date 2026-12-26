@@ -1,7 +1,9 @@
 package com.elasticninja.trainer.upload
 
 import com.elasticninja.trainer.data.AppJson
+import com.elasticninja.trainer.data.FileOps
 import com.elasticninja.trainer.data.FileTrainerRepository
+import com.elasticninja.trainer.data.RealFileOps
 import com.elasticninja.trainer.data.ProgrammeCatalog
 import com.elasticninja.trainer.data.ProgrammeStore
 import com.elasticninja.trainer.data.TestFixtures
@@ -143,5 +145,61 @@ class UploadIdsTest {
         assertTrue(clearAllProgress(store, repo, confirm = true, uploadIds = ids))
         assertFalse(file.exists())
         assertEquals(UploadIdTable(), ids.table())
+    }
+
+    // --- fail closed when the record of imported ids is lost ---
+
+    private val tableFile get() = File(File(dir, "upload"), UploadIdStore.FILE)
+    private fun quarantined() = File(tableFile.parentFile, UploadIdStore.QUARANTINE_DIR).listFiles().orEmpty().map { it.name }
+    private val builtInResult = result("r1", "d28", "day-1", "e1")
+
+    @Test fun aLostRecordMakesNothingBuiltIn() {
+        val lost = ProgrammeOrigin.of(builtIn, UploadIdTable(recordLost = true))
+        builtIn.forEach { assertFalse(it, lost.isBuiltIn(it)) }
+        assertTrue(ProgrammeOrigin.of(builtIn, UploadIdTable()).isBuiltIn("d28"))
+        assertFalse(ProgrammeOrigin.of(builtIn, UploadIdTable(), setOf("d28")).isBuiltIn("d28"))
+    }
+
+    @Test fun aCorruptTableIsSetAsideAndFailsClosedUntilClearAll() = runTest {
+        tableFile.parentFile.mkdirs()
+        tableFile.writeText("{not json")
+        val store = UploadIdStore(tableFile, nowMs = { 42L })
+        val origin = { t: UploadIdTable -> ProgrammeOrigin.of(builtIn, t) }
+        val body = store.prepare(listOf(builtInResult), origin, now).batches.single().body
+        listOf("d28", "day-1", "e1").forEach { assertFalse(it, body.contains("\"$it\"")) }
+        assertEquals(listOf("${UploadIdStore.FILE}.corrupt-42"), quarantined())
+        assertTrue("still lost after a reload", UploadIdStore(tableFile).table().recordLost)
+        assertTrue(store.clear())
+        assertEquals(emptyList<String>(), quarantined())
+        assertFalse(store.table().recordLost)
+        assertTrue(store.prepare(listOf(builtInResult), origin, now).batches.single().body.contains("\"programmeId\":\"d28\""))
+    }
+
+    @Test fun anOversizeTableIsSetAsideToo() = runTest {
+        tableFile.parentFile.mkdirs()
+        tableFile.writeText(" ".repeat((UploadIdStore.MAX_FILE_BYTES + 1).toInt()))
+        assertTrue(UploadIdStore(tableFile).table().recordLost)
+        assertEquals(1, quarantined().size)
+    }
+
+    @Test fun aSetAsideCopyWithoutANewTableStillCountsAsLost() = runTest {
+        val q = File(tableFile.parentFile, UploadIdStore.QUARANTINE_DIR).apply { mkdirs() }
+        File(q, "${UploadIdStore.FILE}.corrupt-7").writeText("x")
+        assertFalse(tableFile.exists())
+        assertTrue(UploadIdStore(tableFile).table().recordLost)
+    }
+
+    @Test fun aTableThatCannotBeReadNowStopsPreparingAndIsKept() = runTest {
+        tableFile.parentFile.mkdirs()
+        tableFile.writeText(AppJson.encodeToString(UploadIdTable.serializer(), UploadIdTable(imported = setOf("d28"))))
+        val failing = object : FileOps by RealFileOps {
+            override fun readText(file: File): String = throw java.io.IOException("busy")
+        }
+        val store = UploadIdStore(tableFile, failing)
+        val thrown = runCatching { store.prepare(listOf(builtInResult), { ProgrammeOrigin.of(builtIn, it) }, now) }.exceptionOrNull()
+        assertTrue(thrown is java.io.IOException)
+        assertTrue(tableFile.exists())
+        assertEquals(emptyList<String>(), quarantined())
+        assertEquals(setOf("d28"), UploadIdStore(tableFile).table().imported)
     }
 }
