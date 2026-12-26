@@ -21,3 +21,8 @@ Numbered, dated, append-only.
   user override > session item > exercise default (sets/reps/hold stay item > default). Requirement (e)
   is "allow me to set the rest timing", and the engine agent found that item rest silently overrode
   the saved setting.
+- **D8 (2026-12-26) The repo uses SHA-256 object IDs.** The user created the GitHub repo as SHA-256,
+  which can't accept pushes from a SHA-1 repo. The local history (36 commits) was rebuilt with
+  fast-export/fast-import, and every commit pair was verified identical (metadata, parents, file
+  bytes). `docs/sha1-to-sha256.tsv` maps the old ids still cited in older messages, AGENT_LOG and
+  Spec Server notes. The SHA-1 backup (bundle + .git) is in ~/source/elastic-trainer-sha1-backup/.
