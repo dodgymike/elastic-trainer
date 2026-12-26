@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -56,6 +57,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.elasticninja.trainer.R
+import com.elasticninja.trainer.data.handover.PoseFrame
 import com.elasticninja.trainer.timer.TimerService
 import com.elasticninja.trainer.timer.TimerState
 import com.elasticninja.trainer.ui.theme.TrainerColors
@@ -91,10 +93,11 @@ private enum class Ask { NONE, END, RESTART }
 
 /**
  * The timer panel of a whole-day run (D22): the exercise's place and name come first, then its timer, its tip and the
- * whole session's time. Controls go to TimerService, which keeps the run going with the screen locked.
+ * whole session's time. Controls go to TimerService, which keeps the run going with the screen locked. [frames] is the
+ * current exercise's figure (the next one, still, during a get-ready), moving with the timer (D26).
  */
 @Composable
-fun DayRunPanel(timer: TimerState, keepScreenOn: Boolean, modifier: Modifier = Modifier) {
+fun DayRunPanel(timer: TimerState, keepScreenOn: Boolean, modifier: Modifier = Modifier, frames: List<PoseFrame>? = null) {
     val ui = DayRunPanelModel.from(timer) ?: return
     val item = TimerPanelModel.from(timer) // the exercise's own pace and rest steppers
     val context = LocalContext.current
@@ -139,7 +142,7 @@ fun DayRunPanel(timer: TimerState, keepScreenOn: Boolean, modifier: Modifier = M
         if (landscape) {
             Row(Modifier.weight(1f, fill = false).padding(end = 12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Figures(ui, compact)
+                    Figures(ui, compact) { PanelFigure(frames, timer) }
                 }
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (ui.phase == DayRunPhase.EXERCISE) key(ui.number) { Adjusters(item) }
@@ -150,7 +153,7 @@ fun DayRunPanel(timer: TimerState, keepScreenOn: Boolean, modifier: Modifier = M
             Column(
                 Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(end = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) { Figures(ui, compact) }
+            ) { Figures(ui, compact) { PanelFigure(frames, timer) } }
             Column(Modifier.padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 // Keyed per exercise, so a new exercise's values never speak as if a stepper was pressed.
                 if (ui.phase == DayRunPhase.EXERCISE) key(ui.number) { Adjusters(item) }
@@ -185,7 +188,7 @@ fun DayRunPanel(timer: TimerState, keepScreenOn: Boolean, modifier: Modifier = M
 }
 
 @Composable
-private fun ColumnScope.Figures(ui: DayRunUi, compact: Boolean) {
+private fun ColumnScope.Figures(ui: DayRunUi, compact: Boolean, figure: @Composable () -> Unit) {
     val color = if (ui.paused) OnInkMuted else OnInk
     if (ui.paused) Text(
         stringResource(R.string.home_timer_paused).uppercase(),
@@ -215,7 +218,10 @@ private fun ColumnScope.Figures(ui: DayRunUi, compact: Boolean) {
     }
     Bar(ui.progress)
     ui.tip?.let { Text(it, color = OnInk, style = MaterialTheme.typography.bodyLarge) }
-    Session(ui, compact)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) { Session(ui, compact) }
+        figure()
+    }
 }
 
 /** The big figure (rep or seconds left) and the step line, without a live region of its own. */

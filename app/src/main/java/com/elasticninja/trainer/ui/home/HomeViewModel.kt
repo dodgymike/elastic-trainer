@@ -29,6 +29,7 @@ import com.elasticninja.trainer.domain.progress.TestScores
 import com.elasticninja.trainer.model.TimingOverride
 import com.elasticninja.trainer.timer.TimerHub
 import com.elasticninja.trainer.timer.TimerState
+import com.elasticninja.trainer.ui.components.TimerItemRef
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import java.time.LocalDate
@@ -340,6 +341,18 @@ class HomeViewModel(
 
     /** The screen showed "Saved" and closed the timer. */
     fun consumeTestSaved() = _testSave.update { it.copy(savedSeconds = null) }
+
+    /**
+     * The day item [t] runs (a day run's current or next one), for the panel's figure (D26); null for a run this
+     * view model did not start (e.g. after a process restart).
+     */
+    fun timerItem(t: TimerState): TimerItemRef? {
+        activeRun?.takeIf { it.tag == t.tag }?.let { r ->
+            val position = t.snapshot.chain?.position?.takeIf { it >= 0 } ?: return null
+            return TimerItemRef(r.programmeId, r.dayIndex, position)
+        }
+        return activeTimer?.takeIf { it.tag == t.tag }?.let { TimerItemRef(it.programmeId, it.dayIndex, it.position) }
+    }
 
     /** Ticks the started item when its own run (same tag) finishes, as on the page. */
     private fun onTimerState(t: TimerState?) {

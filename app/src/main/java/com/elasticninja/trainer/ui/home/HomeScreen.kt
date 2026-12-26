@@ -42,6 +42,7 @@ import com.elasticninja.trainer.R
 import com.elasticninja.trainer.timer.NotificationPermission
 import com.elasticninja.trainer.timer.TimerHub
 import com.elasticninja.trainer.timer.TimerService
+import com.elasticninja.trainer.ui.components.itemFigure
 import com.elasticninja.trainer.ui.theme.TrainerColors
 import kotlinx.coroutines.launch
 
@@ -120,6 +121,7 @@ fun HomeScreen(vm: HomeViewModel, onSelectionChanged: () -> Unit, initialTab: Ho
                 tickedOff = timer?.tag?.let { it.isNotEmpty() && it == tickedTag } == true,
                 saveState = testSave,
                 onSaveTest = { seconds -> vm.saveTimerTest(seconds) },
+                figure = { t -> ready?.let { u -> itemFigure(u.programme, u.loaded.poses, u.mode, vm.timerItem(t)) } },
             )
         },
     ) { bottom ->

@@ -26,6 +26,7 @@ import com.elasticninja.trainer.R
 import com.elasticninja.trainer.data.PainAdviceLine
 import com.elasticninja.trainer.data.PainCopy
 import com.elasticninja.trainer.data.handover.HandoverPoses
+import com.elasticninja.trainer.data.handover.PoseFrame
 import com.elasticninja.trainer.domain.progress.Achievements
 import com.elasticninja.trainer.domain.progress.PainLog
 import com.elasticninja.trainer.domain.progress.ProgressState
@@ -40,7 +41,9 @@ import com.elasticninja.trainer.model.v2.Programme
 import com.elasticninja.trainer.model.v2.how
 import com.elasticninja.trainer.timer.TimerState
 import com.elasticninja.trainer.ui.components.AchievementsSection
+import com.elasticninja.trainer.ui.components.DiagramMotion
 import com.elasticninja.trainer.ui.components.ExerciseDiagram
+import com.elasticninja.trainer.ui.components.MovingFigure
 import com.elasticninja.trainer.ui.components.PainAdviceBanner
 import com.elasticninja.trainer.ui.components.PainLogCard
 import com.elasticninja.trainer.ui.components.PainStopAnnouncer
@@ -59,11 +62,16 @@ typealias ProgressEdit = ((ProgressState) -> ProgressState) -> Unit
 /**
  * ET-38: ui/components/ExerciseDiagram for [diagramKey] (gym variant in GYM mode), static. Decorative for TalkBack:
  * the card already names the exercise and the pose has no words. [label] is kept for the hosts' call shape.
+ * With [motion] (from FigureMotion.from on this exercise's running timer) it moves instead, one cell (D26).
  */
 @Composable
-fun DiagramSlot(diagramKey: String, mode: Mode, poses: HandoverPoses?, label: String, modifier: Modifier = Modifier) {
+fun DiagramSlot(
+    diagramKey: String, mode: Mode, poses: HandoverPoses?, label: String, modifier: Modifier = Modifier,
+    motion: DiagramMotion? = null,
+) {
     val frames = diagramFor(poses, diagramKey, mode) ?: return
-    ExerciseDiagram(frames, modifier, animate = false, contentDescription = null)
+    if (motion != null) MovingFigure(frames, motion, modifier, size = 160.dp)
+    else ExerciseDiagram(frames, modifier, animate = false, contentDescription = null)
 }
 
 /** ET-39's trail map; the rider position is computed inside. Capped at its default 260dp height. */
@@ -128,7 +136,10 @@ fun PainLogSlot(copy: PainCopy?, state: ProgressState, day: Day, onEdit: Progres
     }
 }
 
-/** ET-42: the timer panel over the screen while [timer] is open (from TimerHub.state). [keepScreenOn] is ET-44's toggle. */
+/**
+ * ET-42: the timer panel over the screen while [timer] is open (from TimerHub.state). [keepScreenOn] is ET-44's toggle.
+ * [figure] gives the pose frames of the exercise the timer runs (a day run's current or next one), or null (D26).
+ */
 @Composable
 fun TimerPanelSlot(
     timer: TimerState?,
@@ -137,11 +148,13 @@ fun TimerPanelSlot(
     tickedOff: Boolean = false,
     saveState: TimerSaveState = TimerSaveState(),
     onSaveTest: (Int) -> Unit = {},
+    figure: (TimerState) -> List<PoseFrame>? = { null },
 ) {
     val chain = timer?.snapshot?.chain
+    val frames = timer?.let(figure)
     // A whole-day run (D22) has its own panel: the exercise's place and name first, and a summary at the end.
-    if (chain != null) DayRunPanel(timer, keepScreenOn, modifier)
-    else if (timer != null) TimerPanel(timer, keepScreenOn, tickedOff, saveState, onSaveTest, modifier)
+    if (chain != null) DayRunPanel(timer, keepScreenOn, modifier, frames)
+    else if (timer != null) TimerPanel(timer, keepScreenOn, tickedOff, saveState, onSaveTest, modifier, frames)
 }
 
 /** The score table; nothing when the programme has no tests. */

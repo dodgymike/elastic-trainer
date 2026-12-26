@@ -360,3 +360,27 @@ Numbered, dated, append-only.
     when one label wraps.
   - Not unit-tested: the per-timer reset of a stepper's live region (`key(timer.tag)`) is Compose state and the
     project has no Compose UI test setup, so it is left to review.
+- **D26 (2026-12-26) The exercise figure moves while its timer runs (ET-55).** The owner asked for the figures to
+  be animated while exercising. Both timer panels now show the running exercise's figure beside the totals row
+  (the single panel's elapsed/left, the day run's session line), the row with room to spare.
+  - What it does comes from the timer snapshot alone (`FigureMotion.from`, pure and unit-tested): a rep work step
+    goes frame 1 -> 2 -> 1 once per rep at the rep pace, restarting at frame 1 on each counted rep (the service
+    publishes at every count), so the count lands on frame 1 and a pace change goes on from the current pose at the
+    new rate. A late count holds the figure on frame 1 rather than starting a rep early. Timed work with two
+    frames loops every 1.8 s; with one frame it is treated as a hold (the data has no other hold signal) and
+    swells 3% over 2.4 s. Get-ready, rest, switch, easy, a day run's get-ready (the next exercise's figure) and
+    the end show frame 1 still; paused or not yet started freezes the pose where it is.
+  - Two frames with the same shapes, joints, inks and fills morph joint by joint (`DiagramMorph`); any other pair
+    cross-fades in the middle fifth of the move. The cycle eases in and out ((1 - cos 2πp) / 2).
+  - Performance: the phase is a float state read only in draw and advanced by `withFrameNanos` while the motion
+    runs and the screen is started (lifecycle STARTED), so the panel does not recompose per frame and nothing is
+    drawn with the screen locked. Coming back mid-rep re-syncs at the next count.
+  - Size (`FigureSizing`): one 96dp cell; 64dp in landscape, on a short screen or from font 1.5 on 400dp and
+    wider; hidden from font 1.5 under 400dp wide and in landscape at font 1.5, where the controls need the room.
+  - "Remove animations" (animator scale 0) shows the frames still, side by side and smaller. The figure is
+    decorative (no description, no live region), since the panel already names the exercise and the step.
+  - The panel finds the exercise from the run the view model started (`HomeViewModel.timerItem`, the day run's
+    current position); after a process restart that is unknown and the figure is left out. `DiagramSlot` takes an
+    optional `motion` for a card whose timer runs; nothing passes it yet.
+  - The debug preview's invented poses were reshuffled so it has a two-frame rep, a two-frame loop and a one-frame
+    hold to show.

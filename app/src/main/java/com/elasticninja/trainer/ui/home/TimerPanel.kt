@@ -68,9 +68,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.elasticninja.trainer.R
+import com.elasticninja.trainer.data.handover.PoseFrame
 import com.elasticninja.trainer.engine.StepKind
 import com.elasticninja.trainer.timer.TimerService
 import com.elasticninja.trainer.timer.TimerState
+import com.elasticninja.trainer.ui.components.FigureMotion
+import com.elasticninja.trainer.ui.components.FigureSizing
+import com.elasticninja.trainer.ui.components.MovingFigure
 import com.elasticninja.trainer.ui.theme.TrainerColors
 import com.elasticninja.trainer.ui.theme.TrainerType
 import java.util.Locale
@@ -87,7 +91,7 @@ internal val BarFill = Color(0xFFFF8A5C)
  * The timer panel over the home screen while TimerHub has a timer open (ET-42, D20). Controls go to TimerService,
  * which keeps counting with the screen locked. [keepScreenOn] is the user's toggle. [tickedOff] is true once this
  * run's finish ticked its item. [onSaveTest] stores a stopped count-up's seconds; [saveState] tracks that save and
- * the caller closes the timer on success.
+ * the caller closes the timer on success. [frames] is the exercise's figure, moving with the timer (D26).
  */
 @Composable
 fun TimerPanel(
@@ -97,6 +101,7 @@ fun TimerPanel(
     saveState: TimerSaveState,
     onSaveTest: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    frames: List<PoseFrame>? = null,
 ) {
     val ui = TimerPanelModel.from(timer)
     val context = LocalContext.current
@@ -131,7 +136,7 @@ fun TimerPanel(
         if (landscape) {
             Row(Modifier.weight(1f, fill = false).padding(end = 12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Figures(ui, tickedOff)
+                    Figures(ui, tickedOff) { PanelFigure(frames, timer) }
                 }
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     key(timer.tag) { Adjusters(ui) } // a stepper's "pressed" resets per timer
@@ -143,7 +148,7 @@ fun TimerPanel(
             Column(
                 Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(end = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) { Figures(ui, tickedOff) }
+            ) { Figures(ui, tickedOff) { PanelFigure(frames, timer) } }
             Column(Modifier.padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 key(timer.tag) { Adjusters(ui) }
                 Actions(ui, saving, saveFailed, save)
@@ -199,10 +204,28 @@ internal fun KeepScreenOn(timer: TimerState, paused: Boolean, enabled: Boolean) 
 }
 
 @Composable
-private fun ColumnScope.Figures(ui: TimerPanelUi, tickedOff: Boolean) {
+private fun ColumnScope.Figures(ui: TimerPanelUi, tickedOff: Boolean, figure: @Composable () -> Unit) {
     Status(ui, tickedOff)
     if (ui.style != PanelStyle.COUNT_UP) Bar(ui.progress)
-    Overall(ui)
+    // The figure sits beside the totals, the row with room to spare, so it adds little height.
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) { Overall(ui) }
+        figure()
+    }
+}
+
+/**
+ * The exercise's figure in a timer panel (D26), moving with [timer]; nothing without frames, and hidden where the
+ * panel has no room for it (FigureSizing: large fonts on a narrow screen, or in landscape).
+ */
+@Composable
+internal fun PanelFigure(frames: List<PoseFrame>?, timer: TimerState) {
+    if (frames.isNullOrEmpty()) return
+    val config = LocalConfiguration.current
+    val cell = FigureSizing.panelCellDp(config.screenWidthDp, config.screenHeightDp, LocalDensity.current.fontScale)
+    if (cell == 0) return
+    MovingFigure(frames, FigureMotion.from(timer.snapshot, frames.size), Modifier.padding(start = 12.dp),
+        size = cell.dp, maxStillWidth = (cell * 1.4f).dp)
 }
 
 /** The big figure and the step line. Only the step line is a live region, and it changes per step, pause or finish. */
