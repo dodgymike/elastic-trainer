@@ -1,9 +1,9 @@
 # Backend design (AWS)
 
-Status: v0.4, approved by the owner on 2026-12-26. This is the public version: operational and security-review notes
-are kept outside the repo. Nothing here is built or deployed.
-Covers ET-20 (results upload) and ET-21 (sign-in; the offline queue itself is in the app).
-The app-facing contract will be `docs/backend-api.md`; section 4 lists what this design changes in its draft.
+Status: v0.5. Approved by the owner on 2026-12-26, then revised after a security and a privacy review. This is the
+public version: operational and security-review notes are kept outside the repo. Nothing here is built or deployed.
+Covers ET-20 (results upload) and ET-21 (sign-in; the offline queue itself is in the app). The app-facing contract is
+`docs/backend-api.md` (v0.2); section 4 explains the choices behind it.
 
 ## 1. Summary
 
@@ -29,7 +29,7 @@ EventBridge, daily -----------------------------> Lambda "sweep" (same code) -->
 | Sign-in | Google ID token, then our own tokens | As in the contract. Cognito was rejected: it adds a second user store, and we want to hold only the Google `sub`. |
 | Keys | KMS: one P-256 signing key, one HMAC key | Private keys never leave KMS or enter Terraform state. |
 | Infrastructure | Terraform, including the DNS records | State is remote, encrypted and locked, and never in git. |
-| Address | `api.trainer.elasticninja.com`, `api.trainer-dev.elasticninja.com` | Follows the owner's `api.<app>` naming. DNS is on Cloudflare; see section 10. |
+| Address | `api.trainer.elasticninja.com`, `api.trainer-dev.elasticninja.com` | See section 10. |
 | Region | `eu-west-1` (Ireland) | Keeps the data in the EU. |
 
 ## 3. Tokens
@@ -41,14 +41,21 @@ EventBridge, daily -----------------------------> Lambda "sweep" (same code) -->
    the issuer and also accepts ES256 tokens signed with Google's IAP keys, so our code must also require:
    `iss` is `accounts.google.com` or `https://accounts.google.com`; `alg` is RS256; `sub` is present; the nonce has
    our HMAC and has not expired.
-4. The nonce is recorded as used with a conditional write, so an ID token works once.
+4. Only after all of those pass is the nonce recorded as used, with a conditional write, so an ID token works once.
 5. The user is found or created by `sub`, in one transaction so that two sign-ins cannot create two users.
+
+Google's token also carries the email, name and picture by default. Only `sub` and the fields needed for checking are
+kept; the rest is dropped at once. A test with a made-up email and name shows that neither reaches the database or logs.
+
+Sign-in and refresh are refused while an account is being deleted, and a new sign-in never attaches to one.
 
 If the reply is lost, the app asks for a new nonce and signs in again.
 
 ### Access token
 A JWT signed with ES256 by KMS, valid for 15 minutes. Claims: `iss`, `aud`, `sub` (our user id), `fam` (token family),
-`gen`, `iat`, `exp`, plus `kid` in the header. It is verified in memory with the public key. Every request also reads
+`gen`, `iat`, `exp`, plus `kid` in the header. It is verified in memory with the public key: only ES256 is accepted,
+`kid` must be known, and `iss`, `aud` and `exp` are checked with a small clock allowance. KMS returns DER signatures,
+which are converted to the form JWTs use. The keys, `iss` and `aud` differ per environment. Every request also reads
 the family record, so logout and account deletion take effect at once.
 
 ### Refresh token
@@ -70,12 +77,27 @@ This replaces the 60-second window discussed earlier. A phone that loses a reply
 would then be signed out. "Until the new pair is used" survives any outage, and closes sooner than 60 seconds in the
 normal case.
 
+**How it is applied**
+- Moving to the next generation is one conditional update: the family exists, its generation is the expected one and it
+  has not expired. If the condition fails, read again and apply the rule afresh.
+- Marking a pair as used is conditional on the same generation and on it not being marked already.
+- Every update to a user or family requires the item to exist, so nothing is recreated after an account is deleted.
+- Logout with a valid MAC revokes the family at any generation. Anything else also returns 204 and changes nothing.
+
+### MACs
+HMAC-SHA-256 through KMS (`GenerateMac`, `VerifyMac`), with the full 32-byte tag in base64url. The input starts with its
+purpose, so a nonce can never pass as a refresh token:
+- `et-nonce-v1|<random>|<expiry>`
+- `et-refresh-v1|<key id>|<userId>|<familyId>|<generation>`
+
+No field may contain the separator. Length, number of parts and generation are bounded before KMS is called.
+
 ### Key rotation
 The key id is in every token. To rotate: add the new key, sign with it, accept both, then retire the old key once its
 tokens have expired (15 minutes for access tokens, up to 365 days for refresh tokens). If a key is suspected of
 misuse, retire it at once; everyone signs in again.
 
-## 4. Changes to the draft contract
+## 4. Choices behind the contract
 
 1. `resultId` is the idempotency key, unique per user. The owner has approved uploading it.
 2. The refresh rule is the one in section 3, not a 60-second window.
@@ -99,6 +121,7 @@ One table, keys `pk` and `sk`, encrypted at rest, with TTL on `expiresAt`.
 | Token family | `USER#<userId>` | `FAMILY#<familyId>` | `generation`, `used`, `createdAt`, `expiresAt` |
 | Result | `USER#<userId>` | `RESULT#<resultId>` | the upload fields, `receivedAt` |
 | Used nonce | `NONCE#<hash>` | `USED` | `expiresAt` |
+| Deleted account | `DELETED#<userId>` | `TOMBSTONE` | `deletedAt`, `expiresAt` (14 days) |
 | Rate counter | `USER#<userId>` | `RATE#<minute>` | `count`, `expiresAt` |
 
 - DynamoDB may delete expired items days late, so the code always checks `expiresAt` itself.
@@ -106,28 +129,36 @@ One table, keys `pk` and `sk`, encrypted at rest, with TTL on `expiresAt`.
   up to 50 conditional puts. That is within DynamoDB's limit of 100 actions. If some results already exist, report
   them as duplicates and retry the rest. The user check stops an upload from recreating data during a deletion.
 - **Validation:** the contract's limits, plus: field names are case-sensitive, repeated fields are refused, and counts
-  have an upper bound. Go's standard JSON decoder is lenient on the first two, so both need explicit tests.
+  have an upper bound. Fractions and numbers above 2^53 are refused. Names are checked at every level: request, result
+  and exercise. Go's standard JSON decoder is lenient about names, so this needs explicit tests. The 256 KB limit is
+  measured after base64 decoding, and a rejection reason never repeats what the client sent.
 
 ## 6. Privacy
 
 - Stored about a person: a random user id, the Google `sub`, dates and the uploaded results. No name, email, IP
   address or device identifier.
-- **Logs** hold the request id, route, status, duration and error code; a deletion also logs the random user id. The
-  API Gateway access log format leaves out the IP address. Logs are kept for 14 days. A test checks that tokens and
-  request bodies never reach them.
+- **Logs** hold the request id, route, status, duration and error code; nothing
+  else. API Gateway logs only a fixed list: request id, route, status, response size, latency and error code, with no IP
+  address or user agent. Terraform creates every log group, kept for 14 days. Tracing is off, and no user id is used in
+  metrics. A test checks that tokens and request bodies never reach the logs, including after a crash.
 - **Deletion:** `DELETE /v1/me` marks the user as deleting, which blocks new writes, then removes results, families
   and counters, then the Google link and the profile. If it is interrupted, the daily sweep finishes it.
+  Used nonces are not linked to a user and expire after 10 minutes. A small record of the deleted random user id is kept
+  for 14 days, for the reason below.
 - **Backups:** point-in-time recovery is set to 7 days, so deleted data remains recoverable for up to 7 days. The
-  privacy notice must say so. After any restore, deletions logged since the restore point are applied again.
-- **Inactive accounts:** the sweep deletes accounts unused for 24 months.
+  privacy notice must say so. After any restore, every account with a deletion record
+  is deleted again, including those removed for inactivity. There are no other backups or exports of the table.
+- **Inactive accounts:** the sweep deletes accounts unused for 24 months. A test with a fake clock checks that it
+  removes every kind of item.
 - Programme, session and exercise ids come from the imported plan. The app limits their characters, but a plan's author
   could still put a revealing word in one. The import guide should warn about this.
 
 ## 7. Security
 
-- Each function has its own least-privilege role. No wildcards.
-- Requests are limited overall and per user.
-- HTTPS only.
+- Each function has its own least-privilege role. No wildcards. The API may read and write this table, sign with the
+  signing key, and make and check MACs with the HMAC key. The sweep has no access to keys.
+- Requests are limited overall, more tightly on `/v1/auth/*`, and per user. Every 429 carries `Retry-After`.
+- HTTPS only, TLS 1.2 or later.
 - Alarms go to the owner by email. The address is not in git.
 - Deploys run from a trusted machine with the owner's own credentials. No cloud keys go in GitHub.
 
@@ -139,7 +170,8 @@ The repo is public, and everything ever pushed stays readable in its history.
 - Known weaknesses, accepted risks, security-review findings, or how the owner's accounts and other projects are set up.
 - Real user data, or logs from a real environment.
 
-Run `backend/scripts/check-no-secrets.py` before every commit. Fixtures use values that are obviously made up.
+Run `backend/scripts/check-no-secrets.py` before every commit. It cannot catch everything, so read the diff too.
+Fixtures use values that are obviously made up.
 
 ## 8. Layout
 
@@ -162,10 +194,12 @@ Provider lock files are committed.
 - **Google tokens:** test RSA keys and a fake key server behind the library's HTTP client. Cases: valid, wrong `aud`,
   wrong `iss`, expired, bad signature, unknown key, ES256, missing `sub`, and a bad, expired or reused nonce.
 - **Refresh rule:** a table test for each numbered rule, plus two refreshes at once.
-- **Storage:** against DynamoDB Local, including repeat uploads, an upload during a deletion, and an interrupted deletion.
-- **Contract:** the app's real export JSON is used as a fixture on both sides, so the field lists cannot drift apart.
-- **Local runs:** `cmd/local` serves plain HTTP with local keys and a fake Google issuer. The app uses `-Pbackend.url`;
-  from the emulator that is `http://10.0.2.2:<port>`.
+- **Storage:** against DynamoDB Local, including repeat uploads, an upload during a deletion, and an interrupted
+  deletion.
+- **Contract:** a synthetic export, made by an app test from an example plan, is used as a fixture on both sides, so
+  the field lists cannot drift apart.
+- **Local runs:** `cmd/local` serves plain HTTP with keys made in memory at start-up and a fake Google issuer. The app
+  uses `-Pbackend.url`; from the emulator that is `http://10.0.2.2:<port>`.
 - **After each deploy:** a smoke test of health, a refused sign-in and a refused upload. One real sign-in, upload and
   deletion on the owner's phone comes before any release.
 - Every suite runs under `memcap` with a timeout.
@@ -179,7 +213,8 @@ Afterwards, a second plan must show no changes. To roll back code, deploy the pr
 ### Domain and DNS
 - The Cloudflare provider (`~> 4.52`) reads the `elasticninja.com` zone through a data source and manages only our own
   records: the certificate validation record and the API's CNAME.
-- The provider's token is limited to our records' zone. It comes from the environment and is never in a file or in state.
+- The provider's token is limited to our records' zone. It comes from the environment and is never in a file or in
+  state.
 - The ACM certificate is in `eu-west-1`, one per hostname, validated by DNS. Its validation record stays for good, or
   renewal fails.
 - Records are DNS-only, not proxied, so the app talks to the API directly.
