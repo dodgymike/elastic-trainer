@@ -10,5 +10,17 @@ object SessionPlanner {
         session: PlannedSession,
         exercises: Map<String, Exercise>,
         overrides: Map<String, TimingOverride>,
-    ): List<PlanItem> = TODO("ET-6")
+    ): List<PlanItem> = session.items.mapNotNull { item ->
+        val ex = exercises[item.exerciseId] ?: return@mapNotNull null
+        val user = overrides[item.exerciseId]
+        PlanItem(
+            exercise = ex,
+            sets = item.sets ?: ex.defaultSets,
+            reps = item.reps ?: ex.defaultReps,
+            holdSeconds = item.holdSeconds ?: ex.defaultHoldSeconds,
+            // SessionItem has no repSeconds, so pace is override > default.
+            repSeconds = user?.repSeconds ?: ex.defaultRepSeconds,
+            restSeconds = item.restSeconds ?: user?.restSeconds ?: ex.defaultRestSeconds,
+        )
+    }
 }
