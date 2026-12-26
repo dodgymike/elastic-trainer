@@ -4,7 +4,9 @@ package com.elasticninja.trainer.engine
 sealed interface TimerPlan {
     data class Steps(val steps: List<Step>) : TimerPlan
     /** [testKey] is the page's TEST key ("tw", "tb", "tc") the result is saved under; null if none. */
-    data class CountUp(val maxSeconds: Int, val testKey: String? = null) : TimerPlan
+    data class CountUp(val maxSeconds: Int, val testKey: String? = null) : TimerPlan {
+        init { require(maxSeconds > 0) { "maxSeconds must be positive" } }
+    }
     /** A rep dose such as "3 × 10" or "2 × 8 each leg"; runs on SessionEngine's rep counting. */
     data class Reps(val sets: Int, val reps: Int, val perSide: Boolean) : TimerPlan
 }

@@ -25,6 +25,10 @@ data class TimerSnapshot(
     val elapsedMs: Long,
     val totalMs: Long,
     val countUp: Boolean = false,
+    /** The page's TEST key a count-up result is saved under; null for steps. */
+    val testKey: String? = null,
+    /** Count-up only: stopped or finished with at least one whole second counted. */
+    val canSave: Boolean = false,
 )
 
 /**
@@ -39,10 +43,12 @@ class StepClock(val plan: TimerPlan) : TimerCore {
     }
     val totalMs: Long = when (plan) {
         is TimerPlan.Steps -> stepEndsMs.lastOrNull() ?: 0L
-        is TimerPlan.CountUp -> plan.maxSeconds.coerceAtLeast(0) * 1000L
+        is TimerPlan.CountUp -> plan.maxSeconds * 1000L
         is TimerPlan.Reps -> throw IllegalArgumentException("rep plans run on SessionEngine")
     }
 
+    // Highest clock reading seen by any call; a clock that steps back is clamped to it.
+    private var seenMs = Long.MIN_VALUE
     private var accMs = 0L
     private var startedAtMs = 0L
     override var isRunning = false
@@ -54,15 +60,26 @@ class StepClock(val plan: TimerPlan) : TimerCore {
     private var cueStep = 0
     private var cueSec = -1
 
-    fun elapsedMs(nowMs: Long): Long {
+    private fun seen(nowMs: Long): Long {
+        if (nowMs > seenMs) seenMs = nowMs
+        return seenMs
+    }
+
+    fun elapsedMs(rawNowMs: Long): Long {
+        val nowMs = seen(rawNowMs)
         val live = if (isRunning) (nowMs - startedAtMs).coerceAtLeast(0) else 0
         return (accMs + live).coerceAtMost(totalMs)
     }
 
     /** Starts or resumes. Starting after the end begins again from zero. */
-    override fun start(nowMs: Long): List<TimerCue> {
-        if (isRunning) return emptyList()
+    override fun start(rawNowMs: Long): List<TimerCue> {
+        if (isRunning) {
+            // A no-op, except it settles a run already past its limit.
+            return if (elapsedMs(rawNowMs) >= totalMs) tick(rawNowMs) else emptyList()
+        }
         if (isFinished) reset()
+        val nowMs = rawNowMs
+        seenMs = nowMs // each run segment gets a fresh high-water mark
         isRunning = true
         startedAtMs = nowMs
         if (cueSec < 0 && steps.isNotEmpty()) {
@@ -92,12 +109,14 @@ class StepClock(val plan: TimerPlan) : TimerCore {
         isFinished = false
         cueStep = 0
         cueSec = -1
+        seenMs = Long.MIN_VALUE
     }
 
     /** Advances cue state to [nowMs] and returns the cues that became due (usually none). */
-    override fun tick(nowMs: Long): List<TimerCue> {
+    override fun tick(rawNowMs: Long): List<TimerCue> {
+        seen(rawNowMs)
         if (!isRunning) return emptyList()
-        val t = elapsedMs(nowMs)
+        val t = elapsedMs(seenMs)
         if (t >= totalMs) {
             accMs = totalMs
             isRunning = false
@@ -143,8 +162,13 @@ class StepClock(val plan: TimerPlan) : TimerCore {
             elapsedMs = t,
             totalMs = totalMs,
             countUp = plan is TimerPlan.CountUp,
+            testKey = (plan as? TimerPlan.CountUp)?.testKey,
+            canSave = plan is TimerPlan.CountUp && !(isRunning && !done) && t >= 1000,
         )
     }
+
+    override fun saveValue(nowMs: Long): Int? =
+        snapshot(nowMs).takeIf { it.canSave }?.countedSeconds
 
     /** Steps and the cap are whole seconds, so every change lands on a whole second of run time. */
     override fun msUntilNextCue(nowMs: Long): Long? {

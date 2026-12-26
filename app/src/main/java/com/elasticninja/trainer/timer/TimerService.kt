@@ -179,6 +179,7 @@ class TimerService : Service() {
     private fun resume() {
         val c = core ?: return
         play(c.start(now()))
+        if (c.isFinished) releaseWakeLock()
         if (c.isRunning) acquireWakeLock(c.snapshot(now()).let { it.totalMs - it.elapsedMs })
         handler.removeCallbacks(ticker)
         // Publish now, so a TOGGLE sent right after START finds the timer open.

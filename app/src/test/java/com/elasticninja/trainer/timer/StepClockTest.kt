@@ -380,4 +380,140 @@ class StepClockTest {
         }
         assertEquals("rep plans run on SessionEngine", e.message)
     }
+
+    private fun countUp60(key: String? = null) = StepClock(TimerPlan.CountUp(60, key))
+
+    @Test fun canSaveOnlyWhenStoppedOrFinishedWithOneWholeSecond() {
+        val c = countUp60()
+        assertFalse(c.snapshot(0).canSave)
+        assertNull(c.saveValue(0))
+        c.start(0)
+        assertFalse(c.snapshot(500).canSave) // running
+        c.stop(900)
+        assertFalse(c.snapshot(900).canSave)
+        assertNull(c.saveValue(900))
+        c.start(1_000)
+        c.stop(1_100) // 0.9 + 0.1 = 1.0 s counted
+        assertTrue(c.snapshot(5_000).canSave)
+        val f = countUp60()
+        f.start(0)
+        f.tick(60_000)
+        assertTrue(f.snapshot(60_000).canSave)
+    }
+
+    @Test fun saveValueFloorsWholeSeconds() {
+        val c = countUp60()
+        c.start(0)
+        c.stop(42_999)
+        assertEquals(42, c.saveValue(50_000))
+        assertNull(StepClock(fourBy30).saveValue(0))
+        assertFalse(StepClock(fourBy30).snapshot(0).canSave)
+    }
+
+    @Test fun stoppingPastTheLimitSettlesFinishedOnceThenAgainRestarts() {
+        val c = countUp60()
+        c.start(0)
+        assertEquals(listOf(Finished), c.stop(70_000))
+        assertTrue(c.isFinished)
+        assertEquals(none, c.stop(71_000))
+        assertEquals(none, c.tick(72_000))
+        assertEquals(60, c.saveValue(72_000))
+        assertEquals(60_000L, c.snapshot(72_000).elapsedMs)
+        assertEquals(none, c.start(80_000))
+        assertEquals(0, c.snapshot(80_000).countedSeconds)
+        assertTrue(c.snapshot(80_000).running)
+    }
+
+    @Test fun snapshotPastTheLimitShowsFinishedAndStartSettlesIt() {
+        val c = countUp60()
+        c.start(0)
+        assertTrue(c.snapshot(90_000).finished)
+        assertEquals(listOf(Finished), c.start(90_000))
+        assertEquals(none, c.tick(91_000))
+    }
+
+    @Test fun nonPositiveCountUpLimitIsRejected() {
+        assertThrows(IllegalArgumentException::class.java) { TimerPlan.CountUp(0) }
+        assertThrows(IllegalArgumentException::class.java) { TimerPlan.CountUp(-5, "tw") }
+    }
+
+    @Test fun snapshotNeverGoesBackwards() {
+        val c = countUp60()
+        c.start(10_000)
+        assertEquals(20, c.snapshot(30_000).countedSeconds)
+        assertEquals(20, c.snapshot(15_000).countedSeconds)
+        c.stop(12_000)
+        assertEquals(20_000L, c.snapshot(0).elapsedMs)
+        val s = StepClock(fourBy30)
+        s.start(0)
+        val a = s.snapshot(20_000)
+        val b = s.snapshot(10_000)
+        assertEquals(a.stepSecondsLeft, b.stepSecondsLeft)
+        assertEquals(a.elapsedMs, b.elapsedMs)
+    }
+
+    @Test fun redundantCallsAreNoOps() {
+        val c = countUp60()
+        assertEquals(none, c.tick(5_000)) // before start
+        assertEquals(none, c.stop(6_000)) // stop while stopped
+        assertEquals(0, c.snapshot(6_000).countedSeconds)
+        c.start(10_000)
+        assertEquals(none, c.start(20_000)) // start while running keeps the original start
+        assertEquals(10, c.snapshot(20_000).countedSeconds)
+        c.stop(20_000)
+        assertEquals(none, c.stop(30_000))
+        assertEquals(10, c.snapshot(30_000).countedSeconds)
+    }
+
+    @Test fun tickExactlyAtTheLimitEmitsFinishedOnly() {
+        val c = countUp60()
+        c.start(0)
+        assertEquals(listOf(Finished), c.tick(60_000))
+        assertFalse(c.isRunning)
+        val s = StepClock(TimerPlan.Steps(listOf(Step("Go", 4, true))))
+        s.start(0)
+        assertEquals(listOf(Beep(0, 1)), s.tick(3_000))
+        assertEquals(listOf(Finished), s.tick(4_000))
+    }
+
+    @Test fun testKeyPassesThrough() {
+        assertEquals("tw", StepClock(TimerPlan.CountUp(120, "tw")).snapshot(0).testKey)
+        assertNull(countUp60().snapshot(0).testKey)
+        assertNull(StepClock(fourBy30).snapshot(0).testKey)
+    }
+
+    @Test fun unsettledPastLimitSnapshotCanSaveTheCap() {
+        val c = countUp60()
+        c.start(0)
+        val s = c.snapshot(75_000)
+        assertTrue(s.canSave)
+        assertEquals(60, c.saveValue(75_000))
+    }
+
+    @Test fun saveValueIsNullAfterAgain() {
+        val c = countUp60()
+        c.start(0)
+        c.tick(60_000)
+        c.start(70_000)
+        assertNull(c.saveValue(70_000))
+        assertNull(c.saveValue(75_000)) // running again
+    }
+
+    @Test fun resetClearsCanSave() {
+        val c = countUp60()
+        c.start(0)
+        c.stop(5_000)
+        assertTrue(c.snapshot(5_000).canSave)
+        c.reset()
+        assertFalse(c.snapshot(5_000).canSave)
+        assertNull(c.saveValue(5_000))
+    }
+
+    @Test fun startWhileRunningPastTheLimitSettlesAStepsPlan() {
+        val c = StepClock(TimerPlan.Steps(listOf(Step("Go", 4, true))))
+        c.start(0)
+        assertEquals(listOf(Finished), c.start(9_000))
+        assertTrue(c.isFinished)
+        assertEquals(none, c.tick(10_000))
+    }
 }
