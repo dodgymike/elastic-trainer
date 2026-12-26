@@ -21,6 +21,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.elasticninja.trainer.R
+import com.elasticninja.trainer.audio.FocusHolder
 import com.elasticninja.trainer.audio.Speaker
 import com.elasticninja.trainer.engine.DosePlanner
 import com.elasticninja.trainer.engine.TimerPlan
@@ -50,11 +51,14 @@ object TimerHub {
     private val mutable = MutableStateFlow<TimerState?>(null)
     val state: StateFlow<TimerState?> = mutable.asStateFlow()
 
+    const val MAX_PENDING_RESULTS = 50
+
     private val results = MutableStateFlow<List<CompletedRun>>(emptyList())
     /**
      * Finished runs not yet stored. The consumer (ET-34) persists each, then calls [acknowledge] with its
      * runId; a run stays here until then, so nothing is lost while no one is collecting. In memory only:
-     * process death before acknowledgement loses it. Collect in an Application-scoped coroutine.
+     * process death before acknowledgement loses it. Capped at the last [MAX_PENDING_RESULTS] runs: when
+     * more arrive unacknowledged, the oldest are dropped. Collect in an Application-scoped coroutine.
      */
     val pendingResults: StateFlow<List<CompletedRun>> = results.asStateFlow()
 
@@ -77,7 +81,13 @@ object TimerHub {
     /** Queues [core]'s result if its run just finished; a core gives it once per run. */
     internal fun reportIfFinished(core: TimerCore, startedAtEpochMs: Long, nowEpochMs: Long): CompletedRun? =
         core.takeResult()?.let { CompletedRun(UUID.randomUUID().toString(), it, startedAtEpochMs, nowEpochMs) }
-            ?.also { run -> results.update { it + run } }
+            ?.also { run ->
+                results.update { list ->
+                    (list + run).also { all ->
+                        if (all.size > MAX_PENDING_RESULTS) Log.w("ElasticTimer", "pending cap dropped run ${all.first().runId}")
+                    }.takeLast(MAX_PENDING_RESULTS)
+                }
+            }
 
     internal fun restEdited(edit: RestEdit?) {
         if (edit?.persist == true) restEdits.update { it + (edit.exerciseId to edit.restSeconds) }
@@ -153,6 +163,8 @@ class TimerService : Service() {
     private var core: TimerCore? = null
     private var title = ""
     private var wakeLock: PowerManager.WakeLock? = null
+    // The one FocusHolder count this service keeps across a rep-counted work step (FocusPlan).
+    private var setFocusHeld = false
     private var shownKey: List<Any?>? = null
     private val debuggable by lazy { (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0 }
 
@@ -224,6 +236,7 @@ class TimerService : Service() {
         handler.removeCallbacks(ticker)
         releaseWakeLock()
         beeper.release()
+        syncSetFocus(null)
         speaker?.shutdown() // stops (flushes) anything queued, then frees the engine
         speaker = null
         TimerHub.publish(null)
@@ -235,8 +248,9 @@ class TimerService : Service() {
     private fun demoRequest(intent: Intent): Pair<String, TimerCore>? {
         if (!debuggable) return null
         if (runCatching { intent.extras?.getString(EXTRA_DEMO) }.getOrNull() == "reps") {
-            // A generic demo exercise; 2 × 5 reps at 2 s with the default 20 s rest.
-            val demo = Exercise(id = "demo", name = "Demo reps", howTo = "", kind = ExerciseKind.REPS, defaultRepSeconds = 2.0)
+            // A generic demo exercise; 2 × 5 reps at 2 s (or `--ei repMs N`) with the default 20 s rest.
+            val repMs = runCatching { intent.getIntExtra("repMs", 2000) }.getOrDefault(2000).coerceIn(500, 10_000)
+            val demo = Exercise(id = "demo", name = "Demo reps", howTo = "", kind = ExerciseKind.REPS, defaultRepSeconds = repMs / 1000.0)
             return "Demo: 2 × 5 reps" to TimerCore.of(TimerPlan.Reps(sets = 2, reps = 5, perSide = false), demo, groupId = "demo")
         }
         val demo = runCatching { intent.getBooleanExtra(EXTRA_DEMO, false) }.getOrDefault(false)
@@ -253,9 +267,18 @@ class TimerService : Service() {
                 else -> beeper.play(it)
             }
         }
+        core?.let { syncSetFocus(it) }
         core?.let { c ->
             TimerHub.reportIfFinished(c, runStartedEpochMs, System.currentTimeMillis())?.let { debugLog("completed $it") }
         }
+    }
+
+    /** Takes or gives back the set-long focus count so it is held at most once and released exactly once. */
+    private fun syncSetFocus(c: TimerCore?) {
+        val want = c != null && FocusPlan.shouldHold(c, now())
+        if (want == setFocusHeld) return
+        val holder = FocusHolder.shared(this)
+        if (want) setFocusHeld = holder.acquire() else { setFocusHeld = false; holder.release() }
     }
 
     /** After skip/previous/rest edits: refresh the wake lock for the new time left and re-arm the ticker. */
@@ -297,6 +320,7 @@ class TimerService : Service() {
         handler.removeCallbacks(ticker)
         releaseWakeLock()
         speaker?.stop()?.also { debugLog("speech flushed") }
+        syncSetFocus(null)
         core = null
         TimerHub.publish(null)
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)

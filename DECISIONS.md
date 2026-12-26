@@ -85,6 +85,11 @@ Numbered, dated, append-only.
   values with no collector; they are in memory only until ET-34 persists them. The wake lock is re-acquired
   for the time left after every command. The voice ducks music like the tones (navigation-guidance speech,
   transient may-duck focus while lines play), and pause, reset and close flush it.
+  Amended (ET-50): Beeper and Speaker share one reference-counted `audio/FocusHolder` (a single transient
+  may-duck, navigation-guidance request; a refused request skips the cue). Speaker keeps its count 1.5 s after its
+  queue empties, and the service holds one count for the whole of a rep-counted work step (`timer/FocusPlan`),
+  because a 3 s rep pace is longer than the linger and music would otherwise dip on every rep. Rests and timed
+  holds use per-cue focus plus the linger. `pendingResults` keeps the last 50 runs.
 - **D14 (2026-12-26) Programme catalog, per-programme storage and the v1 upgrade (ET-34, with ET-19).**
   - `ProgrammeCatalog` lists the 28-day designer programme (the default, when its asset loads) and the v1
     5-week bundle (flagged with a caution, reason in a string resource). Without the handover only the 5-week

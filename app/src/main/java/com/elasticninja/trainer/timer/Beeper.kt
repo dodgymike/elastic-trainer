@@ -2,9 +2,7 @@ package com.elasticninja.trainer.timer
 
 import android.content.Context
 import android.media.AudioAttributes
-import android.media.AudioFocusRequest
 import android.media.AudioFormat
-import android.media.AudioManager
 import android.media.AudioTrack
 import android.os.Build
 import android.os.Handler
@@ -13,17 +11,17 @@ import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import com.elasticninja.trainer.audio.FocusHolder
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.sin
 
 /**
- * Plays the designer's timer tones (sine + fast decay) and vibrations. Each tone takes transient
- * may-duck focus, so music dips instead of stopping, and gives it back when the tone ends.
+ * Plays the designer's timer tones (sine + fast decay) and vibrations. Each tone takes a count on the
+ * shared may-duck [FocusHolder] (one request across tones and speech) and gives it back when the tone ends.
  */
-class Beeper(context: Context) {
-    private val audio = context.getSystemService(AudioManager::class.java)
+class Beeper(context: Context, private val focus: FocusHolder = FocusHolder.shared(context)) {
     private val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= 31) {
         context.getSystemService(VibratorManager::class.java)?.defaultVibrator
     } else {
@@ -39,10 +37,6 @@ class Beeper(context: Context) {
     private val vibrationAttributes = AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_ALARM)
         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-        .build()
-    private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-        .setAudioAttributes(attributes)
-        .setOnAudioFocusChangeListener { }
         .build()
     private val live = mutableListOf<AudioTrack>()
 
@@ -69,11 +63,11 @@ class Beeper(context: Context) {
     }
 
     private fun tone(pcm: ShortArray) {
-        // Take focus for the first overlapping tone only; skip the tone if focus is refused (a call).
-        if (live.isEmpty() && audio?.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return
+        // The shared holder makes one request for overlapping cues; skip the tone if focus is refused (a call).
+        if (!focus.acquire()) return
         val track = runCatching { buildTrack(pcm) }.getOrNull()
         if (track == null) {
-            if (live.isEmpty()) audio?.abandonAudioFocusRequest(focus)
+            focus.release()
             return
         }
         live += track
@@ -81,7 +75,7 @@ class Beeper(context: Context) {
         main.postDelayed({
             runCatching { track.release() }
             live -= track
-            if (live.isEmpty()) audio?.abandonAudioFocusRequest(focus)
+            focus.release()
         }, pcm.size * 1000L / RATE + 80L)
     }
 
@@ -117,7 +111,7 @@ class Beeper(context: Context) {
 
     fun release() {
         main.removeCallbacksAndMessages(null)
-        if (live.isNotEmpty()) audio?.abandonAudioFocusRequest(focus)
+        repeat(live.size) { focus.release() }
         live.forEach { runCatching { it.release() } }
         live.clear()
     }
