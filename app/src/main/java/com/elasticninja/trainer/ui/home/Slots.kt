@@ -109,8 +109,8 @@ fun dayAdviceLines(copy: PainCopy?, state: ProgressState, day: Day): List<PainAd
  * composition, so the host runs [DayStopAnnouncer] outside the LazyColumn.
  */
 @Composable
-fun PainAdviceSlot(lines: List<PainAdviceLine>, modifier: Modifier = Modifier) {
-    PainAdviceBanner(lines, modifier, announce = false)
+fun PainAdviceSlot(lines: List<PainAdviceLine>, modifier: Modifier = Modifier, stopModifier: Modifier = Modifier) {
+    PainAdviceBanner(lines, modifier, announce = false, stopModifier = stopModifier)
 }
 
 /** Announces new stop advice wherever the user is scrolled. Keyed by day, so one day's state never carries over. */
@@ -146,7 +146,8 @@ fun TimerPanelSlot(
 
 /**
  * ET-43's sections: the score table, the safety [panel] straight after it, then achievements. Removing a goal
- * offers Undo on [snackbar]. The programme has no scores intro text, so none is shown.
+ * offers Undo on [snackbar]. The programme has no scores intro text, so none is shown. The four-screen home (D24)
+ * shows them apart: [ScoresSlot] and [AchievementsSlot] on How it went, [SafetySlot] on Progress.
  */
 @Composable
 fun ScoresAchievementsSafetySlot(
@@ -158,12 +159,33 @@ fun ScoresAchievementsSafetySlot(
     snackbar: SnackbarHostState? = null,
 ) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(24.dp)) {
-        if (programme.tests.isNotEmpty()) {
-            ScoreTable(TestScores.scoreTable(programme, state), onEdit = { key, column, text ->
-                onEdit { TestScores.setScore(it, key, column, text) }
-            })
-        }
-        SafetySection(panel)
+        ScoresSlot(programme, state, onEdit)
+        SafetySlot(panel)
+        AchievementsSlot(programme, state, onEdit, snackbar = snackbar)
+    }
+}
+
+/** The score table; nothing when the programme has no tests. */
+@Composable
+fun ScoresSlot(programme: Programme, state: ProgressState, onEdit: ProgressEdit, modifier: Modifier = Modifier) {
+    if (programme.tests.isEmpty()) return
+    Box(modifier.fillMaxWidth()) {
+        ScoreTable(TestScores.scoreTable(programme, state), onEdit = { key, column, text ->
+            onEdit { TestScores.setScore(it, key, column, text) }
+        })
+    }
+}
+
+/** The programme's safety notes. */
+@Composable
+fun SafetySlot(panel: SafetyPanel, modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth()) { SafetySection(panel) }
+}
+
+/** Automatic, programme and custom achievements; removing a custom goal offers Undo on [snackbar]. */
+@Composable
+fun AchievementsSlot(programme: Programme, state: ProgressState, onEdit: ProgressEdit, modifier: Modifier = Modifier, snackbar: SnackbarHostState? = null) {
+    Box(modifier.fillMaxWidth()) {
         AchievementsSection(
             auto = Achievements.autoAchievements(programme, state),
             autoLabel = { autoAchievementLabel(it) },
@@ -180,7 +202,7 @@ fun ScoresAchievementsSafetySlot(
     }
 }
 
-/** ET-44: opened from the header's gear: programme choice and file import, start date, keep screen on, name, "Clear all" (confirmed), Done. */
+/** ET-44, the Settings screen (D24): programme choice and file import, start date, keep screen on, name, "Clear all" (confirmed), Done. */
 @Composable
 fun SettingsSlot(programme: Programme, state: ProgressState, onEdit: ProgressEdit, onProgrammeChanged: () -> Unit, modifier: Modifier = Modifier) {
     val host = LocalSettingsHost.current

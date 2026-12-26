@@ -4,6 +4,10 @@
     <string name="home_loading">Loading your plan</string>
     <string name="home_empty">This plan has no days to show.</string>
     <string name="home_settings">Settings</string>
+    <string name="home_tab_progress">Progress</string>
+    <string name="home_tab_went">How it went</string>
+    <string name="home_went_prev_day">Previous day</string>
+    <string name="home_went_next_day">Next day</string>
     <string name="home_count">%1$d of %2$d days done</string>
     <string name="home_count_ready">%1$d of %2$d days done. Ready to ride from %3$s</string>
     <string name="home_count_all">All %1$d days done. Go ride.</string>
@@ -31,8 +35,6 @@
     <string name="home_try_again">Try again</string>
     <string name="home_set_aside">We couldn\'t read your saved progress, so it was set aside and a new record started. Your old file is kept on this phone.</string>
     <string name="home_change_dropped">Your last change wasn\'t saved because your progress was reloaded.</string>
-    <string name="home_settings_open">Open</string>
-    <string name="home_settings_closed">Closed</string>
     <string name="home_coming_soon">Coming soon: %1$s</string>
     <string name="home_slot_settings">settings</string>
     <string name="home_timer_region">Exercise timer</string>

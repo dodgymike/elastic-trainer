@@ -84,6 +84,14 @@ class DayRunTest {
         assertNull(DayRun.estimate(programme, day.copy(items = listOf(Item("cc", "1"))), Mode.HOME, emptyMap()))
     }
 
+    @Test fun theButtonsCountLeavesOutItemsTheRunSkips() {
+        // A text-only item and a count-up test sit next to runnable ones: the count names only what will run.
+        val e = DayRun.estimate(programme, day, Mode.HOME, emptyMap())!!
+        assertEquals(DayRun.positions(day).size, e.count)
+        assertTrue(e.count < day.items.size)
+        assertEquals(3, e.count)
+    }
+
     @Test fun theEndingSaysAllSomeOrNone() {
         assertEquals(DayRunEnding.ALL, DayRunPanelModel.ending(3, 3))
         assertEquals(DayRunEnding.SOME, DayRunPanelModel.ending(3, 1))
