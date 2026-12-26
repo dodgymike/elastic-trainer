@@ -13,7 +13,9 @@ import com.elasticninja.trainer.R
 import com.elasticninja.trainer.data.ImportResult
 import com.elasticninja.trainer.data.ProgrammeProgress
 import com.elasticninja.trainer.data.WriteError
+import com.elasticninja.trainer.data.handover.HandoverPoses
 import com.elasticninja.trainer.data.handover.LoadedProgramme
+import com.elasticninja.trainer.debug.DiagramFixtures
 import com.elasticninja.trainer.domain.progress.CustomAchievement
 import com.elasticninja.trainer.domain.progress.ProgressState
 import com.elasticninja.trainer.domain.safety.SafetyCopy
@@ -52,10 +54,11 @@ class HomePreviewActivity : ComponentActivity() {
 private class DemoSource(weeksDone: Boolean, private val panel: SafetyPanel) : HomeSource {
     private val names = listOf("Easy start", "Build up", "Steady", "Last week")
     private val exercises = listOf(
-        Exercise("march", "warm", "March in place", "Demo how-to."),
-        Exercise("wallpush", "strength", "Wall push", "Demo how-to.", gymName = "Chest press"),
-        Exercise("stepup", "strength", "Step-ups", "Demo how-to.", gymName = "Box step-ups"),
-        Exercise("hold", "core", "Front hold", "Demo how-to."),
+        Exercise("march", "warm", "March in place", "Demo how-to.", cue = "Demo tip: easy pace."),
+        Exercise("wallpush", "strength", "Wall push", "Demo how-to: hands on the wall, push away slowly.", gymName = "Chest press",
+            cue = "Demo tip: slow on the way back.", easier = "Stand closer to the wall.", logsWeight = true),
+        Exercise("stepup", "strength", "Step-ups", "Demo how-to.", gymName = "Box step-ups", easier = "Use a lower step."),
+        Exercise("hold", "core", "Front hold", "Demo how-to.", cue = "Demo tip: keep breathing."),
         Exercise("reach", "cool", "Easy reach", "Demo how-to."),
     ).associate { it.key to it.copy(diagramKey = it.key) }
     private val programme = Programme(
@@ -76,11 +79,17 @@ private class DemoSource(weeksDone: Boolean, private val panel: SafetyPanel) : H
     private var stored = ProgrammeProgress(
         if (weeksDone) ProgressState(programme.id, done = (0..13).toSet()).withStart(LocalDate.now().minusDays(13))
         else ProgressState(programme.id, done = setOf(0, 1), ticks = mapOf(2 to setOf(0)),
+            weights = mapOf(0 to mapOf("home:wallpush" to "10 reps"), 1 to mapOf("home:wallpush" to "12 reps")),
             tests = mapOf("t1" to listOf("30", "", ""), "t2" to listOf("12", "", "")), own = setOf(0),
             custom = listOf(CustomAchievement("Invented custom goal"))).withStart(LocalDate.now().minusDays(2)),
     )
 
-    override suspend fun selectedDesigner() = LoadedProgramme(programme, null)
+    // Invented debug poses, reused across the demo moves.
+    private val poses = DiagramFixtures.all.map { it.second }.let { f ->
+        HandoverPoses(diagrams = mapOf("march" to f[0], "wallpush" to f[1], "stepup" to DiagramFixtures.stepUpFrames, "hold" to f[3], "reach" to f[0]))
+    }
+
+    override suspend fun selectedDesigner() = LoadedProgramme(programme, poses)
     override suspend fun load(programme: Programme): LoadResult = LoadResult.Ok(stored)
     override suspend fun save(programme: Programme, progress: ProgrammeProgress): Boolean { stored = progress; return true }
     override suspend fun safetyCopy() = SafetyCopy(null, panel)

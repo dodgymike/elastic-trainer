@@ -38,14 +38,28 @@ import com.elasticninja.trainer.ui.theme.TrainerColors
 /**
  * The day card's advice (the page's status alert above the exercises). It warns, never blocks; hidden when [lines]
  * is empty. Not a live region (D16): when stop advice appears, TalkBack hears only a generic sentence, never an
- * area or score. It also announces on first show when a stop line already exists. Call it on every composition
- * (even with no lines) so it can tell when stop advice is new, and key it by day index (`key(day.index) { ... }`)
- * so one day's state never carries to another. Place it where its height changes do not move the pickers.
+ * area or score. It also announces on first show when a stop line already exists. With [announce] true, call it on
+ * every composition (even with no lines) and key it by day index (`key(day.index) { ... }`) so one day's state never
+ * carries to another. A host whose banner can scroll out of composition (a LazyColumn) passes false and runs
+ * [PainStopAnnouncer] outside the list instead. Place it where its height changes do not move the pickers.
  */
 @Composable
-fun PainAdviceBanner(lines: List<PainAdviceLine>, modifier: Modifier = Modifier) {
+fun PainAdviceBanner(lines: List<PainAdviceLine>, modifier: Modifier = Modifier, announce: Boolean = true) {
+    if (announce) PainStopAnnouncer(lines)
     val shown = bannerLines(lines)
-    val stopKeys = shown.filter { it.stop }.map { it.areaId }.toSet()
+    if (shown.isEmpty()) return
+    Column(modifier.widthIn(max = 600.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (line in shown) if (line.stop) StopRow(line) else CautionRow(line)
+    }
+}
+
+/**
+ * Says the generic stop sentence when an area gains stop advice (or on first composition with stop advice). Draws
+ * nothing. Keep it composed whatever the scroll position, keyed by day index.
+ */
+@Composable
+fun PainStopAnnouncer(lines: List<PainAdviceLine>) {
+    val stopKeys = lines.filter { it.stop }.map { it.areaId }.toSet()
     val view = LocalView.current
     val announcement = stringResource(R.string.pain_stop_announcement)
     var seen by rememberSaveable { mutableStateOf("") }
@@ -53,10 +67,6 @@ fun PainAdviceBanner(lines: List<PainAdviceLine>, modifier: Modifier = Modifier)
         val before = seen.split(',').filter { it.isNotEmpty() }.toSet()
         seen = stopKeys.joinToString(",")
         if (stopAdded(before, stopKeys)) @Suppress("DEPRECATION") view.announceForAccessibility(announcement)
-    }
-    if (shown.isEmpty()) return
-    Column(modifier.widthIn(max = 600.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (line in shown) if (line.stop) StopRow(line) else CautionRow(line)
     }
 }
 
