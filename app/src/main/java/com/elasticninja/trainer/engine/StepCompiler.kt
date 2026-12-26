@@ -57,4 +57,13 @@ object StepCompiler {
             itemRest = DEFAULT_REP_REST_SECONDS,
             user = override,
         ).map { it.copy(groupId = groupId) }
+
+    /** A rep dose with the user's saved pace and rest for [programmeId] (keyed, else the bare v1 value). */
+    fun compile(
+        exercise: Exercise,
+        plan: TimerPlan.Reps,
+        overrides: Map<String, TimingOverride>,
+        programmeId: String,
+        groupId: String? = null,
+    ): List<PlanItem> = compile(exercise, plan, SessionPlanner.override(overrides, programmeId, exercise.id), groupId)
 }

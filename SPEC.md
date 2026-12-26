@@ -34,7 +34,8 @@
 - [x] ET-12 · Emulator scripts plus a verification run with screenshots of both views (mid-session and finished) — verify, P1
   _Proof: scripts/emulator.sh && scripts/install-run.sh_
 - [~] ET-18 · Progress view + theme polish (split from ET-17): countdown no longer wraps, active minutes rounded up, current-week titles not grey, on-palette secondary buttons, two-line start button — ui, P2, in progress
-- [~] ET-19 · Data durability leftovers: reconcile bundle/user after a crash between import moves, fsync the directory after a rename, re-show a repeated save error — data, P3, in progress
+- [x] ET-19 · Data durability leftovers: reconcile bundle/user after a crash between import moves, fsync the directory after a rename, re-show a repeated save error — data, P3
+  _Proof: ./gradlew testDebugUnitTest --tests '*DataDurabilityTest*'_
 - [x] ET-13 · Engine fixes: per-side exercises timed for both sides, one shared session-duration estimate for progress and runner, NaN guard, pace change during rest applies to the next exercise, HOLD reps not counted as reps — engine, P1
   _Proof: ./gradlew testDebugUnitTest_
 - [x] ET-16 · Spec scripts: refuse -v/--trace in spec-cloud.sh, restrict host to https *.elasticninja.com, recover from a corrupt token cache — scripts, P1
@@ -54,9 +55,9 @@
 
 - [ ] ET-41 · UI: pain log and advice banner — ui, P1
   Depends on: ET-24, ET-37.
-- [ ] ET-36 · Privacy: backup includes progress by owner choice; upload keep-list excludes health data — data, P1
+- [~] ET-36 · Privacy: backup includes progress by owner choice; upload keep-list excludes health data — data, P1, in progress
   Backup rules updated (D11); a test that pain scores, notes, weights, name and custom achievements never appear in the upload export. Depends on: ET-34.
-- [ ] ET-38 · UI: exercise diagrams on Compose Canvas — ui, P1
+- [~] ET-38 · UI: exercise diagrams on Compose Canvas — ui, P1, in progress
   Depends on: ET-22, ET-37.
 - [x] ET-35 · Timer: controller running exercises on TimerPlan with rep voice — audio, P1
   A finished run ticks the exercise (rep runs too, 20 s default rest, adjustable); records SessionResult. Depends on: ET-23, ET-25, ET-29, ET-30.
@@ -64,7 +65,14 @@
 - [x] ET-28 · Model: programme model v2 and loader — model, P1
   A parity test against the generated programme for all 28 days; gym falls back to home; doses parsed via DosePlanner. Depends on: ET-22, ET-23.
   _Proof: ./gradlew testDebugUnitTest --tests '*HandoverProgrammeLoaderTest*'_
-- [ ] ET-39 · UI: trail map — ui, P2
+- [ ] ET-52 · Data: clear-all scope and storage hardening from the ET-34 reviews — data, P2
+  - Clear all follows the page: removes ticks, scores, notes and results and resets the start date to today; keeps the event date and pace/rest preferences. It also deletes the v1 quarantine copies (user.json.corrupt-*, import.journal.corrupt-*), a leftover import.journal and tmp/user.json*; pending timer runs finished before the clear are dropped.
+  - The TimerResults collector catches non-cancellation exceptions per pass (and a test drives a throwing pass).
+  - After repeated read failures, quarantine the unreadable progress file, and surface ProgrammeStore.writeError in the UI.
+  - A journal IOException leaves the journal for retry (quarantine only on a decode failure).
+  - Tighten the journal size cap (one byte-based constant, about 3 MB).
+  Depends on: ET-34.
+- [~] ET-39 · UI: trail map — ui, P2, in progress
   Depends on: ET-22, ET-37.
 - [x] ET-49 · Engine: ET-29 review cleanups — engine, P2
   - a 1-2 s countdown rule (record in DECISIONS or revert)
@@ -82,12 +90,13 @@
   _Proof: bash scripts/test-handover-extractor.sh && ./gradlew testDebugUnitTest_
 - [ ] ET-48 · Session: Run whole day chains the cards hands-free with overall timing — session, P2
   Depends on: ET-42.
-- [ ] ET-50 · Timer: audio focus and pending-result polish from the ET-35 review — audio, P2
+- [x] ET-50 · Timer: audio focus and pending-result polish from the ET-35 review — audio, P2
   - cap pendingResults (e.g. the last 50) or make acknowledge a required consumer step
   - hold speech focus 1-2 s after the queue empties, instead of per line, so music does not pump on every rep
   - one shared focus holder for Beeper and Speaker, checking on a device that a tone is not ducked under speech
   - an EngineCore test for msUntilNextCue after a stop/start cycle
   Depends on: ET-35.
+  _Proof: adb shell am start-foreground-service -n com.elasticninja.trainer/.timer.TimerService -a com.elasticninja.trainer.timer.START --es demo reps --ei repMs 3000 (dumpsys audio: one focus entry per set, empty in rests)_
 - [x] ET-33 · Domain: test scores and achievements — domain, P2
   Change column, test columns weeks 1/2/4, 6 auto + 6 own + custom. Depends on: ET-31.
   _Proof: ./gradlew testDebugUnitTest --tests '*ResultsAndAchievementsTest*'_
@@ -96,8 +105,9 @@
   _Proof: adb shell am start-foreground-service -n com.elasticninja.trainer/.timer.TimerService -a com.elasticninja.trainer.timer.START --ez demo true (screen off + deviceidle force-idle: finished at +185.007 s; screenshots 35, 36)_
 - [ ] ET-44 · UI: settings: name, start date, programme choice with caution, keep screen on, import, clear all — ui, P1
   Depends on: ET-34, ET-37.
-- [~] ET-34 · Data: storage, programme catalog and selection, migration from v1 — data, P1, in progress
+- [x] ET-34 · Data: storage, programme catalog and selection, migration from v1 — data, P1
   Progress per programme; 28-day default; 5-week flagged with a caution; v1 import via adapter; builds without the handover fall back to the 5-week plan. Depends on: ET-28, ET-31, ET-19 (fold in).
+  _Proof: ./gradlew testDebugUnitTest --tests '*DataDurabilityTest*' --tests '*ProgrammeStoreTest*'_
 - [x] ET-27 · Docs: record D9 (programme options, handover kept local, generated content) and D11 owner choices — docs, P1
   Covers: the design adopted; 28-day default plus 5-week selectable with a caution; both timer styles; per-card timers plus Run whole day; fresh start; Google backup INCLUDED (owner choice); keep-screen-on toggle default on; the public repo means owner-specific content is generated at build time from the local handover; keep-list unchanged. Depends on: none.
   _Proof: git show 506a1d1_
@@ -108,8 +118,10 @@
 - [x] ET-23 · Engine: turn a dose into timer steps — engine, P1
   Acceptance: engine/DosePlanner.kt is a port of the page's plan(); a unit test for every distinct timed dose in the programme; rest and pack give no timer; tests count up.
   _Proof: ./gradlew testDebugUnitTest --tests '*DosePlannerTest*'_
-- [ ] ET-37 · UI: app shell, home screen, view model and component stubs — ui, P1
+- [~] ET-37 · UI: app shell, home screen, view model and component stubs — ui, P1, in progress
   Depends on: ET-26, ET-31, ET-33, ET-34, ET-35.
+- [ ] ET-51 · Timer: carry the programme id in each completed run — timer, P3
+  So a run is filed under the programme it ran in, not the selection at save time (ET-34 review). Depends on: ET-34, ET-50.
 - [x] ET-30 · Engine: count-up stopwatch for timed tests — engine, P1
   Clock-based; limits 120/60/120; Time's up, Again, Save N sec. Depends on: ET-23.
   _Proof: ./gradlew testDebugUnitTest --tests '*StepClockTest*'_

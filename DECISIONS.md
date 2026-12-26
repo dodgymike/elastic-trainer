@@ -90,3 +90,58 @@ Numbered, dated, append-only.
   queue empties, and the service holds one count for the whole of a rep-counted work step (`timer/FocusPlan`),
   because a 3 s rep pace is longer than the linger and music would otherwise dip on every rep. Rests and timed
   holds use per-cue focus plus the linger. `pendingResults` keeps the last 50 runs.
+- **D14 (2026-12-26) Programme catalog, per-programme storage and the v1 upgrade (ET-34, with ET-19).**
+  - `ProgrammeCatalog` lists the 28-day designer programme (the default, when its asset loads) and the v1
+    5-week bundle (flagged with a caution, reason in a string resource). Without the handover only the 5-week
+    plan exists and is selected. The choice is saved in `programmes/selection.json`; an automatic choice is not
+    saved, so a later build with the handover still defaults to the 28-day programme.
+  - v2 progress lives in one file per programme id (`programmes/progress-<id>.json`, a hashed name for any
+    other id): `ProgressState` stored opaquely with AppJson, plus a content hash, per-day item-key signatures
+    and the mode (home/gym). Decoding is lenient: a field that fails is retried entry by entry, then dropped
+    to its default. When the content hash changes, ticks are cleared only for days whose item keys changed
+    (ticks are item positions); done days, weights and the rest are kept. Clearing needs `confirm = true`.
+  - The v1 plan's progress stays in `user.json`. On load, `V1Migration` moves bare-id overrides under the
+    bundle's programme id (keyed values win field by field); dates and results are untouched. Overrides are
+    saved as `programme:exercise` and the first keyed write inherits the bare value.
+  - Import writes one journal file (bundle + user) whose rename is the commit point; the next load finishes
+    a committed import, so a crash between the two file moves no longer resets the dates. Every rename is
+    followed by a directory fsync (best effort where the platform refuses). Write errors carry an id, so the
+    same failure twice shows twice.
+  - Timer runs from `TimerHub` are stored as results under the selected programme (run id = result id, so a
+    retry never duplicates) and rest edits as keyed overrides, each acknowledged only after a durable save.
+    Ticking the matching day item is left to the v2 screens, which can map a run's groupId to an item.
+  - Amended after review (2026-12-26): a committed import is replayed only while user.json is byte-for-byte
+    what it was at commit time (SHA-256 kept in the journal); user.json carries the import's `importId`, so an
+    applied import's leftover journal is just deleted. A failed delete is an error, never ignored; a rollback
+    that cannot fully undo keeps the journal and says the import may finish on the next start. A journal's
+    bundle is re-validated and its size capped before use. A v1 import filters only bare keys and keys of
+    the outgoing or incoming v1 programme; other programmes' overrides are untouched.
+  - Layout (`StorageLayout`): temp files in `files/tmp/`, quarantined files in `files/quarantine/` (at most 3
+    per name), so backup rules can exclude them by folder; stale temp files (over 10 minutes) are swept on load.
+    `import.journal` stays at the root. Hashed progress names use `progress-~<hex>.json` ('~' is not an id
+    character, so no plain id collides). Progress files over 256 KB are quarantined unread; a file that cannot
+    be read is never saved over. Day signatures are compared whenever stored; `own` ticks clear when the
+    own-achievements list changes.
+  - Owner defaults: with no saved selection, a user with results on the v1 plan stays on it (and that is
+    saved). "Clear all" (`AppContainer.clearAllProgress(confirm)`) deletes every progress file and also the v1
+    results and overrides in user.json, since results feed the upload export.
+  - Timer results retry failed saves with backoff (5 s doubling to 60 s). A run is filed under the programme
+    selected when it is saved, not when it started; carrying the programme id is follow-up ET-50.
+  - Amended (ET-52, 2026-12-26): "Clear all" now follows the page's "clear everything". It removes every tick,
+    score, note and saved result: v2 progress files are deleted (so the v2 start date is blank again, as on the
+    page) and user.json loses its results and gets today as its start date. The event date and the pace/rest
+    overrides are preferences and stay (this replaces "also the overrides" above). It also deletes
+    `quarantine/user.json.corrupt-*`, `quarantine/import.journal.corrupt-*`, a leftover `import.journal` and
+    `tmp/user.json*`, so no old copy can bring results back. The clear time is stamped in `TimerResults`
+    (saves pause meanwhile) and pending timer runs that finished earlier are acknowledged without saving.
+    Both times are wall-clock readings, so a device clock change between a run's finish and the clear can
+    keep or drop a run on the wrong side. A failed leftover delete is reported via `writeError`; the clear
+    still counts as done. `tmp/import.journal*` is deleted as well.
+    A timer save pass that throws counts as failed (only the exception type is logged) and keeps backing off.
+    A progress file that fails to read 3 times in a row is moved to quarantine (a rename often works when a read
+    does not) and a new record starts, with a `writeError` saying so. A journal read error leaves the journal
+    for the next start ("will be retried"); only an oversize, undecodable or invalid journal is quarantined.
+    The retry only applies the import if user.json is unchanged before the next launch; any save in between
+    makes the journal stale, and it is deleted.
+    The journal cap is one byte limit, `BundleValidator.MAX_CHARS * 3` + 1 MB for the user state, checked on
+    the UTF-8 bytes at write and at replay.

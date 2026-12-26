@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.elasticninja.trainer.data.ProgressSummary
 import com.elasticninja.trainer.data.TrainerRepository
+import com.elasticninja.trainer.data.WriteError
 import com.elasticninja.trainer.model.AppData
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -23,7 +24,7 @@ class ProgressViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** Last persistence failure from the repository, shown as a snackbar. */
-    val writeError: StateFlow<String?> = repository.writeError
+    val writeError: StateFlow<WriteError?> = repository.writeError
 
     fun setEventDate(epochDay: Long) {
         viewModelScope.launch { repository.setEventDate(epochDay) }
