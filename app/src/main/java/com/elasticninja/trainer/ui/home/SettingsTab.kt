@@ -10,32 +10,30 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 
 /**
- * Settings (D24): the ET-44 panel as a screen of its own. Its messages go to the shared [snackbar]; Done returns to
- * Progress through [onDone].
+ * Settings (D24): the ET-44 panel as a screen of its own, without its frame. Its messages go to the shared
+ * [snackbar]. [bottom] is the room left for an open timer.
  */
 @Composable
 internal fun SettingsTab(
-    ui: HomeUi, vm: HomeViewModel, snackbar: SnackbarHostState, scope: CoroutineScope, onSelectionChanged: () -> Unit, onDone: () -> Unit,
+    ui: HomeUi, vm: HomeViewModel, snackbar: SnackbarHostState, scope: CoroutineScope, onSelectionChanged: () -> Unit, bottom: Dp,
 ) {
     val focus = LocalFocusManager.current
-    val done by rememberUpdatedState(onDone)
-    val host = remember(vm, snackbar, scope) { SettingsHost(vm, snackbar, scope) { done() } }
+    val host = remember(vm, snackbar, scope) { SettingsHost(vm, snackbar, scope) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
         CompositionLocalProvider(LocalSettingsHost provides host) {
             SettingsSlot(ui.programme, ui.state, vm::edit, onProgrammeChanged = {
                 focus.clearFocus() // a focused field would ignore the new programme's values
                 onSelectionChanged()
-            })
+            }, framed = false)
         }
-        Spacer(Modifier.height(96.dp))
+        Spacer(Modifier.height(bottom))
     }
 }

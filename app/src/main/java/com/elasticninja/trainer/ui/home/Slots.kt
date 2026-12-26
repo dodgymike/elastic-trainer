@@ -144,27 +144,6 @@ fun TimerPanelSlot(
     else if (timer != null) TimerPanel(timer, keepScreenOn, tickedOff, saveState, onSaveTest, modifier)
 }
 
-/**
- * ET-43's sections: the score table, the safety [panel] straight after it, then achievements. Removing a goal
- * offers Undo on [snackbar]. The programme has no scores intro text, so none is shown. The four-screen home (D24)
- * shows them apart: [ScoresSlot] and [AchievementsSlot] on How it went, [SafetySlot] on Progress.
- */
-@Composable
-fun ScoresAchievementsSafetySlot(
-    programme: Programme,
-    state: ProgressState,
-    panel: SafetyPanel,
-    onEdit: ProgressEdit,
-    modifier: Modifier = Modifier,
-    snackbar: SnackbarHostState? = null,
-) {
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(24.dp)) {
-        ScoresSlot(programme, state, onEdit)
-        SafetySlot(panel)
-        AchievementsSlot(programme, state, onEdit, snackbar = snackbar)
-    }
-}
-
 /** The score table; nothing when the programme has no tests. */
 @Composable
 fun ScoresSlot(programme: Programme, state: ProgressState, onEdit: ProgressEdit, modifier: Modifier = Modifier) {
@@ -202,12 +181,15 @@ fun AchievementsSlot(programme: Programme, state: ProgressState, onEdit: Progres
     }
 }
 
-/** ET-44, the Settings screen (D24): programme choice and file import, start date, keep screen on, name, "Clear all" (confirmed), Done. */
+/** ET-44, the Settings screen (D24): programme choice and file import, start date, keep screen on, name, "Clear all" (confirmed). */
 @Composable
-fun SettingsSlot(programme: Programme, state: ProgressState, onEdit: ProgressEdit, onProgrammeChanged: () -> Unit, modifier: Modifier = Modifier) {
+fun SettingsSlot(
+    programme: Programme, state: ProgressState, onEdit: ProgressEdit, onProgrammeChanged: () -> Unit, modifier: Modifier = Modifier,
+    framed: Boolean = true,
+) {
     val host = LocalSettingsHost.current
     if (host == null) Placeholder(R.string.home_slot_settings, modifier, minHeight = 48)
-    else SettingsPanel(host, programme, state, onEdit, onProgrammeChanged, modifier)
+    else SettingsPanel(host, programme, state, onEdit, onProgrammeChanged, modifier, framed)
 }
 
 @Composable

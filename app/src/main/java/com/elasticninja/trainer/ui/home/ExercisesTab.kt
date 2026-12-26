@@ -9,7 +9,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -30,16 +33,22 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -65,6 +74,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -82,12 +92,15 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 /**
- * Today (D24): week tabs, day strip, day head, Home/Gym, "Run whole day", the stop advice, the day's cards with their
- * timers, then "Show me" and Mark day done. [advice] is worked out (and announced) by the tab host.
+ * Exercises (D24): week tabs (a week stepper at large fonts), day strip, "Back to today", day head with Home/Gym,
+ * "Run whole day", the stop advice, the day's cards with their timers, then "Show me" and Mark day done. [advice]
+ * is worked out (and announced) by the tab host. [bottom] is the room left for an open timer.
  */
 @OptIn(ExperimentalFoundationApi::class) // BringIntoViewRequester
 @Composable
-internal fun TodayTab(ui: HomeUi, vm: HomeViewModel, advice: List<PainAdviceLine>, scope: CoroutineScope, onStartTimer: (Int) -> Unit) {
+internal fun ExercisesTab(
+    ui: HomeUi, vm: HomeViewModel, advice: List<PainAdviceLine>, scope: CoroutineScope, onStartTimer: (Int) -> Unit, bottom: Dp,
+) {
     val fmt = rememberDayFormat()
     val weekColor = WeekStyle.forWeek(ui.weekIndex + 1).color
     val stopActive = advice.any { it.stop }
@@ -95,28 +108,36 @@ internal fun TodayTab(ui: HomeUi, vm: HomeViewModel, advice: List<PainAdviceLine
     val overrides by vm.timingOverrides.collectAsStateWithLifecycle()
     val run = remember(ui.programme, ui.selectedDay, ui.mode, overrides) { DayRun.estimate(ui.programme, ui.selectedDay, ui.mode, overrides) }
     val wide = LocalConfiguration.current.screenWidthDp >= 600
+    val large = LocalDensity.current.fontScale >= 1.5f
+    val calendarToday = HomeNav.calendarToday(ui.programme, ui.state, ui.today)
     // One ordered row list: "Show me" looks its target up here (D24).
-    val rows = TodayRow.list(ui.selectedDay.index, ui.items.map { it.position })
+    val rows = ExercisesRow.list(ui.selectedDay.index, ui.items.map { it.position })
     val cards = ui.items.associateBy { it.position }
     val adviceFocus = remember { FocusRequester() }
     val adviceView = remember { BringIntoViewRequester() }
     val showAdvice: () -> Unit = {
         scope.launch {
-            listState.animateScrollToItem(TodayRow.adviceIndex(rows))
+            listState.animateScrollToItem(ExercisesRow.adviceIndex(rows))
             adviceView.bringIntoView()
             // Moves focus, and TalkBack with it, to the advice; it can only fail if the advice just went away.
             runCatching { adviceFocus.requestFocus() }
         }
     }
-    LazyColumn(Modifier.fillMaxSize(), state = listState) {
+    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = bottom)) {
         items(rows, key = { it.key }, contentType = { it::class }) { row ->
             when (row) {
-                TodayRow.Weeks -> Box(Modifier.padding(top = 8.dp)) { WeekTabs(ui, vm::weekTap) }
-                TodayRow.SheetTop -> Column(
+                ExercisesRow.Weeks -> Box(Modifier.padding(top = 8.dp)) {
+                    if (large) WeekStepper(ui, vm::weekTap) else WeekTabs(ui, vm::weekTap)
+                }
+                ExercisesRow.SheetTop -> Column(
                     Modifier.background(TrainerColors.Surface).padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     Text(weekHead(ui), Modifier.padding(horizontal = 14.dp), style = MaterialTheme.typography.bodyLarge)
                     DayStrip(ui, weekColor, vm::selectDay)
+                    if (calendarToday != null && calendarToday.index != ui.selectedDay.index) TextButton(
+                        onClick = { vm.selectDay(calendarToday.index) },
+                        modifier = Modifier.padding(horizontal = 4.dp).heightIn(min = 48.dp),
+                    ) { Text(stringResource(R.string.home_back_to_today), color = TrainerColors.Text, style = MaterialTheme.typography.titleSmall) }
                     DayHead(ui, fmt, vm::toggleMode, Modifier.padding(horizontal = 14.dp))
                     // Advice sits above the items, as on the page; its height changes animate.
                     PainAdviceSlot(advice, Modifier.padding(horizontal = 14.dp).animateContentSize(),
@@ -127,17 +148,16 @@ internal fun TodayTab(ui: HomeUi, vm: HomeViewModel, advice: List<PainAdviceLine
                         else DayRunButton(run.count, run.minutes, { onStartTimer(DAY_RUN) }, Modifier.padding(horizontal = 14.dp))
                     }
                 }
-                is TodayRow.Card -> cards[row.position]?.let { item ->
+                is ExercisesRow.Card -> cards[row.position]?.let { item ->
                     ItemCard(ui, item, weekColor, onTick = { vm.setTick(item.position, it) }, onEdit = vm::edit, stopActive = stopActive,
                         onStartTimer = { onStartTimer(item.position) }, wide = wide)
                 }
-                TodayRow.SheetBottom -> Column(
+                ExercisesRow.SheetBottom -> Column(
                     Modifier.background(TrainerColors.Surface).padding(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     if (stopActive) StopAdviceNotice(onShow = showAdvice)
                     DoneSection(ui.dayDone, vm::toggleDayDone)
                 }
-                TodayRow.BottomSpace -> Spacer(Modifier.height(96.dp))
             }
         }
     }
@@ -187,6 +207,32 @@ private fun WeekTabs(ui: HomeUi, onTap: (Int) -> Unit) = BoxWithConstraints(Modi
     }
 }
 
+/** From font scale 1.5: "Week 1 of 4" between previous and next, in place of the four tabs (D24). */
+@Composable
+private fun WeekStepper(ui: HomeUi, onTap: (Int) -> Unit) {
+    val n = ui.weeks.size
+    val i = ui.weekIndex
+    val label = stringResource(R.string.home_week_label, i + 1, n) + if (ui.weeks.getOrNull(i)?.done == true) stringResource(R.string.home_week_done_label) else ""
+    Row(
+        Modifier.fillMaxWidth().background(TrainerColors.Surface, RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)).padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = { onTap(i - 1) }, enabled = i > 0, modifier = Modifier.size(56.dp)) {
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = stringResource(R.string.home_week_prev), Modifier.size(32.dp))
+        }
+        Row(
+            Modifier.weight(1f).clearAndSetSemantics { contentDescription = label; liveRegion = LiveRegionMode.Polite },
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically,
+        ) {
+            WeekMarker(i + 1, filled = true, size = 18.dp)
+            Text(stringResource(R.string.home_week_label, i + 1, n), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Black)
+        }
+        IconButton(onClick = { onTap(i + 1) }, enabled = i < n - 1, modifier = Modifier.size(56.dp)) {
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = stringResource(R.string.home_week_next), Modifier.size(32.dp))
+        }
+    }
+}
+
 /** Seven cells: the day number, or a tick once done. The selected cell is outlined; today has a dot and a label. */
 @Composable
 private fun DayStrip(ui: HomeUi, color: Color, onSelect: (Int) -> Unit) = BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -228,35 +274,51 @@ private fun DayStrip(ui: HomeUi, color: Color, onSelect: (Int) -> Unit) = BoxWit
     }
 }
 
+/** The day's title, then a short line ("Today · about 20 min") with Home/Gym beside it, wrapping when narrow. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DayHead(ui: HomeUi, fmt: (LocalDate) -> String, onToggleMode: () -> Unit, modifier: Modifier) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(ui.selectedDay.title, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() })
-        Text(dayLine(ui, fmt), color = TrainerColors.TextMuted)
-        Text(stringResource(R.string.home_training_at), style = MaterialTheme.typography.labelLarge)
-        SingleChoiceSegmentedButtonRow {
-            listOf(Mode.HOME to R.string.home_mode_home, Mode.GYM to R.string.home_mode_gym).forEachIndexed { i, (m, label) ->
-                SegmentedButton(
-                    selected = ui.mode == m,
-                    onClick = { if (ui.mode != m) onToggleMode() },
-                    shape = SegmentedButtonDefaults.itemShape(i, 2),
-                    colors = SegmentedButtonDefaults.colors(
-                        activeContainerColor = TrainerColors.Text, activeContentColor = Color.White,
-                        inactiveContainerColor = TrainerColors.Surface, inactiveContentColor = TrainerColors.Text,
-                    ),
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) { Text(stringResource(label)) }
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(shortDayLine(ui, fmt), Modifier.align(Alignment.CenterVertically), color = TrainerColors.TextMuted)
+            SingleChoiceSegmentedButtonRow(Modifier.align(Alignment.CenterVertically)) {
+                listOf(Mode.HOME to R.string.home_mode_home, Mode.GYM to R.string.home_mode_gym).forEachIndexed { i, (m, label) ->
+                    SegmentedButton(
+                        selected = ui.mode == m,
+                        onClick = { if (ui.mode != m) onToggleMode() },
+                        shape = SegmentedButtonDefaults.itemShape(i, 2),
+                        colors = SegmentedButtonDefaults.colors(
+                            activeContainerColor = TrainerColors.Text, activeContentColor = Color.White,
+                            inactiveContainerColor = TrainerColors.Surface, inactiveContentColor = TrainerColors.Text,
+                        ),
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) { Text(stringResource(label)) }
+                }
             }
         }
     }
 }
 
-/** "Today. Week 1, day 3, Wed 5 Mar. About 20 minutes"; shared with How it went's day selector. */
+/** "Today · about 20 min", or the date (else "Week 1, day 5") instead of "Today"; no minutes on a day without them. */
 @Composable
-internal fun dayLine(ui: HomeUi, fmt: (LocalDate) -> String): String =
+private fun shortDayLine(ui: HomeUi, fmt: (LocalDate) -> String): String {
+    val head = when {
+        ui.selectedIsToday -> stringResource(R.string.home_day_short_today)
+        ui.selectedDate != null -> fmt(ui.selectedDate)
+        else -> stringResource(R.string.home_day_line, ui.weekIndex + 1, ui.dayNumber)
+    }
+    return if (ui.selectedDay.minutes > 0) stringResource(R.string.home_day_short_minutes, head, ui.selectedDay.minutes) else head
+}
+
+/** "Today. Week 1, day 3, Wed 5 Mar", with ". About 20 minutes" when [minutes]; How it went's selector line. */
+@Composable
+internal fun dayLine(ui: HomeUi, fmt: (LocalDate) -> String, minutes: Boolean = true): String =
     stringResource(if (ui.selectedIsToday) R.string.home_day_line_today else R.string.home_day_line, ui.weekIndex + 1, ui.dayNumber) +
         (ui.selectedDate?.let { stringResource(R.string.home_day_line_date, fmt(it)) } ?: "") +
-        (if (ui.selectedDay.minutes > 0) stringResource(R.string.home_day_line_minutes, ui.selectedDay.minutes) else "")
+        (if (minutes && ui.selectedDay.minutes > 0) stringResource(R.string.home_day_line_minutes, ui.selectedDay.minutes) else "")
 
 @Composable
 private fun DoneSection(done: Boolean, onToggle: () -> Unit) {

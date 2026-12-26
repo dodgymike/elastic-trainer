@@ -122,7 +122,7 @@ fun HomeScreen(vm: HomeViewModel, onSelectionChanged: () -> Unit, initialTab: Ho
                 onSaveTest = { seconds -> vm.saveTimerTest(seconds) },
             )
         },
-    ) {
+    ) { bottom ->
         when (val s = state) {
             HomeState.Loading -> {
                 val label = stringResource(R.string.home_loading)
@@ -139,7 +139,7 @@ fun HomeScreen(vm: HomeViewModel, onSelectionChanged: () -> Unit, initialTab: Ho
                 Button(onClick = vm::tryAgain, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.home_try_again)) }
             }
             is HomeState.Ready -> HomeTabHost(tab, { tabName = it.name }, s.ui, vm, onSelectionChanged, snackbar, scope, startTimer,
-                dayRunActive = timer?.snapshot?.chain != null)
+                dayRunActive = timer?.snapshot?.chain != null, bottom = bottom)
         }
     }
 }

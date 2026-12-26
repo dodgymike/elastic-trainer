@@ -36,7 +36,7 @@ import kotlinx.coroutines.flow.first
 /**
  * Debug builds only: the home screen on an INVENTED demo plan held in memory, for committed screenshots
  * (D9: no real programme text in git). `adb shell am start -n com.elasticninja.trainer/.ui.home.HomePreviewActivity
- * [--es tab progress|today|went|settings] [--ez done true] [--ei timer N] [--ez dayrun true] [--ez notice true]`; `tab` opens that tab first; `dayrun` starts "Run whole day" on today; `notice` offers the lock-screen notice again (in memory); `done` shows weeks 1 and 2 done, with today on week 2's rest day; `timer` starts the
+ * [--es tab progress|exercises|went|settings] [--ez done true] [--ei timer N] [--ez dayrun true] [--ez notice true]`; `tab` opens that tab first; `dayrun` starts "Run whole day" on today; `notice` offers the lock-screen notice again (in memory); `done` shows weeks 1 and 2 done, with today on week 2's rest day; `timer` starts the
  * timer for today's item N (0 timed, 1 reps, 3 sets, 5 a count-up test). Its runs and pace/rest edits are never stored.
  */
 class HomePreviewActivity : ComponentActivity() {

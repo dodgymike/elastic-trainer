@@ -7,10 +7,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -21,18 +23,24 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.elasticninja.trainer.R
+import com.elasticninja.trainer.domain.progress.DayProgress
 import com.elasticninja.trainer.ui.theme.TrainerColors
 import java.time.LocalDate
 
 /**
- * Progress (D24): the title (with the name if set), the caution banner, the set-aside notice, the count line, the
- * trail map and the safety notes. A map tap goes to [onOpenDay], which selects the day and shows Today.
+ * Progress (D24): the title (with the name if set), the caution banner, the set-aside notice, the count line, a
+ * button to today's exercises ([onOpenToday]), the trail map and the safety notes. A map tap goes to [onOpenDay],
+ * which selects the day and opens Exercises. [bottom] is the room left for an open timer.
  */
 @Composable
-internal fun ProgressTab(ui: HomeUi, vm: HomeViewModel, onOpenDay: (Int) -> Unit, dayRunActive: Boolean) {
+internal fun ProgressTab(
+    ui: HomeUi, vm: HomeViewModel, dayRunActive: Boolean, bottom: Dp, onOpenDay: (Int) -> Unit, onOpenToday: () -> Unit,
+) {
     val fmt = rememberDayFormat()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val choices by vm.programmes.collectAsStateWithLifecycle()
@@ -53,9 +61,15 @@ internal fun ProgressTab(ui: HomeUi, vm: HomeViewModel, onOpenDay: (Int) -> Unit
         // Not live during a day run: the run's header is then the one thing that speaks at a change (D22, D23).
         Text(countLine(ui, fmt), if (dayRunActive) Modifier else Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             style = MaterialTheme.typography.titleMedium)
+        HomeNav.startDay(ui.programme, ui.state, ui.today)?.let { day ->
+            val label = if (DayProgress.isDayDone(ui.state, day)) R.string.home_see_today else R.string.home_start_today
+            Button(onClick = onOpenToday, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                Text(stringResource(label), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+            }
+        }
         TrailMapSlot(ui.programme, ui.state.done, ui.selectedDay.index, onSelectDay = onOpenDay)
         SafetySlot(ui.safety.panel, Modifier.padding(top = 12.dp))
-        Spacer(Modifier.height(96.dp))
+        Spacer(Modifier.height(bottom))
     }
 }
 

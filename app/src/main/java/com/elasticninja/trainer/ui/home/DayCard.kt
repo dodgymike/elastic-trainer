@@ -170,7 +170,7 @@ private fun WeightBox(details: CardDetails, name: String, day: Day, mode: Mode, 
     )
 }
 
-/** Under the pain log while stop advice is active: says the advice is at the top, with a button that scrolls there. */
+/** At the foot of the day's exercises while stop advice is active: says the advice is at the top, with a button that scrolls there. */
 @Composable
 fun StopAdviceNotice(onShow: () -> Unit, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(12.dp)

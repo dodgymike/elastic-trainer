@@ -10,7 +10,7 @@
     <string name="safety_fallback_not_logged">Not logged</string>
     <string name="safety_generic_stop">Score above 5. Stop for today and rest. If it doesn\'t ease, get professional advice.</string>
     <!-- Pain log card: generic labels; area names come only from the generated copy at runtime. -->
-    <string name="pain_log_title">Pain today</string>
+    <string name="pain_log_title">Pain scores</string>
     <string name="pain_score_hint">0 = none, 10 = worst</string>
     <string name="pain_area_short">Area %1$d</string>
     <string name="pain_previous_day">Day %1$d: %2$s</string>
