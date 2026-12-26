@@ -26,6 +26,21 @@ Numbered, dated, append-only.
   fast-export/fast-import, and every commit pair was verified identical (metadata, parents, file
   bytes). `docs/sha1-to-sha256.tsv` maps the old ids still cited in older messages, AGENT_LOG and
   Spec Server notes. The SHA-1 backup (bundle + .git) is in ~/source/elastic-trainer-sha1-backup/.
+- **D10 (2026-12-26) The workout timer is a `specialUse` foreground service, not `shortService` or `health`.**
+  It must keep timing and beeping with the screen locked for a whole workout. `shortService` times out
+  after about 3 minutes. `health` fits "fitness" in name, but on Android 14+ it needs a sensor
+  permission first (ACTIVITY_RECOGNITION or BODY_SENSORS at runtime, or HIGH_SAMPLING_RATE_SENSORS),
+  and the timer reads no sensors. `specialUse` needs only FOREGROUND_SERVICE_SPECIAL_USE plus a
+  `PROPERTY_SPECIAL_USE_FGS_SUBTYPE` description, and has no time limit. A Play listing would need a
+  written justification for it; revisit `health` if the app ever reads sensors. A partial wake lock
+  (with a timeout) is held only while the timer runs. Time comes from `elapsedRealtime`, so time asleep counts.
+  Tones use USAGE_ASSISTANCE_NAVIGATION_GUIDANCE (CONTENT_TYPE_SONIFICATION), not USAGE_ALARM (amended
+  after review): the silent ringer does not mute it, it plays in headphones when they are connected, it
+  follows the media-style volume, and with AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK music ducks instead of
+  stopping. A tone is skipped if focus is refused (e.g. during a call). Vibration keeps alarm usage.
+  The notification channel is IMPORTANCE_DEFAULT with no sound or vibration, because Pixel hides LOW
+  ("silent") notifications from the lock screen. The lock screen gets a generic public version
+  ("Workout timer" plus the step and time left), never the exercise title.
 - **D9 (2026-12-26) The designer's handover is the design source; its text stays out of git.**
   - The 28-day programme is the default. The 5-week programme stays selectable behind a caution,
     because it includes jumping and hopping.
@@ -49,3 +64,9 @@ Numbered, dated, append-only.
   - "Clear all" asks for confirmation.
   - A start date and "Ready to ride from" replace the event countdown.
   - The page's quirks are copied as they are.
+- **D12 (2026-12-26) SessionEngine stays the single engine; the timer service drives a `TimerCore`.**
+  `timer/TimerCore` is the interface (start/stop/reset/tick/snapshot, msUntilNextCue, isRunning/isFinished).
+  `TimerService` and `TimerHub` depend only on it. `StepClock` implements it for designer timer plans, and
+  ET-35 adds a SessionEngine-backed core, so whole sessions run inside the service with one timing model
+  instead of two engines that drift apart. The service wakes at the next whole-second or cue boundary
+  (`msUntilNextCue`) rather than polling every 200 ms.
