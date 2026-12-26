@@ -1,0 +1,877 @@
+{
+ "schemaVersion": 1,
+ "exercises": [
+  {
+   "id": "squat",
+   "name": "Bodyweight squat",
+   "howTo": "Stand with feet shoulder-width apart. Sit your hips back and down as if into a chair, then stand up tall.",
+   "cues": [
+    "Knees track over toes",
+    "Chest up",
+    "Push through the whole foot"
+   ],
+   "kind": "REPS",
+   "muscleGroup": "Legs",
+   "perSide": false,
+   "defaultSets": 3,
+   "defaultReps": 12,
+   "defaultHoldSeconds": 30,
+   "defaultRepSeconds": 3.0,
+   "defaultRestSeconds": 80
+  },
+  {
+   "id": "jump-squat",
+   "name": "Jump squat",
+   "howTo": "Lower into a squat, then explode upward into a jump. Land softly with bent knees and go straight into the next rep.",
+   "cues": [
+    "Land quietly",
+    "Knees out",
+    "Reset between reps"
+   ],
+   "kind": "REPS",
+   "muscleGroup": "Legs",
+   "perSide": false,
+   "defaultSets": 3,
+   "defaultReps": 8,
+   "defaultHoldSeconds": 30,
+   "defaultRepSeconds": 3.0,
+   "defaultRestSeconds": 110
+  },
+  {
+   "id": "lateral-lunge",
+   "name": "Lateral lunge",
+   "howTo": "Step wide to one side, bend that knee and push your hips back while the other leg stays straight. Push back to standing and alternate sides.",
+   "cues": [
+    "Toes forward",
+    "Hips back",
+    "Keep chest tall"
+   ],
+   "kind": "REPS",
+   "muscleGroup": "Legs",
+   "perSide": false,
+   "defaultSets": 3,
+   "defaultReps": 10,
+   "defaultHoldSeconds": 30,
+   "defaultRepSeconds": 3.5,
+   "defaultRestSeconds": 80
+  },
+  {
+   "id": "cossack-squat",
+   "name": "Cossack squat",
+   "howTo": "Stand with a very wide stance. Shift your weight onto one leg and squat deep while the other leg stays straight with the toes up. Alternate sides each rep.",
+   "cues": [
+    "Heel stays down",
+    "Chest up",
+    "Go only as deep as comfortable"
+   ],
+   "kind": "REPS",
+   "muscleGroup": "Legs",
+   "perSide": false,
+   "defaultSets": 3,
+   "defaultReps": 8,
+   "defaultHoldSeconds": 30,
+   "defaultRepSeconds": 4.0,
+   "defaultRestSeconds": 80
+  },
+  {
+   "id": "wall-sit",
+   "name": "Wall sit",
+   "howTo": "Lean your back against a wall and slide down until your thighs are about parallel to the floor. Hold the position.",
+   "cues": [
+    "Knees over ankles",
+    "Back flat on wall",
+    "Breathe steadily"
+   ],
+   "kind": "HOLD",
+   "muscleGroup": "Legs",
+   "perSide": false,
+   "defaultSets": 3,
+   "defaultReps": 10,
+   "defaultHoldSeconds": 30,
+   "defaultRepSeconds": 3.0,
+   "defaultRestSeconds": 80
+  },
+  {
+   "id": "plank",
+   "name": "Plank",
+   "howTo": "Rest on your forearms and toes with your body in a straight line. Hold the position without letting your hips sag.",
+   "cues": [
+    "Squeeze glutes",
+    "Ribs down",
+    "Look at the floor"
+   ],
+   "kind": "HOLD",
+   "muscleGroup": "Core",
+   "perSide": false,
+   "defaultSets": 3,
+   "defaultReps": 10,
+   "defaultHoldSeconds": 30,
+   "defaultRepSeconds": 3.0,
+   "defaultRestSeconds": 70
+  },
+  {
+   "id": "side-plank",
+   "name": "Side plank",
+   "howTo": "Lie on your side and prop up on your forearm with your feet stacked. Lift your hips into a straight line and hold, then repeat on the other side (each side).",
+   "cues": [
+    "Hips high",
+    "Shoulder over elbow",
+    "Stay straight"
+   ],
+   "kind": "HOLD",
+   "muscleGroup": "Core",
+   "perSide": true,
+   "defaultSets": 3,
+   "defaultReps": 10,
+   "defaultHoldSeconds": 20,
+   "defaultRepSeconds": 3.0,
+   "defaultRestSeconds": 55
+  },
+  {
+   "id": "glute-bridge",
+   "name": "Glute bridge",
+   "howTo": "Lie on your back with knees bent and feet flat. Push through your heels to lift your hips until your body forms a straight line, then lower slowly.",
+   "cues": [
+    "Squeeze glutes at top",
+    "Ribs down",
+    "Heels pushed into the floor"
+   ],
+   "kind": "REPS",
+   "muscleGroup": "Glutes",
+   "perSide": false,
+   "defaultSets": 3,
+   "defaultReps": 12,
+   "defaultHoldSeconds": 30,
+   "defaultRepSeconds": 3.0,
+   "defaultRestSeconds": 80
+  },
+  {
+   "id": "sl-rdl",
+   "name": "Single-leg Romanian deadlift",
+   "howTo": "Stand on one leg with a soft knee. Hinge forward at the hips while the other leg reaches back, then return to standing. Do all reps on each side.",
+   "cues": [
+    "Hips square",
+    "Flat back",
+    "Soft standing knee"
+   ],
+   "kind": "REPS",
+   "muscleGroup": "Posterior chain",
+   "perSide": true,
+   "defaultSets": 3,
+   "defaultReps": 8,
+   "defaultHoldSeconds": 30,
+   "defaultRepSeconds": 4.0,
+   "defaultRestSeconds": 80
+  },
+  {
+   "id": "skater-hop",
+   "name": "Skater hops",
+   "howTo": "Leap sideways from one foot to the other, landing softly on a bent knee. Swing your arms for balance and pause briefly on each landing.",
+   "cues": [
+    "Land softly",
+    "Stick the landing",
+    "Push off sideways"
+   ],
+   "kind": "REPS",
+   "muscleGroup": "Legs",
+   "perSide": false,
+   "defaultSets": 3,
+   "defaultReps": 12,
+   "defaultHoldSeconds": 30,
+   "defaultRepSeconds": 2.0,
+   "defaultRestSeconds": 80
+  },
+  {
+   "id": "tuck-jump",
+   "name": "Tuck jumps",
+   "howTo": "Jump straight up and pull your knees toward your chest. Land softly with bent knees and reset before the next jump.",
+   "cues": [
+    "Knees to chest",
+    "Land softly",
+    "Reset each rep"
+   ],
+   "kind": "REPS",
+   "muscleGroup": "Legs",
+   "perSide": false,
+   "defaultSets": 3,
+   "defaultReps": 6,
+   "defaultHoldSeconds": 30,
+   "defaultRepSeconds": 4.0,
+   "defaultRestSeconds": 110
+  },
+  {
+   "id": "calf-raise",
+   "name": "Calf raises",
+   "howTo": "Stand tall and rise up onto your toes as high as you can. Lower slowly back down.",
+   "cues": [
+    "Pause at the top",
+    "Slow lowering",
+    "Stay tall"
+   ],
+   "kind": "REPS",
+   "muscleGroup": "Calves",
+   "perSide": false,
+   "defaultSets": 3,
+   "defaultReps": 15,
+   "defaultHoldSeconds": 30,
+   "defaultRepSeconds": 2.5,
+   "defaultRestSeconds": 55
+  },
+  {
+   "id": "russian-twist",
+   "name": "Russian twists",
+   "howTo": "Sit with knees bent and lean back slightly with feet off the floor or down if easier. Rotate your torso to tap the floor beside each hip.",
+   "cues": [
+    "Rotate from the ribs",
+    "Chest tall",
+    "Move slowly"
+   ],
+   "kind": "REPS",
+   "muscleGroup": "Core",
+   "perSide": false,
+   "defaultSets": 3,
+   "defaultReps": 16,
+   "defaultHoldSeconds": 30,
+   "defaultRepSeconds": 1.5,
+   "defaultRestSeconds": 55
+  },
+  {
+   "id": "dead-bug",
+   "name": "Dead bug",
+   "howTo": "Lie on your back with arms up and knees bent over your hips. Lower the opposite arm and leg toward the floor, then return and swap sides.",
+   "cues": [
+    "Low back stays flat",
+    "Move slowly",
+    "Breathe out as you lower"
+   ],
+   "kind": "REPS",
+   "muscleGroup": "Core",
+   "perSide": false,
+   "defaultSets": 3,
+   "defaultReps": 10,
+   "defaultHoldSeconds": 30,
+   "defaultRepSeconds": 3.0,
+   "defaultRestSeconds": 55
+  },
+  {
+   "id": "balance",
+   "name": "Single-leg balance",
+   "howTo": "Stand on one leg with a soft knee and hold. Do this on each side; make it harder by closing your eyes or turning your head.",
+   "cues": [
+    "Eyes on a fixed point",
+    "Soft knee",
+    "Hips level"
+   ],
+   "kind": "HOLD",
+   "muscleGroup": "Balance",
+   "perSide": true,
+   "defaultSets": 2,
+   "defaultReps": 10,
+   "defaultHoldSeconds": 30,
+   "defaultRepSeconds": 3.0,
+   "defaultRestSeconds": 35
+  },
+  {
+   "id": "hip-flexor",
+   "name": "Hip flexor stretch",
+   "howTo": "Kneel on one knee with the other foot forward. Tuck your pelvis and gently shift forward until you feel a stretch at the front of the back hip. Hold, then switch to the other side (each side).",
+   "cues": [
+    "Tuck your tailbone",
+    "Tall chest",
+    "Gentle, no pain"
+   ],
+   "kind": "HOLD",
+   "muscleGroup": "Mobility",
+   "perSide": true,
+   "defaultSets": 2,
+   "defaultReps": 10,
+   "defaultHoldSeconds": 30,
+   "defaultRepSeconds": 3.0,
+   "defaultRestSeconds": 20
+  }
+ ],
+ "programme": {
+  "id": "snowboard-5wk",
+  "name": "Snowboard week: 5-week prep",
+  "event": "Snowboard week",
+  "description": "Five weeks, three sessions a week, to get your legs, balance and core ready for a week of intense snowboarding.",
+  "weeks": 5,
+  "sessions": [
+   {
+    "id": "w1d1",
+    "week": 1,
+    "day": 1,
+    "title": "Base strength A",
+    "focus": "Learn the movements",
+    "items": [
+     {
+      "exerciseId": "squat",
+      "sets": 4,
+      "reps": 12
+     },
+     {
+      "exerciseId": "glute-bridge",
+      "sets": 4,
+      "reps": 12
+     },
+     {
+      "exerciseId": "plank",
+      "sets": 4,
+      "holdSeconds": 20
+     },
+     {
+      "exerciseId": "calf-raise",
+      "sets": 3,
+      "reps": 15
+     },
+     {
+      "exerciseId": "balance",
+      "sets": 2,
+      "holdSeconds": 30
+     },
+     {
+      "exerciseId": "hip-flexor",
+      "sets": 2,
+      "holdSeconds": 30
+     }
+    ]
+   },
+   {
+    "id": "w1d2",
+    "week": 1,
+    "day": 2,
+    "title": "Balance and core",
+    "focus": "Control and stability",
+    "items": [
+     {
+      "exerciseId": "lateral-lunge",
+      "sets": 4,
+      "reps": 8
+     },
+     {
+      "exerciseId": "sl-rdl",
+      "sets": 4,
+      "reps": 6
+     },
+     {
+      "exerciseId": "dead-bug",
+      "sets": 4,
+      "reps": 8
+     },
+     {
+      "exerciseId": "side-plank",
+      "sets": 2,
+      "holdSeconds": 15
+     },
+     {
+      "exerciseId": "balance",
+      "sets": 2,
+      "holdSeconds": 30
+     },
+     {
+      "exerciseId": "hip-flexor",
+      "sets": 2,
+      "holdSeconds": 30
+     }
+    ]
+   },
+   {
+    "id": "w1d3",
+    "week": 1,
+    "day": 3,
+    "title": "Base strength B",
+    "focus": "Legs and trunk",
+    "items": [
+     {
+      "exerciseId": "squat",
+      "sets": 4,
+      "reps": 15
+     },
+     {
+      "exerciseId": "wall-sit",
+      "sets": 4,
+      "holdSeconds": 30
+     },
+     {
+      "exerciseId": "glute-bridge",
+      "sets": 4,
+      "reps": 15
+     },
+     {
+      "exerciseId": "russian-twist",
+      "sets": 3,
+      "reps": 12
+     },
+     {
+      "exerciseId": "plank",
+      "sets": 3,
+      "holdSeconds": 25
+     },
+     {
+      "exerciseId": "hip-flexor",
+      "sets": 2,
+      "holdSeconds": 30
+     }
+    ]
+   },
+   {
+    "id": "w2d1",
+    "week": 2,
+    "day": 1,
+    "title": "Volume A",
+    "focus": "Build leg endurance",
+    "items": [
+     {
+      "exerciseId": "squat",
+      "sets": 5,
+      "reps": 15
+     },
+     {
+      "exerciseId": "lateral-lunge",
+      "sets": 4,
+      "reps": 10
+     },
+     {
+      "exerciseId": "wall-sit",
+      "sets": 4,
+      "holdSeconds": 40
+     },
+     {
+      "exerciseId": "glute-bridge",
+      "sets": 3,
+      "reps": 15
+     },
+     {
+      "exerciseId": "plank",
+      "sets": 3,
+      "holdSeconds": 35
+     },
+     {
+      "exerciseId": "calf-raise",
+      "sets": 3,
+      "reps": 20
+     }
+    ]
+   },
+   {
+    "id": "w2d2",
+    "week": 2,
+    "day": 2,
+    "title": "Lateral power",
+    "focus": "Side-to-side strength",
+    "items": [
+     {
+      "exerciseId": "cossack-squat",
+      "sets": 4,
+      "reps": 8
+     },
+     {
+      "exerciseId": "skater-hop",
+      "sets": 4,
+      "reps": 10
+     },
+     {
+      "exerciseId": "sl-rdl",
+      "sets": 4,
+      "reps": 8
+     },
+     {
+      "exerciseId": "side-plank",
+      "sets": 3,
+      "holdSeconds": 20
+     },
+     {
+      "exerciseId": "dead-bug",
+      "sets": 3,
+      "reps": 10
+     },
+     {
+      "exerciseId": "hip-flexor",
+      "sets": 2,
+      "holdSeconds": 30
+     }
+    ]
+   },
+   {
+    "id": "w2d3",
+    "week": 2,
+    "day": 3,
+    "title": "Volume B",
+    "focus": "Endurance and core",
+    "items": [
+     {
+      "exerciseId": "squat",
+      "sets": 5,
+      "reps": 15
+     },
+     {
+      "exerciseId": "jump-squat",
+      "sets": 4,
+      "reps": 6
+     },
+     {
+      "exerciseId": "wall-sit",
+      "sets": 4,
+      "holdSeconds": 45
+     },
+     {
+      "exerciseId": "russian-twist",
+      "sets": 3,
+      "reps": 16
+     },
+     {
+      "exerciseId": "plank",
+      "sets": 3,
+      "holdSeconds": 40
+     },
+     {
+      "exerciseId": "balance",
+      "sets": 2,
+      "holdSeconds": 40
+     }
+    ]
+   },
+   {
+    "id": "w3d1",
+    "week": 3,
+    "day": 1,
+    "title": "Volume A+",
+    "focus": "More work, same control",
+    "items": [
+     {
+      "exerciseId": "squat",
+      "sets": 5,
+      "reps": 18
+     },
+     {
+      "exerciseId": "cossack-squat",
+      "sets": 4,
+      "reps": 10
+     },
+     {
+      "exerciseId": "wall-sit",
+      "sets": 5,
+      "holdSeconds": 45
+     },
+     {
+      "exerciseId": "glute-bridge",
+      "sets": 4,
+      "reps": 15
+     },
+     {
+      "exerciseId": "plank",
+      "sets": 3,
+      "holdSeconds": 45
+     },
+     {
+      "exerciseId": "calf-raise",
+      "sets": 3,
+      "reps": 20
+     }
+    ]
+   },
+   {
+    "id": "w3d2",
+    "week": 3,
+    "day": 2,
+    "title": "Lateral power+",
+    "focus": "Build explosive sides",
+    "items": [
+     {
+      "exerciseId": "skater-hop",
+      "sets": 5,
+      "reps": 12
+     },
+     {
+      "exerciseId": "lateral-lunge",
+      "sets": 4,
+      "reps": 12
+     },
+     {
+      "exerciseId": "sl-rdl",
+      "sets": 4,
+      "reps": 10
+     },
+     {
+      "exerciseId": "side-plank",
+      "sets": 3,
+      "holdSeconds": 25
+     },
+     {
+      "exerciseId": "jump-squat",
+      "sets": 3,
+      "reps": 8
+     },
+     {
+      "exerciseId": "hip-flexor",
+      "sets": 2,
+      "holdSeconds": 30
+     }
+    ]
+   },
+   {
+    "id": "w3d3",
+    "week": 3,
+    "day": 3,
+    "title": "Volume B+",
+    "focus": "Endurance and core",
+    "items": [
+     {
+      "exerciseId": "squat",
+      "sets": 5,
+      "reps": 18
+     },
+     {
+      "exerciseId": "jump-squat",
+      "sets": 4,
+      "reps": 8
+     },
+     {
+      "exerciseId": "wall-sit",
+      "sets": 4,
+      "holdSeconds": 50
+     },
+     {
+      "exerciseId": "russian-twist",
+      "sets": 3,
+      "reps": 20
+     },
+     {
+      "exerciseId": "dead-bug",
+      "sets": 3,
+      "reps": 12
+     },
+     {
+      "exerciseId": "plank",
+      "sets": 3,
+      "holdSeconds": 50
+     }
+    ]
+   },
+   {
+    "id": "w4d1",
+    "week": 4,
+    "day": 1,
+    "title": "Peak power",
+    "focus": "Plyometrics",
+    "items": [
+     {
+      "exerciseId": "jump-squat",
+      "sets": 5,
+      "reps": 10
+     },
+     {
+      "exerciseId": "tuck-jump",
+      "sets": 4,
+      "reps": 6
+     },
+     {
+      "exerciseId": "skater-hop",
+      "sets": 5,
+      "reps": 14
+     },
+     {
+      "exerciseId": "cossack-squat",
+      "sets": 3,
+      "reps": 10
+     },
+     {
+      "exerciseId": "plank",
+      "sets": 3,
+      "holdSeconds": 45
+     },
+     {
+      "exerciseId": "calf-raise",
+      "sets": 3,
+      "reps": 20
+     }
+    ]
+   },
+   {
+    "id": "w4d2",
+    "week": 4,
+    "day": 2,
+    "title": "Peak strength",
+    "focus": "Heavy bodyweight work",
+    "items": [
+     {
+      "exerciseId": "squat",
+      "sets": 5,
+      "reps": 20
+     },
+     {
+      "exerciseId": "sl-rdl",
+      "sets": 4,
+      "reps": 10
+     },
+     {
+      "exerciseId": "wall-sit",
+      "sets": 5,
+      "holdSeconds": 60
+     },
+     {
+      "exerciseId": "side-plank",
+      "sets": 3,
+      "holdSeconds": 30
+     },
+     {
+      "exerciseId": "russian-twist",
+      "sets": 3,
+      "reps": 20
+     },
+     {
+      "exerciseId": "balance",
+      "sets": 2,
+      "holdSeconds": 45
+     }
+    ]
+   },
+   {
+    "id": "w4d3",
+    "week": 4,
+    "day": 3,
+    "title": "Peak mix",
+    "focus": "Power and endurance",
+    "items": [
+     {
+      "exerciseId": "tuck-jump",
+      "sets": 5,
+      "reps": 6
+     },
+     {
+      "exerciseId": "lateral-lunge",
+      "sets": 4,
+      "reps": 12
+     },
+     {
+      "exerciseId": "skater-hop",
+      "sets": 4,
+      "reps": 14
+     },
+     {
+      "exerciseId": "glute-bridge",
+      "sets": 3,
+      "reps": 18
+     },
+     {
+      "exerciseId": "dead-bug",
+      "sets": 3,
+      "reps": 12
+     },
+     {
+      "exerciseId": "hip-flexor",
+      "sets": 2,
+      "holdSeconds": 40
+     }
+    ]
+   },
+   {
+    "id": "w5d1",
+    "week": 5,
+    "day": 1,
+    "title": "Taper A",
+    "focus": "Stay sharp, less volume",
+    "items": [
+     {
+      "exerciseId": "squat",
+      "sets": 3,
+      "reps": 12
+     },
+     {
+      "exerciseId": "jump-squat",
+      "sets": 3,
+      "reps": 6
+     },
+     {
+      "exerciseId": "lateral-lunge",
+      "sets": 3,
+      "reps": 8
+     },
+     {
+      "exerciseId": "plank",
+      "sets": 2,
+      "holdSeconds": 30
+     },
+     {
+      "exerciseId": "balance",
+      "sets": 2,
+      "holdSeconds": 30
+     },
+     {
+      "exerciseId": "hip-flexor",
+      "sets": 2,
+      "holdSeconds": 30
+     }
+    ]
+   },
+   {
+    "id": "w5d2",
+    "week": 5,
+    "day": 2,
+    "title": "Taper B",
+    "focus": "Light activation",
+    "items": [
+     {
+      "exerciseId": "skater-hop",
+      "sets": 3,
+      "reps": 10
+     },
+     {
+      "exerciseId": "sl-rdl",
+      "sets": 3,
+      "reps": 8
+     },
+     {
+      "exerciseId": "wall-sit",
+      "sets": 3,
+      "holdSeconds": 30
+     },
+     {
+      "exerciseId": "side-plank",
+      "sets": 2,
+      "holdSeconds": 20
+     },
+     {
+      "exerciseId": "calf-raise",
+      "sets": 2,
+      "reps": 15
+     }
+    ]
+   },
+   {
+    "id": "w5d3",
+    "week": 5,
+    "day": 3,
+    "title": "Taper C",
+    "focus": "Fresh legs for the slopes",
+    "items": [
+     {
+      "exerciseId": "squat",
+      "sets": 3,
+      "reps": 10
+     },
+     {
+      "exerciseId": "tuck-jump",
+      "sets": 3,
+      "reps": 4
+     },
+     {
+      "exerciseId": "glute-bridge",
+      "sets": 3,
+      "reps": 12
+     },
+     {
+      "exerciseId": "dead-bug",
+      "sets": 2,
+      "reps": 8
+     },
+     {
+      "exerciseId": "hip-flexor",
+      "sets": 2,
+      "holdSeconds": 40
+     }
+    ]
+   }
+  ]
+ }
+}
