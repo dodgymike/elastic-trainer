@@ -38,6 +38,9 @@ object TimerHub {
     internal fun publish(value: TimerState?) { mutable.value = value }
 
     @Volatile internal var pending: Pair<String, TimerCore>? = null
+
+    /** True once a timer is open or about to open, so a TOGGLE sent right after start() is kept. */
+    internal fun acceptsCommands(): Boolean = state.value != null || pending != null
 }
 
 /**
@@ -78,7 +81,7 @@ class TimerService : Service() {
                 ContextCompat.checkSelfPermission(context, NOTIFICATION_PERMISSION) != PackageManager.PERMISSION_GRANTED
 
         private fun send(context: Context, action: String) {
-            if (TimerHub.state.value != null) context.startService(intent(context, action))
+            if (TimerHub.acceptsCommands()) context.startService(intent(context, action))
         }
 
         private fun intent(context: Context, action: String) =
@@ -112,7 +115,9 @@ class TimerService : Service() {
         channel.description = getString(R.string.timer_channel_description)
         channel.setSound(null, null)
         channel.enableVibration(false)
-        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        val notifications = getSystemService(NotificationManager::class.java)
+        notifications.createNotificationChannel(channel)
+        notifications.deleteNotificationChannel("timer") // the pre-review LOW-importance channel id
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -129,16 +134,16 @@ class TimerService : Service() {
                 }
                 // Always go foreground after startForegroundService, even to bail out.
                 if (!goForeground() || core == null) {
-                    closeTimer()
+                    closeTimer(startId)
                 } else {
                     debugLog("start")
                     resume()
                 }
             }
-            ACTION_TOGGLE -> core?.let { if (it.isRunning) pause() else resume() } ?: stopSelf()
-            ACTION_RESET -> core?.let { pause(); it.reset(); render() } ?: stopSelf()
-            ACTION_CLOSE -> closeTimer()
-            else -> if (core == null) stopSelf()
+            ACTION_TOGGLE -> core?.let { if (it.isRunning) pause() else resume() } ?: stopSelf(startId)
+            ACTION_RESET -> core?.let { pause(); it.reset(); render() } ?: stopSelf(startId)
+            ACTION_CLOSE -> closeTimer(startId)
+            else -> if (core == null) stopSelf(startId)
         }
         return START_NOT_STICKY
     }
@@ -189,14 +194,15 @@ class TimerService : Service() {
         render()
     }
 
-    private fun closeTimer() {
+    /** Stops only if no newer command (e.g. a fresh START) has arrived since [startId]. */
+    private fun closeTimer(startId: Int) {
         debugLog("close")
         handler.removeCallbacks(ticker)
         releaseWakeLock()
         core = null
         TimerHub.publish(null)
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-        stopSelf()
+        stopSelf(startId)
     }
 
     private fun acquireWakeLock(remainingMs: Long) {
