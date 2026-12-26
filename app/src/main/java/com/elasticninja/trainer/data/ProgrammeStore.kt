@@ -33,6 +33,8 @@ class ProgrammeStore(
     private val unreadable = mutableSetOf<String>()
     /** The last progress loaded or saved per programme, handed back when a read fails. */
     private val last = mutableMapOf<String, ProgrammeProgress>()
+    /** Read failures in a row per programme; at [MAX_READ_FAILURES] the file is quarantined. */
+    private val readFailures = mutableMapOf<String, Int>()
 
     @Serializable
     internal data class Selection(val programmeId: String = "")
@@ -74,10 +76,20 @@ class ProgrammeStore(
         val text = try {
             files.readText(f)
         } catch (e: java.io.IOException) {
+            val failures = (readFailures[programme.id] ?: 0) + 1
+            // A rename often works when a read doesn't; once moved aside, saving is safe again.
+            if (failures >= MAX_READ_FAILURES) AtomicFiles.quarantine(f, quarantineDir)
+            if (failures >= MAX_READ_FAILURES && !f.exists()) {
+                forget(listOf(programme.id))
+                writeErrors.emit("Your saved progress couldn't be read, so it was set aside and a new record started.")
+                return@io fresh.also { last[programme.id] = it }
+            }
+            readFailures[programme.id] = failures
             unreadable += programme.id
             writeErrors.emit("Couldn't read your progress. Changes won't be saved until it can be read.")
             return@io last[programme.id] ?: fresh
         }
+        readFailures -= programme.id
         unreadable -= programme.id
         val root = try {
             AppJson.parseToJsonElement(text).jsonObject
@@ -109,7 +121,7 @@ class ProgrammeStore(
     /** Deletes every programme's progress files and leftovers (not the selection); nothing happens unless [confirm]. */
     suspend fun clearAll(confirm: Boolean): Boolean = io {
         if (!confirm) return@io false
-        forget(last.keys.toList() + unreadable)
+        forget(last.keys.toList() + unreadable + readFailures.keys)
         deleteAll(listOf(dir, quarantineDir, tmpDir).flatMap { d -> d.listFiles { f -> f.name.startsWith(PREFIX) }.orEmpty().toList() })
     }
 
@@ -134,7 +146,7 @@ class ProgrammeStore(
         write(File(dir, SELECTION_FILE), AppJson.encodeToString(Selection.serializer(), Selection(programmeId)))
 
     private fun forget(ids: List<String>) {
-        ids.forEach { last -= it; unreadable -= it }
+        ids.forEach { last -= it; unreadable -= it; readFailures -= it }
     }
 
     private fun write(target: File, text: String): Boolean = try {
@@ -171,11 +183,16 @@ class ProgrammeStore(
         const val PREFIX = "progress-"
         /** Progress for 28 days is a few KB; anything this big is not ours and is quarantined unread. */
         const val MAX_FILE_BYTES = 256 * 1024L
+        /** Read failures in a row before an unreadable progress file is moved to quarantine. */
+        const val MAX_READ_FAILURES = 3
         private val SAFE_ID = Regex("^[A-Za-z0-9_-]{1,64}$")
     }
 }
 
-/** "Clear all" (D11): every v2 progress file plus the v1 results and overrides in user.json. Nothing unless [confirm]. */
+/**
+ * "Clear all" like the page's "clear everything" (D11, D14): every v2 progress file (ticks, scores, notes, start
+ * date) and the v1 results in user.json, whose start date becomes today. Event date and overrides stay.
+ */
 suspend fun clearAllProgress(store: ProgrammeStore, repository: TrainerRepository, confirm: Boolean): Boolean {
     if (!confirm) return false
     val cleared = store.clearAll(confirm = true)

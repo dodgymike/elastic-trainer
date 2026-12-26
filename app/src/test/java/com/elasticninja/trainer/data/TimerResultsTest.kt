@@ -66,6 +66,7 @@ class TimerResultsTest {
     /** In memory, no IO, so the backoff runs on virtual time. */
     private class FlakyRepo : TrainerRepository {
         var ok = false
+        var throwing = false
         val attempts = mutableListOf<String>()
         override val data = MutableStateFlow<com.elasticninja.trainer.model.AppData?>(null)
         override val writeError = MutableStateFlow<WriteError?>(null)
@@ -76,7 +77,9 @@ class TimerResultsTest {
             attempts += "rest:$exerciseId"; return ok
         }
         override suspend fun recordResult(result: com.elasticninja.trainer.model.SessionResult): Boolean {
-            attempts += "run:${result.id}"; return ok
+            attempts += "run:${result.id}"
+            if (throwing) throw IllegalStateException("private detail ${result.id}")
+            return ok
         }
     }
 
@@ -115,5 +118,41 @@ class TimerResultsTest {
         // Attempts at 0, 5, 15, 35, 75, 135, 195 s.
         testScheduler.advanceTimeBy(195_000); testScheduler.runCurrent()
         assertEquals(7, repo.attempts.size)
+    }
+
+    @Test fun aThrowingPassIsLoggedByTypeOnlyAndRetriedWithBackoff() = runTest {
+        val repo = FlakyRepo().apply { throwing = true; ok = true }
+        val logs = mutableListOf<String>()
+        val runs = MutableStateFlow(listOf(run))
+        val acked = mutableListOf<String>()
+        TimerResults(repo, { logs += it }) { "d28" }.collect(
+            backgroundScope, runs, { acked += it; runs.value = emptyList() }, MutableStateFlow(emptyMap()), { _, _ -> },
+        )
+        testScheduler.runCurrent()
+        assertEquals(listOf("Timer save pass failed: IllegalStateException"), logs)
+        assertFalse(logs.single().contains("private"))
+        testScheduler.advanceTimeBy(5_000); testScheduler.runCurrent()
+        assertEquals("the collector survives and retries at 5 s", 2, repo.attempts.size)
+        repo.throwing = false
+        testScheduler.advanceTimeBy(9_999); testScheduler.runCurrent()
+        assertTrue(acked.isEmpty())
+        testScheduler.advanceTimeBy(1); testScheduler.runCurrent()
+        assertEquals(listOf("run-1"), acked)
+    }
+
+    @Test fun runsFinishedBeforeAClearAreAcknowledgedWithoutSaving() = runTest {
+        val repo = FlakyRepo().apply { ok = true }
+        val sink = TimerResults(repo) { "d28" }
+        val before = run.copy(runId = "before", finishedAtEpochMs = 1_000L)
+        val after = run.copy(runId = "after", finishedAtEpochMs = 3_000L)
+        var cleared = false
+        assertTrue(sink.clearing(2_000L) { cleared = true; true })
+        assertTrue(cleared)
+        val runs = MutableStateFlow(listOf(before, after))
+        val acked = mutableListOf<String>()
+        sink.collect(backgroundScope, runs, { id -> acked += id; runs.value = runs.value.filterNot { it.runId == id } }, MutableStateFlow(emptyMap()), { _, _ -> })
+        testScheduler.runCurrent()
+        assertEquals(listOf("before", "after"), acked)
+        assertEquals("only the later run is saved", listOf("run:after"), repo.attempts)
     }
 }

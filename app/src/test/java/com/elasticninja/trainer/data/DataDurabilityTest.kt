@@ -275,19 +275,120 @@ class DataDurabilityTest {
         assertNull("the outgoing v1 plan's override for an exercise the new bundle lacks goes", o["$p:squat"])
     }
 
-    @Test fun clearProgressNeedsConfirmAndRemovesResultsAndOverridesButKeepsDates() = runTest {
+    @Test fun clearProgressNeedsConfirmRemovesResultsResetsStartAndKeepsEventDateAndOverrides() = runTest {
         val r = repo()
         r.load()
+        r.setEventDate(25000L)
         r.recordResult(TestFixtures.result())
         r.saveOverride(p, "squat", TimingOverride(2.0, 20))
         assertFalse(r.clearProgress(confirm = false))
         assertEquals(1, r.data.value!!.user.results.size)
+        today = 20010L
         assertTrue(r.clearProgress(confirm = true))
+        for (user in listOf(r.data.value!!.user, repo().also { it.load() }.data.value!!.user)) {
+            assertTrue(user.results.isEmpty())
+            assertEquals("start date resets to today", 20010L, user.startEpochDay)
+            assertEquals("event date is kept", 25000L, user.eventEpochDay)
+            assertEquals("overrides are preferences, kept", TimingOverride(2.0, 20), user.overrides["$p:squat"])
+        }
+    }
+
+    @Test fun clearProgressDeletesOldCopiesOfTheUserStateOnly() = runTest {
+        val r = repo()
+        r.load()
+        val q = File(dir, StorageLayout.QUARANTINE_DIR).apply { mkdirs() }
+        val t = File(dir, StorageLayout.TMP_DIR).apply { mkdirs() }
+        val gone = listOf(
+            File(q, "user.json.corrupt-1"), File(q, "${FileTrainerRepository.IMPORT_JOURNAL}.corrupt-2"),
+            File(dir, FileTrainerRepository.IMPORT_JOURNAL), File(t, "user.json99.tmp"),
+        )
+        val kept = listOf(File(q, "bundle.json.corrupt-3"), File(q, "progress-d28.json.corrupt-4"), File(t, "bundle.json99.tmp"))
+        (gone + kept).forEach { it.writeText("x") }
+        assertTrue(r.clearProgress(confirm = true))
+        gone.forEach { assertFalse(it.name, it.exists()) }
+        kept.forEach { assertTrue(it.name, it.exists()) }
+    }
+
+    @Test fun aFailedLeftoverDeleteIsReported() = runTest {
+        val ops = FailingOps(failDeletes = setOf("user.json.corrupt-1"))
+        val r = repo(ops)
+        r.load()
+        File(dir, StorageLayout.QUARANTINE_DIR).mkdirs()
+        File(dir, "${StorageLayout.QUARANTINE_DIR}/user.json.corrupt-1").writeText("x")
+        assertFalse(r.clearProgress(confirm = true))
+        assertNotNull(r.writeError.value)
+    }
+
+    // --- ET-52: journal read errors and the byte cap ---
+
+    @Test fun aJournalReadErrorLeavesTheJournalForRetry() = runTest {
+        repo().apply { load(); recordResult(TestFixtures.result()) }
+        // Moves: 1 journal, 2 bundle. Die after the journal commits, before anything else moves.
+        assertThrows(SimulatedCrash::class.java) { kotlinx.coroutines.runBlocking { repo(ScriptedOps(crashAtMove = 2)).importBundle(bundleJson()) } }
+        val journal = File(dir, FileTrainerRepository.IMPORT_JOURNAL)
+        val unreadable = object : FileOps by RealFileOps {
+            override fun readText(file: File): String =
+                if (file.name == FileTrainerRepository.IMPORT_JOURNAL) throw java.io.IOException("busy") else RealFileOps.readText(file)
+        }
+        val r = repo(unreadable)
+        r.load()
+        assertEquals(p, r.data.value!!.bundle.programme.id)
+        assertEquals(FileTrainerRepository.REPLAY_RETRY, r.writeError.value!!.message)
+        assertTrue(journal.exists())
+        assertFalse(File(dir, StorageLayout.QUARANTINE_DIR).list().orEmpty().any { it.startsWith("${FileTrainerRepository.IMPORT_JOURNAL}.") })
         val again = repo()
         again.load()
-        val user = again.data.value!!.user
-        assertTrue(user.results.isEmpty() && user.overrides.isEmpty())
-        assertEquals(20000L, user.startEpochDay)
+        assertEquals("the retry finishes the import", "p", again.data.value!!.bundle.programme.id)
+        assertEquals(1, again.data.value!!.user.results.size)
+        assertFalse(journal.exists())
+    }
+
+    @Test fun journalCapIsInUtf8Bytes() {
+        val max = FileTrainerRepository.MAX_JOURNAL_BYTES
+        assertEquals(BundleValidator.MAX_CHARS * 3 + 1024 * 1024, max)
+        val twoByte = "\u00e9".repeat(max / 2)
+        assertTrue(FileTrainerRepository.journalFits(twoByte))
+        assertFalse("one byte over, though far fewer chars than bytes", FileTrainerRepository.journalFits(twoByte + "a"))
+    }
+
+    private fun writeJournalOfBytes(size: Int): File {
+        val user = com.elasticninja.trainer.model.UserState("p", 1, 2, importId = "x")
+        val prior = FileTrainerRepository.hashOf(File(dir, "user.json").readText())
+        val text = AppJson.encodeToString(FileTrainerRepository.ImportJournal.serializer(), FileTrainerRepository.ImportJournal(TestFixtures.bundle("p"), user, prior))
+        val padded = text + " ".repeat(size - text.toByteArray(Charsets.UTF_8).size)
+        return File(dir, FileTrainerRepository.IMPORT_JOURNAL).apply { writeText(padded) }
+    }
+
+    @Test fun aJournalOfExactlyTheCapIsReplayed() = runTest {
+        repo().load()
+        writeJournalOfBytes(FileTrainerRepository.MAX_JOURNAL_BYTES)
+        val r = repo()
+        r.load()
+        assertEquals("p", r.data.value!!.bundle.programme.id)
+    }
+
+    @Test fun aJournalOneByteOverTheCapIsQuarantined() = runTest {
+        repo().load()
+        val journal = writeJournalOfBytes(FileTrainerRepository.MAX_JOURNAL_BYTES + 1)
+        val r = repo()
+        r.load()
+        assertEquals(p, r.data.value!!.bundle.programme.id)
+        assertFalse(journal.exists())
+        assertTrue(File(dir, StorageLayout.QUARANTINE_DIR).list()!!.any { it.startsWith("${FileTrainerRepository.IMPORT_JOURNAL}.corrupt-") })
+    }
+
+    @Test fun anImportWhoseJournalWouldExceedTheCapIsRefused() = runTest {
+        repo().load()
+        val user = AppJson.decodeFromString(com.elasticninja.trainer.model.UserState.serializer(), File(dir, "user.json").readText())
+        val big = user.copy(results = (1..2000).map { TestFixtures.result("r$it-" + "x".repeat(2100)) })
+        File(dir, "user.json").writeText(AppJson.encodeToString(com.elasticninja.trainer.model.UserState.serializer(), big))
+        val r = repo()
+        r.load()
+        val res = r.importBundle(bundleJson())
+        assertTrue(res is ImportResult.Invalid)
+        assertTrue((res as ImportResult.Invalid).errors.single().contains("too large"))
+        assertFalse(File(dir, FileTrainerRepository.IMPORT_JOURNAL).exists())
+        assertEquals(p, r.data.value!!.bundle.programme.id)
     }
 
     @Test fun staleTempFilesAreSweptOnLoad() = runTest {
