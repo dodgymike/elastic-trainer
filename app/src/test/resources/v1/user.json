@@ -1,0 +1,23 @@
+{
+  "programmeId": "snowboard-5wk",
+  "startEpochDay": 19990,
+  "eventEpochDay": 20030,
+  "overrides": {
+    "squat": { "repSeconds": 2.5, "restSeconds": null },
+    "plank": { "repSeconds": null, "restSeconds": 60 }
+  },
+  "results": [
+    {
+      "id": "v1-result-1",
+      "programmeId": "snowboard-5wk",
+      "sessionId": "w1d1",
+      "startedAtEpochMs": 1700000000000,
+      "finishedAtEpochMs": 1700000900000,
+      "activeSeconds": 840,
+      "completed": true,
+      "exercises": [
+        { "exerciseId": "squat", "setsCompleted": 3, "repsCompleted": 30, "workSeconds": 90, "skipped": false }
+      ]
+    }
+  ]
+}

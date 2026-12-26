@@ -3,6 +3,8 @@ package com.elasticninja.trainer.data
 import com.elasticninja.trainer.model.AppData
 import com.elasticninja.trainer.model.SessionResult
 import com.elasticninja.trainer.model.TimingOverride
+import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 sealed interface ImportResult {
@@ -10,16 +12,35 @@ sealed interface ImportResult {
     data class Invalid(val errors: List<String>) : ImportResult
 }
 
+/** One persistence failure. [id] differs per failure, so the same message twice is still two events. */
+data class WriteError(val id: Long, val message: String)
+
+/** Publishes write failures as distinct [WriteError] events; [clear] after a successful write. */
+class WriteErrorEvents {
+    private val counter = AtomicLong()
+    private val _flow = MutableStateFlow<WriteError?>(null)
+    val flow: StateFlow<WriteError?> = _flow
+
+    fun emit(message: String) {
+        _flow.value = WriteError(counter.incrementAndGet(), message)
+    }
+
+    fun clear() {
+        _flow.value = null
+    }
+}
+
 /** Single source of app data. Implementations persist JSON atomically (D2). */
 interface TrainerRepository {
     /** Null until [load] finishes. */
     val data: StateFlow<AppData?>
     /** Last persistence failure (e.g. storage full), null when the last write succeeded. */
-    val writeError: StateFlow<String?>
+    val writeError: StateFlow<WriteError?>
     suspend fun load()
     suspend fun importBundle(json: String): ImportResult
     suspend fun setEventDate(epochDay: Long)
-    suspend fun saveOverride(exerciseId: String, override: TimingOverride)
+    /** Saved under SessionPlanner.overrideKey([programmeId], [exerciseId]); null fields keep the old value. True once durable. */
+    suspend fun saveOverride(programmeId: String, exerciseId: String, override: TimingOverride): Boolean
     /** True once the result is durably saved; false on a write failure (see [writeError]). */
     suspend fun recordResult(result: SessionResult): Boolean
 }
