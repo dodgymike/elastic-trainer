@@ -34,12 +34,12 @@ import kotlinx.coroutines.flow.first
 /**
  * Debug builds only: the home screen on an INVENTED demo plan held in memory, for committed screenshots
  * (D9: no real programme text in git). `adb shell am start -n com.elasticninja.trainer/.ui.home.HomePreviewActivity
- * [--ez done true] [--ei timer N]`; `done` shows weeks 1 and 2 done, with today on week 2's rest day; `timer` starts the
+ * [--ez done true] [--ei timer N] [--ez notice true]`; `notice` offers the lock-screen notice again (in memory); `done` shows weeks 1 and 2 done, with today on week 2's rest day; `timer` starts the
  * timer for today's item N (0 timed, 1 reps, 3 sets, 5 a count-up test). Its runs and pace/rest edits are never stored.
  */
 class HomePreviewActivity : ComponentActivity() {
     private val vm: HomeViewModel by viewModels {
-        viewModelFactory { initializer { HomeViewModel(DemoSource(intent.getBooleanExtra("done", false), SafetyPanel.fallback(resources))) } }
+        viewModelFactory { initializer { HomeViewModel(DemoSource(intent.getBooleanExtra("done", false), SafetyPanel.fallback(resources), intent.getBooleanExtra("notice", false))) } }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -60,7 +60,7 @@ class HomePreviewActivity : ComponentActivity() {
 }
 
 /** Today is day 3 of week 1 with days 1 and 2 done; with [weeksDone], today is day 14 and days 1 to 14 are done. */
-private class DemoSource(weeksDone: Boolean, private val panel: SafetyPanel) : HomeSource {
+private class DemoSource(weeksDone: Boolean, private val panel: SafetyPanel, private var offerNotice: Boolean = false) : HomeSource {
     private val names = listOf("Easy start", "Build up", "Steady", "Last week")
     private val exercises = listOf(
         Exercise("march", "warm", "March in place", "Demo how-to.", cue = "Demo tip: easy pace."),
@@ -107,4 +107,6 @@ private class DemoSource(weeksDone: Boolean, private val panel: SafetyPanel) : H
     override suspend fun clearAll(): Boolean { stored = ProgrammeProgress(ProgressState(programme.id)); return true }
     override val writeError = MutableStateFlow<WriteError?>(null)
     override val recordsTimerRuns: Boolean get() = false
+    override suspend fun timerNoticeAsked(): Boolean = !offerNotice
+    override suspend fun markTimerNoticeAsked(): Boolean { offerNotice = false; return true }
 }
