@@ -53,7 +53,7 @@
 
 ### EPIC REDESIGN — Redesign from the designer handover
 
-- [ ] ET-41 · UI: pain log and advice banner — ui, P1
+- [~] ET-41 · UI: pain log and advice banner — ui, P1, in progress
   Depends on: ET-24, ET-37.
 - [~] ET-36 · Privacy: backup includes progress by owner choice; upload keep-list excludes health data — data, P1, in progress
   Backup rules updated (D11); a test that pain scores, notes, weights, name and custom achievements never appear in the upload export. Depends on: ET-34.
@@ -65,13 +65,14 @@
 - [x] ET-28 · Model: programme model v2 and loader — model, P1
   A parity test against the generated programme for all 28 days; gym falls back to home; doses parsed via DosePlanner. Depends on: ET-22, ET-23.
   _Proof: ./gradlew testDebugUnitTest --tests '*HandoverProgrammeLoaderTest*'_
-- [ ] ET-52 · Data: clear-all scope and storage hardening from the ET-34 reviews — data, P2
+- [x] ET-52 · Data: clear-all scope and storage hardening from the ET-34 reviews — data, P2
   - Clear all follows the page: removes ticks, scores, notes and results and resets the start date to today; keeps the event date and pace/rest preferences. It also deletes the v1 quarantine copies (user.json.corrupt-*, import.journal.corrupt-*), a leftover import.journal and tmp/user.json*; pending timer runs finished before the clear are dropped.
   - The TimerResults collector catches non-cancellation exceptions per pass (and a test drives a throwing pass).
   - After repeated read failures, quarantine the unreadable progress file, and surface ProgrammeStore.writeError in the UI.
   - A journal IOException leaves the journal for retry (quarantine only on a decode failure).
   - Tighten the journal size cap (one byte-based constant, about 3 MB).
   Depends on: ET-34.
+  _Proof: ./gradlew testDebugUnitTest_
 - [~] ET-39 · UI: trail map — ui, P2, in progress
   Depends on: ET-22, ET-37.
 - [x] ET-49 · Engine: ET-29 review cleanups — engine, P2
@@ -133,8 +134,9 @@
 - [x] ET-32 · Domain: safety copy rendered from generated copy — domain, P1
   Depends on: ET-24.
   _Proof: ./gradlew testDebugUnitTest --tests '*SafetyDomainTest*'_
-- [ ] ET-43 · UI: test scores, achievements and safety sections — ui, P2
+- [x] ET-43 · UI: test scores, achievements and safety sections — ui, P2
   Depends on: ET-32, ET-33, ET-37.
+  _Proof: ./gradlew testDebugUnitTest lintVitalRelease -Phandover.page=<local page>_
 - [x] ET-29 · Engine: compile TimerPlan onto SessionEngine, keeping rep counting — engine, P1
   Step labels, isWork, skippable get-ready, trailing easy step, overrides keyed programme:exercise; replaying every timed dose matches. Depends on: ET-23.
   _Proof: ./gradlew testDebugUnitTest --tests '*StepCompilerTest*'_
