@@ -119,7 +119,9 @@ class OutboxStoreTest {
         val src = File("src/main/java/com/elasticninja/trainer/TrainerApplication.kt").readText()
         assertTrue(src.contains("OutboxStore(OutboxStore.location(app.noBackupFilesDir, app.filesDir))"))
         assertTrue(src.contains("UploadSettingsStore(UploadSettingsStore.location(app.noBackupFilesDir, app.filesDir))"))
-        assertEquals("one instance each", 1, Regex("OutboxStore\\(OutboxStore\\.location").findAll(src).count())
+        assertEquals("one outbox", 1, Regex("OutboxStore\\(OutboxStore\\.location").findAll(src).count())
+        assertEquals("one consent store", 1, Regex("UploadSettingsStore\\(UploadSettingsStore\\.location").findAll(src).count())
+        assertEquals("built nowhere else", 1, Regex("UploadSettingsStore\\(").findAll(src).count())
     }
 
     /** Fails deletes (and, if asked, writes) of files named [name]. */
@@ -166,6 +168,27 @@ class OutboxStoreTest {
         assertEquals("resumes for the same account", 1, s.dueFor("u1", c.get()).size)
         assertFalse(consentDir.toPath().startsWith(filesDir.canonicalFile.toPath()))
         assertThrows(IllegalArgumentException::class.java) { UploadSettingsStore.location(File(filesDir, "nb"), filesDir) }
+    }
+
+    @Test fun aRemovedAccountTurnsItsConsentOffButNotAnotherAccounts() = runTest {
+        val consentDir = UploadSettingsStore.location(noBackup, filesDir)
+        val c = UploadSettingsStore(consentDir)
+        assertTrue(c.enable("u1"))
+        assertTrue(c.onAccountRemoved("u2"))
+        assertTrue("another account's removal leaves it", UploadSettingsStore(consentDir).get().uploadEnabledFor("u1"))
+        assertTrue(c.onAccountRemoved("u1"))
+        assertEquals(UploadSettings.OFF, UploadSettingsStore(consentDir).get())
+        assertTrue(c.onAccountRemoved(""))
+    }
+
+    @Test fun staleConsentTempFilesAreSweptOnFirstRead() = runTest {
+        val consentDir = UploadSettingsStore.location(noBackup, filesDir)
+        val tmp = File(consentDir, UploadSettingsStore.TMP_DIR).apply { mkdirs() }
+        val stale = File(tmp, "${UploadSettingsStore.FILE}1.tmp").apply { writeText("x"); setLastModified(0L) }
+        val fresh = File(tmp, "${UploadSettingsStore.FILE}2.tmp").apply { writeText("x"); setLastModified(now) }
+        UploadSettingsStore(consentDir, nowMs = { now + 1 }).get()
+        assertFalse(stale.exists())
+        assertTrue("a temp file younger than ten minutes may belong to a write in progress", fresh.exists())
     }
 
     @Test fun aCorruptConsentFileMeansOff() = runTest {

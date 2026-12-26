@@ -552,3 +552,7 @@ Numbered, dated, append-only.
       asked. An `upload` field that the first commit wrote to user.json is read and ignored.
     - Turning the switch off stops uploading at once but keeps queued entries, unsent. They go again if it is turned
       back on for the same account. The 30-day purge and "Clear all progress" still apply to them.
+  - "Clear all progress" empties the outbox but keeps the upload choice. When an account is gone or deleted,
+    `UploadSettingsStore.onAccountRemoved` turns the switch off if it was given for that account.
+  - Part one has no caller for `purgeExpired`, `signOut` or `accountGone`; part two runs the purge at app start and
+    from the upload job.

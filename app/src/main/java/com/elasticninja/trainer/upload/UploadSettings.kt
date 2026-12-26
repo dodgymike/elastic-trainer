@@ -28,11 +28,16 @@ data class UploadSettings(val enabledForUserId: String? = null) {
  * [UploadSettings] as one JSON file in [dir] (under noBackupFilesDir, so a new phone starts with uploads off, D29).
  * AppContainer.uploadSettings is the only instance: two would not share the lock or the cache.
  */
-class UploadSettingsStore(private val dir: File, fileOps: FileOps = RealFileOps) {
+class UploadSettingsStore(
+    private val dir: File,
+    fileOps: FileOps = RealFileOps,
+    private val nowMs: () -> Long = System::currentTimeMillis,
+) {
     private val file get() = File(dir, FILE)
     private val files = AtomicFiles(fileOps, File(dir, TMP_DIR))
     private val mutex = Mutex()
     private var cached: UploadSettings? = null
+    private var swept = false
 
     /** The saved choice; off when missing or unreadable. */
     suspend fun get(): UploadSettings = locked { current() }
@@ -44,6 +49,14 @@ class UploadSettingsStore(private val dir: File, fileOps: FileOps = RealFileOps)
 
     /** Turns uploads off. Queued entries stay, unsent (D29). True once durable. */
     suspend fun disable(): Boolean = locked { save(UploadSettings.OFF) }
+
+    /**
+     * The account is gone or was deleted: turns the switch off if it was given for [userId], else leaves it. The
+     * outbox purge path calls this (part two). True once durable, or when nothing needed changing.
+     */
+    suspend fun onAccountRemoved(userId: String): Boolean = locked {
+        if (userId.isBlank() || current().enabledForUserId != userId) true else save(UploadSettings.OFF)
+    }
 
     private fun current(): UploadSettings {
         cached?.let { return it }
@@ -71,7 +84,15 @@ class UploadSettingsStore(private val dir: File, fileOps: FileOps = RealFileOps)
         false
     }
 
-    private suspend fun <T> locked(block: () -> T): T = withContext(Dispatchers.IO) { mutex.withLock { block() } }
+    private suspend fun <T> locked(block: () -> T): T = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            if (!swept) {
+                swept = true
+                AtomicFiles.sweepTemp(File(dir, TMP_DIR), nowMs())
+            }
+            block()
+        }
+    }
 
     companion object {
         const val DIR = "upload"
