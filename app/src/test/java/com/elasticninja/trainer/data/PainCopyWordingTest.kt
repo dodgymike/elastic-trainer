@@ -9,7 +9,8 @@ import java.io.File
 
 /**
  * Checks the extracted pain copy against the designer page word for word. Both files are
- * local-only (D9), so the test skips when either is missing; no real wording lives here.
+ * local-only (D9): it skips without the page, and fails if the page is there but the JSON
+ * isn't. No real wording lives here.
  */
 class PainCopyWordingTest {
     private lateinit var copy: PainCopy
@@ -20,11 +21,13 @@ class PainCopyWordingTest {
     @Before fun load() {
         val json = firstExisting("build/generated/handover/assets/copy/pain-copy.json", "app/build/generated/handover/assets/copy/pain-copy.json")
         val html = firstExisting("../design/handover/index.html", "design/handover/index.html")
-        assumeTrue("extracted pain-copy.json not present", json != null)
         assumeTrue("designer page not present", html != null)
-        copy = PainCopy.parse(json!!.readText(Charsets.UTF_8))
+        assertTrue("run scripts/generate-handover-assets.sh", json != null)
+        copy = assertNotNull(PainCopy.parse(json!!.readText(Charsets.UTF_8)))
         page = html!!.readText(Charsets.UTF_8)
     }
+
+    private fun <T> assertNotNull(v: T?): T { assertTrue("pain-copy.json did not parse", v != null); return v!! }
 
     private fun assertInPage(text: String) = assertTrue("not in page: $text", page.contains(text))
 

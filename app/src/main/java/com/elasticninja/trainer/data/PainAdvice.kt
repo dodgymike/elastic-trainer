@@ -1,6 +1,7 @@
 package com.elasticninja.trainer.data
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
 
 /**
  * Pain-log copy extracted from the designer page by scripts/extract-pain-copy.mjs into
@@ -27,7 +28,20 @@ data class PainCopy(
         headingTemplate.replace("{label}", area.label).replace("{score}", score.toString())
 
     companion object {
-        fun parse(json: String): PainCopy = AppJson.decodeFromString(serializer(), json)
+        const val MAX_BYTES = 64 * 1024
+
+        /** Null when the copy is over [MAX_BYTES], malformed or not two areas; callers then show no advice copy. */
+        fun parse(json: String): PainCopy? {
+            if (json.length > MAX_BYTES || json.toByteArray(Charsets.UTF_8).size > MAX_BYTES) return null
+            val copy = try {
+                AppJson.decodeFromString(serializer(), json)
+            } catch (e: SerializationException) {
+                return null
+            } catch (e: IllegalArgumentException) {
+                return null
+            }
+            return copy.takeIf { it.areas.size == 2 }
+        }
     }
 }
 
@@ -36,7 +50,10 @@ data class PainAdviceLine(val areaId: String, val score: Int, val stop: Boolean,
 
 /** Port of the designer page's painNote(): the higher of today's and the previous day's score decides. */
 object PainAdvice {
-    /** Scores are 0–10, or null when not logged. Above 5 says stop; above 3 says ease off. */
+    /**
+     * Scores are 0–10, or null when not logged. Above 5 says stop; above 3 says ease off.
+     * "Previous day" means the previous programme day, not the previous calendar day.
+     */
     fun advise(copy: PainCopy, area1Today: Int?, area1Prev: Int?, area2Today: Int?, area2Prev: Int?): List<PainAdviceLine> {
         require(copy.areas.size == 2) { "pain copy needs exactly two areas" }
         return listOfNotNull(

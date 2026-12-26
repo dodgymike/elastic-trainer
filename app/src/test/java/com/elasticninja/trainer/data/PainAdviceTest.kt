@@ -1,6 +1,7 @@
 package com.elasticninja.trainer.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -54,8 +55,17 @@ class PainAdviceTest {
         val json = """{"areas":[{"id":"area1","label":"L1","logLabel":"L1, 0–10","ease":"E1"},
             {"id":"area2","label":"L2","logLabel":"L2, 0–10","ease":"E2"}],"stop":"S’","headingTemplate":"{label} at {score}.",
             "panelTitle":"P","notLogged":"N","rules":[{"heading":"H","text":"T"}],"urgent":{"heading":"U","text":"UT"},"notTreatment":"NT"}"""
-        val parsed = PainCopy.parse(json)
+        val parsed = PainCopy.parse(json)!!
         assertEquals("S\u2019", parsed.stop)
         assertEquals("L2 at 4.", parsed.heading(parsed.areas[1], 4))
+    }
+
+    @Test fun parseRejectsOversizedMalformedOrWrongShapedCopy() {
+        assertNull(PainCopy.parse("{\"stop\":\"" + "x".repeat(PainCopy.MAX_BYTES) + "\"}"))
+        assertNull(PainCopy.parse("not json"))
+        assertNull(PainCopy.parse("{}"))
+        val oneArea = AppJson.encodeToString(PainCopy.serializer(), copy.copy(areas = copy.areas.take(1)))
+        assertNull(PainCopy.parse(oneArea))
+        assertEquals(copy, PainCopy.parse(AppJson.encodeToString(PainCopy.serializer(), copy)))
     }
 }
