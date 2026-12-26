@@ -1,0 +1,41 @@
+package com.elasticninja.trainer.domain.progress
+
+import com.elasticninja.trainer.model.v2.Mode
+import java.time.LocalDate
+import java.time.format.DateTimeParseException
+import kotlinx.serialization.Serializable
+
+/**
+ * Progress through one v2 programme (D11: kept per programme). Days are keyed by [com.elasticninja.trainer.model.v2.Day.index],
+ * items by their position in the day. Every field has a default so older or newer JSON still decodes.
+ */
+@Serializable
+data class ProgressState(
+    val programmeId: String = "",
+    /** Day index -> ticked item positions. */
+    val ticks: Map<Int, Set<Int>> = emptyMap(),
+    /** Day indexes that count as done (set by a full tick sheet or by marking the day). */
+    val done: Set<Int> = emptySet(),
+    /** ISO yyyy-MM-dd, or blank. Stored as text like the page, so a bad value reads as "no start date". */
+    val startDate: String = "",
+    /** Day index -> ([weightKey] -> logged weight or reps), for "Last time". */
+    val weights: Map<Int, Map<String, String>> = emptyMap(),
+) {
+    /**
+     * The parsed start date; a getter, so it is never serialized. An impossible date (month 13, Feb 30) reads as
+     * no start date, a deliberate departure from the page's JS Date rollover (DECISIONS.md D11).
+     */
+    val start: LocalDate? get() = parseStart(startDate)
+
+    fun withStart(date: LocalDate?): ProgressState = copy(startDate = date?.toString() ?: "")
+
+    companion object {
+        private val ISO_DATE = Regex("""^\d{4}-\d\d-\d\d$""")
+
+        /** The page keys weights by place and move ("home:squat"), so home and gym keep separate histories. */
+        fun weightKey(mode: Mode, exerciseKey: String): String = "${mode.name.lowercase()}:$exerciseKey"
+
+        private fun parseStart(s: String): LocalDate? =
+            if (!ISO_DATE.matches(s)) null else try { LocalDate.parse(s) } catch (e: DateTimeParseException) { null }
+    }
+}

@@ -64,6 +64,8 @@ Numbered, dated, append-only.
   - "Clear all" asks for confirmation.
   - A start date and "Ready to ride from" replace the event countdown.
   - The page's quirks are copied as they are.
+  - (2026-12-26, ET-31) One deliberate departure: an impossible start date (e.g. month 13 or Feb 30) reads as
+    no start date, instead of the page's JS Date rollover into a later month. Safer, and a date picker never sends one.
 - **D12 (2026-12-26) SessionEngine stays the single engine; the timer service drives a `TimerCore`.**
   `timer/TimerCore` is the interface (start/stop/reset/tick/snapshot, msUntilNextCue, isRunning/isFinished).
   `TimerService` and `TimerHub` depend only on it. `StepClock` implements it for designer timer plans, and
