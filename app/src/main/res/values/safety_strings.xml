@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Generic fallback used only when the generated safety copy is missing or invalid. -->
+    <string name="safety_fallback_title">Safety notes</string>
+    <string name="safety_fallback_rule_heading">Safety notes unavailable</string>
+    <string name="safety_fallback_rule_text">Safety notes unavailable in this build. Stop if anything hurts and seek professional advice.</string>
+    <string name="safety_fallback_urgent_heading">Urgent help</string>
+    <string name="safety_fallback_urgent_text">If you feel seriously unwell, stop and get urgent medical help.</string>
+    <string name="safety_fallback_not_treatment">This app is not medical advice or treatment.</string>
+    <string name="safety_fallback_not_logged">Not logged</string>
+</resources>
