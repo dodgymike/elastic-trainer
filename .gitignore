@@ -21,3 +21,4 @@ scratch/
 .spec-credentials.json
 .spec-token-cache.json
 .spec-keeper/
+.kotlin/
