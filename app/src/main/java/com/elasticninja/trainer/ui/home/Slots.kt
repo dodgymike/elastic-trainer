@@ -138,7 +138,10 @@ fun TimerPanelSlot(
     saveState: TimerSaveState = TimerSaveState(),
     onSaveTest: (Int) -> Unit = {},
 ) {
-    if (timer != null) TimerPanel(timer, keepScreenOn, tickedOff, saveState, onSaveTest, modifier)
+    val chain = timer?.snapshot?.chain
+    // A whole-day run (D22) has its own panel: the exercise's place and name first, and a summary at the end.
+    if (chain != null) DayRunPanel(timer, keepScreenOn, modifier)
+    else if (timer != null) TimerPanel(timer, keepScreenOn, tickedOff, saveState, onSaveTest, modifier)
 }
 
 /**

@@ -168,7 +168,7 @@ object TimerPanelModel {
     /** How much of the paused keep-screen-on grace is left, for a pause that began at [pausedAtMs]. */
     fun pausedGraceLeftMs(pausedAtMs: Long, nowMs: Long): Long = (PAUSED_SCREEN_ON_MS - (nowMs - pausedAtMs)).coerceIn(0L, PAUSED_SCREEN_ON_MS)
 
-    private fun isPaused(state: TimerState): Boolean = state.snapshot.let { !it.running && !it.finished && it.elapsedMs > 0 }
+    private fun isPaused(state: TimerState): Boolean = state.snapshot.let { !it.running && !it.finished && (it.chain?.elapsedMs ?: it.elapsedMs) > 0 }
 
     /**
      * The screen stays on while the timer runs, and while it is paused until [pausedLongEnough] (5 minutes), when the

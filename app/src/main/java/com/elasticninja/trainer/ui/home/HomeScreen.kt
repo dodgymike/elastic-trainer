@@ -117,7 +117,8 @@ fun HomeScreen(vm: HomeViewModel, onSelectionChanged: () -> Unit) {
     val scope = rememberCoroutineScope()
     val keepOn by vm.keepScreenOn.collectAsStateWithLifecycle()
     val go: (Int) -> Unit = { position ->
-        vm.startTimer(position) { r -> TimerService.start(context, r.title, r.core(), r.programmeId, r.tag, r.record) }
+        if (position == DAY_RUN) vm.startDayRun { r -> TimerService.start(context, r.title, r.core(), r.programmeId, r.tag, r.record) }
+        else vm.startTimer(position) { r -> TimerService.start(context, r.title, r.core(), r.programmeId, r.tag, r.record) }
     }
     // The item waiting on the lock-screen notice; the timer starts only once the notice (and any request) returns.
     var noticeFor by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -196,6 +197,9 @@ fun HomeScreen(vm: HomeViewModel, onSelectionChanged: () -> Unit) {
     }
 }
 
+/** The start key for "Run whole day" (D22); card items use their position (0 and up). */
+private const val DAY_RUN = -1
+
 /** Asked once before the first timer: the notification lets the timer be paused or ended from the lock screen. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -228,6 +232,8 @@ private fun HomeContent(
     val stopActive = advice.any { it.stop }
     DayStopAnnouncer(advice, ui.selectedDay.index)
     val listState = rememberLazyListState()
+    val overrides by vm.timingOverrides.collectAsStateWithLifecycle()
+    val runMinutes = remember(ui.programme, ui.selectedDay, ui.mode, overrides) { DayRun.minutes(ui.programme, ui.selectedDay, ui.mode, overrides) }
     LazyColumn(Modifier.fillMaxSize(), state = listState) {
         item(key = "header") {
             Column(Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -265,6 +271,11 @@ private fun HomeContent(
                 DayHead(ui, fmt, vm::toggleMode, Modifier.padding(horizontal = 14.dp))
                 // Advice sits above the items, as on the page; its height changes animate.
                 PainAdviceSlot(advice, Modifier.padding(horizontal = 14.dp).animateContentSize())
+                // Hidden for a done day; while stop advice shows a note takes its place (D22). DAY_RUN starts the run.
+                if (DayRun.shows(ui.selectedDay, ui.dayDone)) {
+                    if (stopActive) DayRunOffNote(Modifier.padding(horizontal = 14.dp))
+                    else DayRunButton(DayRun.positions(ui.selectedDay).size, runMinutes, { onStartTimer(DAY_RUN) }, Modifier.padding(horizontal = 14.dp))
+                }
             }
         }
         items(ui.items, key = { "item-${ui.selectedDay.index}-${it.position}" }) { row ->

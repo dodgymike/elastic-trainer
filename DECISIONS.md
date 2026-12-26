@@ -271,3 +271,25 @@ Numbered, dated, append-only.
   - Switching saves any queued change first under the home lock and refuses if that save fails, so a tick is never
     left pending against the old programme. Name writes coalesce to the newest text under one mutex. A re-route
     after a switch only navigates when the route changes (the home reloads itself in place).
+- **D22 (2026-12-26) Run whole day (ET-48).** `timer/DayChain` is a `TimerCore` that wraps the per-card cores
+  (StepClock for timed doses, EngineCore for rep doses, built by the same `TimerStarts` requests as each card's Start),
+  so there is no second engine. It is pure with injected time: a get-ready (10 s, or 5 s before a rep dose, which keeps
+  its own 5 s "Get ready") beeps its last 3 s and speaks "First/Next: <name>. Get ready." while running (a paused run
+  says it on resume, since pausing flushes the voice; a running Skip says "Skipped. Next: <name>."). An item's own
+  Finished and "Done." are dropped, so the run ends once. Pause, Skip (the whole exercise; during a get-ready, the one
+  announced), Restart day (paused, with a confirm; ticks stay) and End (with the confirm) act on the run. Count-up tests
+  are left out because they need a Save by hand; rest, pack and text-only items have no plan. The button is outlined,
+  sits under the day head, names the count and the estimated minutes, and hides for a done day or a day with nothing
+  to run. While stop advice shows, a one-line note takes its place and `startDayRun` refuses as well.
+  - `TimerSnapshot.chain` (ChainInfo) carries the exercise number, name, tip, the run's elapsed time (pauses excluded)
+    and an estimate of time left (the rest of this part, then each later get-ready plus its exercise's length at the
+    start). The lock-screen line is unchanged (step kind and counts only); the name appears in the panel and the voice.
+  - The day run has its own panel (`DayRunPanel`; it reuses the timer panel's bar, steppers and buttons): the place
+    ("Exercise 2 of 5") and the name come first, a get-ready shows "Get ready · 0:07" without the per-item figures, and
+    the end shows "Day run over", the total session time, how many were ticked and Close. Its one TalkBack live region
+    changes once per exercise ("Exercise 2 of 5: <name>") and at the end. Large fonts and landscape use one session line.
+  - Only exercises that ran to their end are listed in `finishedPositions`; the home ticks those (same run tag and
+    programme checks as a card) and nothing for skipped ones. Rep results are queued one per exercise with their own
+    start time (`RunResult.startedAtClockMs`) and drained through `RecordGate`, so the preview (record = false) still
+    stores nothing. The wake lock covers the day left but is capped at 3 hours and re-taken at each exercise boundary.
+    A late tick (the device did not wake) starts the next get-ready late rather than shortening it.

@@ -1,0 +1,300 @@
+package com.elasticninja.trainer.ui.home
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.elasticninja.trainer.R
+import com.elasticninja.trainer.timer.TimerService
+import com.elasticninja.trainer.timer.TimerState
+import com.elasticninja.trainer.ui.theme.TrainerColors
+import com.elasticninja.trainer.ui.theme.TrainerType
+
+/** The day's one secondary action (D22): outlined, so it never competes with a card's filled Start. */
+@Composable
+fun DayRunButton(count: Int, minutes: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = 48.dp),
+        border = BorderStroke(1.dp, TrainerColors.Text),
+    ) {
+        Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = TrainerColors.Text, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(pluralStringResource(R.plurals.dayrun_button, count, count, minutes), color = TrainerColors.Text, fontWeight = FontWeight.Bold)
+    }
+}
+
+/** Where the button was while stop advice shows: says why there is no whole-day run today. */
+@Composable
+fun DayRunOffNote(modifier: Modifier = Modifier) {
+    Text(stringResource(R.string.dayrun_off), modifier, color = TrainerColors.TextMuted, style = MaterialTheme.typography.bodyLarge)
+}
+
+/** The spoken text of the day run's one live region ([DayRunAnnounce]); changes once per exercise and at the end. */
+@Composable
+fun dayRunAnnouncement(ui: DayRunUi): String =
+    if (ui.phase == DayRunPhase.DONE) stringResource(R.string.dayrun_over) + ". " + endingText(ui)
+    else stringResource(R.string.dayrun_announce, ui.number, ui.count, ui.name)
+
+private enum class Ask { NONE, END, RESTART }
+
+/**
+ * The timer panel of a whole-day run (D22): the exercise's place and name come first, then its timer, its tip and the
+ * whole session's time. Controls go to TimerService, which keeps the run going with the screen locked.
+ */
+@Composable
+fun DayRunPanel(timer: TimerState, keepScreenOn: Boolean, modifier: Modifier = Modifier) {
+    val ui = DayRunPanelModel.from(timer) ?: return
+    val item = TimerPanelModel.from(timer) // the exercise's own pace and rest steppers
+    val context = LocalContext.current
+    KeepScreenOn(timer, ui.paused, keepScreenOn)
+    var asking by remember(timer.tag) { mutableStateOf(Ask.NONE) }
+
+    val config = LocalConfiguration.current
+    val landscape = config.screenWidthDp > config.screenHeightDp
+    val compact = landscape || LocalDensity.current.fontScale >= 1.5f
+    val region = stringResource(R.string.home_timer_region)
+    val announcement = dayRunAnnouncement(ui)
+    Column(
+        modifier.fillMaxWidth().heightIn(max = (config.screenHeightDp * 0.92f).dp)
+            .clip(RoundedCornerShape(12.dp)).background(Ink)
+            .then(if (ui.paused) Modifier.border(3.dp, BarFill, RoundedCornerShape(12.dp)) else Modifier)
+            .semantics { paneTitle = region }
+            .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.Top) {
+            // The run's one live region: the place and name, announced once per exercise (never per second).
+            Column(
+                Modifier.weight(1f).padding(top = 8.dp)
+                    .clearAndSetSemantics { contentDescription = announcement; liveRegion = LiveRegionMode.Polite; heading() },
+            ) {
+                if (ui.phase != DayRunPhase.DONE) Text(
+                    stringResource(if (ui.phase == DayRunPhase.READY) R.string.dayrun_next_up else R.string.dayrun_position, ui.number, ui.count),
+                    color = OnInk, style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    if (ui.phase == DayRunPhase.DONE) stringResource(R.string.dayrun_over) else ui.name,
+                    color = OnInk, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold,
+                )
+            }
+            IconButton(onClick = { if (ui.closeAsk == CloseAsk.NONE) TimerService.close(context) else asking = Ask.END }, Modifier.size(48.dp)) {
+                Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.home_timer_close), tint = OnInk)
+            }
+        }
+        if (landscape) {
+            Row(Modifier.weight(1f, fill = false).padding(end = 12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Figures(ui, compact)
+                }
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (ui.phase == DayRunPhase.EXERCISE) Adjusters(item)
+                    Actions(ui) { asking = Ask.RESTART }
+                }
+            }
+        } else {
+            Column(
+                Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(end = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) { Figures(ui, compact) }
+            Column(Modifier.padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (ui.phase == DayRunPhase.EXERCISE) Adjusters(item)
+                Actions(ui) { asking = Ask.RESTART }
+            }
+        }
+    }
+
+    when (asking) {
+        Ask.END -> AlertDialog(
+            onDismissRequest = { asking = Ask.NONE },
+            title = { Text(stringResource(R.string.dayrun_end_title)) },
+            text = { Text(stringResource(R.string.dayrun_end_text)) },
+            confirmButton = { Button(onClick = { asking = Ask.NONE }) { Text(stringResource(R.string.home_timer_keep_going)) } },
+            dismissButton = {
+                TextButton(onClick = { asking = Ask.NONE; TimerService.close(context) }) { Text(stringResource(R.string.home_timer_end)) }
+            },
+        )
+        Ask.RESTART -> AlertDialog(
+            onDismissRequest = { asking = Ask.NONE },
+            title = { Text(stringResource(R.string.dayrun_restart_title)) },
+            text = { Text(stringResource(R.string.dayrun_restart_text)) },
+            confirmButton = { Button(onClick = { asking = Ask.NONE }) { Text(stringResource(R.string.home_timer_keep_going)) } },
+            dismissButton = {
+                TextButton(onClick = { asking = Ask.NONE; TimerService.reset(context); TimerService.toggle(context) }) {
+                    Text(stringResource(R.string.dayrun_restart_confirm))
+                }
+            },
+        )
+        Ask.NONE -> Unit
+    }
+}
+
+@Composable
+private fun ColumnScope.Figures(ui: DayRunUi, compact: Boolean) {
+    val color = if (ui.paused) OnInkMuted else OnInk
+    if (ui.paused) Text(
+        stringResource(R.string.home_timer_paused).uppercase(),
+        Modifier.background(BarFill, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 2.dp),
+        color = Ink, fontWeight = FontWeight.Black, style = MaterialTheme.typography.labelLarge,
+    )
+    when (ui.phase) {
+        DayRunPhase.DONE -> {
+            val total = TimerPanelModel.clock(ui.bigSeconds)
+            val spoken = stringResource(R.string.dayrun_total_spoken, total)
+            Text(total, Modifier.clearAndSetSemantics { contentDescription = spoken }, style = TrainerType.Big, color = OnInk, maxLines = 1, softWrap = false)
+            // Read as part of the live region above; shown here for sight.
+            Text(endingText(ui), Modifier.clearAndSetSemantics { }, color = OnInk, style = MaterialTheme.typography.titleMedium)
+            return
+        }
+        DayRunPhase.READY -> {
+            val left = TimerPanelModel.clock(ui.bigSeconds)
+            val spoken = stringResource(R.string.dayrun_get_ready_spoken, left)
+            Text(
+                stringResource(R.string.dayrun_get_ready, left), Modifier.clearAndSetSemantics { contentDescription = spoken },
+                style = TrainerType.Stat, color = color,
+            )
+        }
+        DayRunPhase.EXERCISE -> ExerciseFigure(ui, color)
+    }
+    Bar(ui.progress)
+    ui.tip?.let { Text(it, color = OnInk, style = MaterialTheme.typography.bodyLarge) }
+    Session(ui, compact)
+}
+
+/** The big figure (rep or seconds left) and the step line, without a live region of its own. */
+@Composable
+private fun ExerciseFigure(ui: DayRunUi, color: androidx.compose.ui.graphics.Color) {
+    val time = TimerPanelModel.clock(ui.bigSeconds)
+    val bigSpoken = if (ui.bigIsRep) stringResource(R.string.home_timer_rep, ui.rep, ui.targetReps)
+    else stringResource(R.string.home_timer_seconds_left, time)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.widthIn(min = 112.dp).clearAndSetSemantics { contentDescription = bigSpoken }, verticalAlignment = Alignment.Bottom) {
+            Text(if (ui.bigIsRep) ui.rep.toString() else time, style = TrainerType.Big, color = color, maxLines = 1, softWrap = false)
+            if (ui.bigIsRep) Text(
+                " " + stringResource(R.string.home_timer_rep_of, ui.targetReps), Modifier.padding(bottom = 8.dp),
+                style = TrainerType.Stat, color = color, maxLines = 1, softWrap = false,
+            )
+        }
+        Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(ui.stepLabel ?: kindWord(ui.kind), color = OnInk, style = MaterialTheme.typography.titleMedium)
+            if (ui.bigIsRep) Text(
+                stringResource(R.string.home_timer_step_left, TimerPanelModel.clock(ui.bigSeconds)),
+                color = OnInkMuted, style = MaterialTheme.typography.titleMedium,
+            )
+        }
+    }
+}
+
+/** The whole session's time: two figures, or one line with large fonts and in landscape. Read as one sentence. */
+@Composable
+private fun Session(ui: DayRunUi, compact: Boolean) {
+    val (done, left) = DayRunPanelModel.sessionClocks(ui)
+    val spoken = stringResource(R.string.dayrun_session_spoken, ui.number, ui.count, done, left)
+    if (compact) {
+        Text(
+            stringResource(R.string.dayrun_session_line, done, left), Modifier.clearAndSetSemantics { contentDescription = spoken },
+            color = OnInk, style = MaterialTheme.typography.titleMedium,
+        )
+        return
+    }
+    Row(Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = spoken }, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+        Column {
+            Text(stringResource(R.string.dayrun_session), color = OnInkMuted, style = MaterialTheme.typography.labelLarge)
+            Text(done, color = OnInk, style = TrainerType.Stat)
+        }
+        Column {
+            Text(stringResource(R.string.dayrun_about), color = OnInkMuted, style = MaterialTheme.typography.labelLarge)
+            Text(stringResource(R.string.dayrun_to_go, left), color = OnInk, style = TrainerType.Stat)
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Actions(ui: DayRunUi, onRestart: () -> Unit) {
+    val context = LocalContext.current
+    Button(
+        onClick = { if (ui.primary == DayRunPrimary.CLOSE) TimerService.close(context) else TimerService.toggle(context) },
+        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+        shape = RoundedCornerShape(8.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = TrainerColors.AccentFill, contentColor = TrainerColors.OnAccent),
+    ) {
+        Text(
+            stringResource(
+                when (ui.primary) {
+                    DayRunPrimary.START -> R.string.home_timer_start
+                    DayRunPrimary.PAUSE -> R.string.home_timer_pause
+                    DayRunPrimary.RESUME -> R.string.home_timer_resume
+                    DayRunPrimary.CLOSE -> R.string.dayrun_close
+                },
+            ),
+            fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center,
+        )
+    }
+    if (ui.showRestart || ui.showSkip) {
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (ui.showRestart) InkButton(stringResource(R.string.dayrun_restart), onRestart)
+            if (ui.showSkip) InkButton(stringResource(R.string.dayrun_skip)) { TimerService.skip(context) }
+        }
+    }
+}
+
+@Composable
+private fun endingText(ui: DayRunUi): String {
+    val total = TimerPanelModel.clock(ui.sessionSeconds)
+    return when (ui.ending) {
+        DayRunEnding.ALL -> pluralStringResource(R.plurals.dayrun_all_done, ui.count, ui.count, total)
+        DayRunEnding.SOME -> pluralStringResource(R.plurals.dayrun_some_done, ui.count, ui.ticked, ui.count)
+        DayRunEnding.NONE, null -> stringResource(R.string.dayrun_none_done)
+    }
+}

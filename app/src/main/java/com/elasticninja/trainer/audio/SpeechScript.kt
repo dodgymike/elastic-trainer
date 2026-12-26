@@ -50,6 +50,13 @@ object SpeechScript {
         else -> "Go."
     }
 
+    /** A whole-day run's get-ready before each exercise (D22). */
+    fun nextExerciseLine(name: String, first: Boolean): String =
+        "${if (first) "First" else "Next"}: ${name.trim().ifEmpty { "exercise" }}. Get ready."
+
+    /** After Skip in a whole-day run, while it is running. */
+    fun skippedNextLine(name: String): String = "Skipped. Next: ${name.trim().ifEmpty { "exercise" }}."
+
     /** Spoken when the run's closing cue plays in the timer service. */
     const val DONE_LINE = "Done."
 

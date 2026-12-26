@@ -75,11 +75,12 @@ import com.elasticninja.trainer.ui.theme.TrainerType
 import java.util.Locale
 import kotlinx.coroutines.delay
 
-private val Ink = TrainerColors.Text
-private val OnInk = Color.White
-private val OnInkMuted = Color(0xFFC9D6DF)
+// Shared with the whole-day run panel (DayRunPanel.kt, D22).
+internal val Ink = TrainerColors.Text
+internal val OnInk = Color.White
+internal val OnInkMuted = Color(0xFFC9D6DF)
 private val BarTrack = Color(0xFF3B5367)
-private val BarFill = Color(0xFFFF8A5C)
+internal val BarFill = Color(0xFFFF8A5C)
 
 /**
  * The timer panel over the home screen while TimerHub has a timer open (ET-42, D20). Controls go to TimerService,
@@ -179,7 +180,7 @@ fun TimerPanel(
 
 /** On while running, and while paused for up to five minutes, if the toggle allows. */
 @Composable
-private fun KeepScreenOn(timer: TimerState, paused: Boolean, enabled: Boolean) {
+internal fun KeepScreenOn(timer: TimerState, paused: Boolean, enabled: Boolean) {
     // When the pause began survives a rotation, so the five minutes are not restarted.
     val pausedAt = rememberSaveable(paused) { if (paused) SystemClock.elapsedRealtime() else 0L }
     var pausedLongEnough by remember(pausedAt) {
@@ -250,7 +251,7 @@ private fun Status(ui: TimerPanelUi, tickedOff: Boolean) {
 }
 
 @Composable
-private fun kindWord(kind: StepKind?): String = stringResource(
+internal fun kindWord(kind: StepKind?): String = stringResource(
     when (kind) {
         StepKind.GET_READY -> R.string.timer_kind_get_ready
         StepKind.SWITCH -> R.string.timer_kind_switch
@@ -261,7 +262,7 @@ private fun kindWord(kind: StepKind?): String = stringResource(
 )
 
 @Composable
-private fun Bar(progress: Float) {
+internal fun Bar(progress: Float) {
     Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(BarTrack).clearAndSetSemantics { }) {
         Box(Modifier.fillMaxWidth(progress).height(6.dp).background(BarFill))
     }
@@ -290,7 +291,7 @@ private fun Figure(label: String, value: String) {
 
 /** Pace and rest steppers. With large fonts they fold into one 48dp row that opens them, so neither is lost. */
 @Composable
-private fun Adjusters(ui: TimerPanelUi) {
+internal fun Adjusters(ui: TimerPanelUi) {
     if (!ui.showPace && !ui.showRest) return
     val context = LocalContext.current
     val pace = String.format(Locale.getDefault(), "%.1f", ui.repSeconds)
@@ -384,7 +385,7 @@ private fun Actions(ui: TimerPanelUi, saving: Boolean, saveFailed: Boolean, onSa
 }
 
 @Composable
-private fun InkButton(text: String, onClick: () -> Unit) {
+internal fun InkButton(text: String, onClick: () -> Unit) {
     OutlinedButton(
         onClick = onClick, modifier = Modifier.heightIn(min = 52.dp), shape = RoundedCornerShape(8.dp),
         border = BorderStroke(1.dp, OnInkMuted),

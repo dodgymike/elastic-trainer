@@ -51,6 +51,8 @@ data class TimerSnapshot(
     /** Engine core only: the pace of the rep item that counts next, and whether the pace stepper applies. */
     val repSeconds: Double = 0.0,
     val paceAdjustable: Boolean = false,
+    /** Whole-day runs only (DayChain): which exercise of the day, and the run's elapsed and estimated time left. */
+    val chain: ChainInfo? = null,
 )
 
 /**
