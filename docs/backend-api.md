@@ -124,7 +124,10 @@ and `EXERCISE_UPLOAD_FIELDS` leave the phone.
 
 - HTTPS only (release builds refuse anything else); JSON, UTF-8, epoch milliseconds in UTC.
 - Versioned paths (`/v1/...`); additive changes only within v1.
-- Errors: `{ "error": "machine_code", "message": "text" }` with 400, 401, 403, 404, 409, 413, 429, 5xx.
+- Errors: `{ "error": "machine_code", "message": "text" }` with 400, 401, 403, 404, 405 (known path, wrong
+  method; sends `Allow`), 409, 413, 429, 5xx. A wrong content type is a 400. API Gateway sends some errors
+  itself (throttling, oversized requests) without this body or `Retry-After`, so the app decides by status
+  code and treats the body as optional. A 204 has no body.
 - Rate limits: per user, plus an overall limit on `/v1/auth/*`, both 429. No per-IP limit in v1.
 - `GET /v1/health` (no auth) for monitoring.
 - The app reads the base URL from the gradle property `-Pbackend.url=`; empty means uploads are off.
