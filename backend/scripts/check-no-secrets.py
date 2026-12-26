@@ -15,8 +15,8 @@ KEYWORD = r"(?i:password|passwd|secret|token|api_?key|access_?key)"
 RULES = {
     "AWS access key id": r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b",
     "AWS secret key": r"(?i:secret_?access_?key|secret_?key)\W{0,12}[A-Za-z0-9/+=]{40}(?![A-Za-z0-9/+=])",
-    # Hex neighbours are excluded so that commit ids and checksums don't match.
-    "AWS account id": r"(?<![0-9a-fA-F])\d{12}(?![0-9a-fA-F])",
+    # Hex neighbours are excluded so that commit ids and checksums don't match, and so is the end of a UUID.
+    "AWS account id": r"(?<![0-9a-fA-F])(?<![0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-)\d{12}(?![0-9a-fA-F])",
     "private key": r"-----BEGIN [A-Z ]*PRIVATE KEY",
     "JWT": r"\beyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,}",
     "GitHub token": r"\bgh[pousr]_\w{30,}|\bgithub_pat_\w{20,}",
@@ -30,7 +30,7 @@ RULES = {
     "API Gateway address": r"\b[a-z0-9]{10}\.execute-api\.",
     "private address": r"\b(?:192\.168|172\.(?:1[6-9]|2\d|3[01])|10\.(?!0\.2\.2\b)\d+)\.\d+(?:\.\d+)?\b",
     "email address": r"(?i)[\w.+-]+@(?!example\.|[\w-]+\.example\b|anthropic\.com|github\.com)[\w-]+\.[a-z]{2,}",
-    "local path": r"/home/\w+|/Users/\w+|/mnt/\w+",
+    "local path": r"(?<!\w)/(?:home|Users|mnt)/\w+",
 }
 RULES = {k: re.compile(v) for k, v in RULES.items()}
 FORBIDDEN = re.compile(
