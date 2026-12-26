@@ -76,27 +76,30 @@
   Depends on: ET-34, ET-37.
 - [ ] ET-34 · Data: storage, programme catalog and selection, migration from v1 — data, P1
   Progress per programme; 28-day default; 5-week flagged with a caution; v1 import via adapter; builds without the handover fall back to the 5-week plan. Depends on: ET-28, ET-31, ET-19 (fold in).
-- [ ] ET-27 · Docs: record D9 (programme options, handover kept local, generated content) and D11 owner choices — docs, P1
+- [x] ET-27 · Docs: record D9 (programme options, handover kept local, generated content) and D11 owner choices — docs, P1
   Covers: the design adopted; 28-day default plus 5-week selectable with a caution; both timer styles; per-card timers plus Run whole day; fresh start; Google backup INCLUDED (owner choice); keep-screen-on toggle default on; the public repo means owner-specific content is generated at build time from the local handover; keep-list unchanged. Depends on: none.
+  _Proof: git show 506a1d1_
 - [ ] ET-47 · Verify: handover done-means checklist on emulator and Pixel 9 Pro — verify, P1
   Needs the owner. Depends on: ET-46.
 - [ ] ET-46 · Docs: README, import format, architecture — docs, P2
   Depends on: ET-45.
-- [~] ET-23 · Engine: turn a dose into timer steps — engine, P1, in progress
+- [x] ET-23 · Engine: turn a dose into timer steps — engine, P1
   Acceptance: engine/DosePlanner.kt is a port of the page's plan(); a unit test for every distinct timed dose in the programme; rest and pack give no timer; tests count up.
+  _Proof: ./gradlew testDebugUnitTest --tests '*DosePlannerTest*'_
 - [ ] ET-37 · UI: app shell, home screen, view model and component stubs — ui, P1
   Depends on: ET-26, ET-31, ET-33, ET-34, ET-35.
 - [ ] ET-30 · Engine: count-up stopwatch for timed tests — engine, P1
   Clock-based; limits 120/60/120; Time's up, Again, Save N sec. Depends on: ET-23.
-- [~] ET-26 · UI: light theme and week colours from the handover — ui, P2, in progress
+- [x] ET-26 · UI: light theme and week colours from the handover — ui, P2
   Acceptance: the handover colour tokens, week 1-4 colours and shapes, at least 48 dp targets, and a screenshot.
+  _Proof: ./gradlew testDebugUnitTest; screenshots docs/screenshots/32-34_
 - [ ] ET-40 · UI: day card — ui, P1
   Ticks, how-to sheet, easier option, weight box with Last time, Home/Gym switch, mark day done, Count reps button. Depends on: ET-37, ET-38.
 - [ ] ET-32 · Domain: safety copy rendered from generated copy — domain, P1
   Depends on: ET-24.
 - [ ] ET-43 · UI: test scores, achievements and safety sections — ui, P2
   Depends on: ET-32, ET-33, ET-37.
-- [ ] ET-29 · Engine: compile TimerPlan onto SessionEngine, keeping rep counting — engine, P1
+- [~] ET-29 · Engine: compile TimerPlan onto SessionEngine, keeping rep counting — engine, P1, in progress
   Step labels, isWork, skippable get-ready, trailing easy step, overrides keyed programme:exercise; replaying every timed dose matches. Depends on: ET-23.
 - [ ] ET-42 · UI: timer panel in both styles; retire the old session runner — ui, P1
   Keep-screen-on toggle default on. Depends on: ET-25, ET-35, ET-37.
