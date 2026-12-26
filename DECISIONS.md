@@ -360,3 +360,22 @@ Numbered, dated, append-only.
     when one label wraps.
   - Not unit-tested: the per-timer reset of a stepper's live region (`key(timer.tag)`) is Compose state and the
     project has no Compose UI test setup, so it is left to review.
+
+- **D27 (2026-12-26) Release build with R8 and a local signing config (ET-56).** The owner wants a build for
+  the phone that is smaller and closer to what ships. The release type turns on R8 (`isMinifyEnabled`,
+  `isShrinkResources`, `proguard-android-optimize.txt` plus `app/proguard-rules.pro`): about 1.9 MB against
+  17.9 MB for debug.
+  - Keep rules: the app's `@Serializable` classes keep their generated `$$serializer`s, `Companion.serializer()`
+    and names (kotlinx.serialization's own consumer rules cover the library); `timer.TimerService` is kept
+    whole. Manifest components are kept by AGP. The handover assets are read by file name from `assets/`,
+    which resource shrinking never touches, so they need no rule. No other reflection was found.
+  - Signing: a gitignored `keystore.properties` at the repo root (`storeFile`, `storePassword`, `keyAlias`,
+    `keyPassword`; template in `keystore.properties.example`) signs the release. Without it the APK is
+    unsigned, never silently debug-signed; `-Prelease.debugSign=true` signs it with the debug key for local
+    testing only. The keystore lives outside the repo (public, auto-pushed); `*.jks`, `*.keystore` and
+    `keystore.properties` are gitignored.
+  - Versions: `versionCode` is `git rev-list --count HEAD` (a gradle property `versionCode` overrides it; 1
+    if git is unavailable), so each newer commit can update the last install; `versionName` is
+    `0.2.<versionCode>` (overridable with `versionName`). Debug builds use the same scheme.
+  - `scripts/release.sh [page]` builds it and prints the APK path, size and signing state via
+    `apksigner verify --print-certs` (certificate name and digest only). How-to: `docs/release.md`.

@@ -1,3 +1,4 @@
+import java.util.Properties
 import javax.inject.Inject
 import org.gradle.process.ExecOperations
 
@@ -8,6 +9,19 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
+// Release signing (D27): a gitignored keystore.properties at the repo root, else unsigned;
+// -Prelease.debugSign=true signs with the debug key for local testing only.
+val keystoreProps: Properties? = rootProject.file("keystore.properties").takeIf { it.isFile }
+    ?.let { f -> Properties().apply { f.inputStream().use { load(it) } } }
+val releaseDebugSign = providers.gradleProperty("release.debugSign").map { it.toBoolean() }.getOrElse(false)
+// versionCode: -PversionCode=N, else the commit count of HEAD (grows with every commit), else 1.
+val commitCount: Int? = runCatching {
+    providers.exec { commandLine("git", "rev-list", "--count", "HEAD"); isIgnoreExitValue = true }
+        .standardOutput.asText.get().trim().toIntOrNull()
+}.getOrNull()
+val appVersionCode: Int = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: commitCount ?: 1
+val appVersionName: String = providers.gradleProperty("versionName").orNull ?: "0.2.$appVersionCode"
+
 android {
     namespace = "com.elasticninja.trainer"
     compileSdk = 35
@@ -16,12 +30,27 @@ android {
         applicationId = "com.elasticninja.trainer"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
+    }
+    signingConfigs {
+        if (keystoreProps != null) create("release") {
+            storeFile = rootProject.file(keystoreProps.getProperty("storeFile"))
+            storePassword = keystoreProps.getProperty("storePassword")
+            keyAlias = keystoreProps.getProperty("keyAlias")
+            keyPassword = keystoreProps.getProperty("keyPassword")
+        }
     }
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = when {
+                keystoreProps != null -> signingConfigs.getByName("release")
+                releaseDebugSign -> signingConfigs.getByName("debug")
+                else -> null
+            }
         }
     }
     compileOptions {
