@@ -27,7 +27,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 /**
  * Debug builds only: the home screen on an INVENTED demo plan held in memory, for committed screenshots
  * (D9: no real programme text in git). `adb shell am start -n com.elasticninja.trainer/.ui.home.HomePreviewActivity
- * [--ez done true]`; `done` also marks today's day done.
+ * [--ez done true]`; `done` shows weeks 1 and 2 done, with today on week 2's rest day.
  */
 class HomePreviewActivity : ComponentActivity() {
     private val vm: HomeViewModel by viewModels {
@@ -44,8 +44,8 @@ class HomePreviewActivity : ComponentActivity() {
     }
 }
 
-/** Today is day 3 of week 1; days 1 and 2 are done (and day 3 with [todayDone]). */
-private class DemoSource(todayDone: Boolean, private val panel: SafetyPanel) : HomeSource {
+/** Today is day 3 of week 1 with days 1 and 2 done; with [weeksDone], today is day 14 and days 1 to 14 are done. */
+private class DemoSource(weeksDone: Boolean, private val panel: SafetyPanel) : HomeSource {
     private val names = listOf("Easy start", "Build up", "Steady", "Last week")
     private val exercises = listOf(
         Exercise("march", "warm", "March in place", "Demo how-to."),
@@ -67,13 +67,14 @@ private class DemoSource(todayDone: Boolean, private val panel: SafetyPanel) : H
         exercises = exercises,
     )
     private var stored = ProgrammeProgress(
-        ProgressState(programme.id, done = if (todayDone) setOf(0, 1, 2) else setOf(0, 1), ticks = mapOf(2 to setOf(0)))
-            .withStart(LocalDate.now().minusDays(2)),
+        if (weeksDone) ProgressState(programme.id, done = (0..13).toSet()).withStart(LocalDate.now().minusDays(13))
+        else ProgressState(programme.id, done = setOf(0, 1), ticks = mapOf(2 to setOf(0))).withStart(LocalDate.now().minusDays(2)),
     )
 
     override suspend fun selectedDesigner() = LoadedProgramme(programme, null)
-    override suspend fun load(programme: Programme) = stored
+    override suspend fun load(programme: Programme): LoadResult = LoadResult.Ok(stored)
     override suspend fun save(programme: Programme, progress: ProgrammeProgress): Boolean { stored = progress; return true }
     override suspend fun safetyCopy() = SafetyCopy(null, panel)
+    override suspend fun clearAll(): Boolean { stored = ProgrammeProgress(ProgressState(programme.id)); return true }
     override val writeError = MutableStateFlow<WriteError?>(null)
 }

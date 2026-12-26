@@ -6,6 +6,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -62,6 +64,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -96,6 +99,10 @@ fun HomeScreen(vm: HomeViewModel, onSelectionChanged: () -> Unit) {
     val ready = (state as? HomeState.Ready)?.ui
     val failed = stringResource(R.string.home_save_failed)
     val retry = stringResource(R.string.home_retry)
+    val dropped = stringResource(R.string.home_change_dropped)
+    LaunchedEffect(ready?.dropped) {
+        if ((ready?.dropped ?: 0) > 0) snackbar.showSnackbar(dropped, withDismissAction = true, duration = SnackbarDuration.Long)
+    }
     LaunchedEffect(ready?.failures) {
         if (ready?.unsaved == true && ready.failures > 0) {
             val r = snackbar.showSnackbar(failed, actionLabel = retry, withDismissAction = true, duration = SnackbarDuration.Long)
@@ -113,6 +120,13 @@ fun HomeScreen(vm: HomeViewModel, onSelectionChanged: () -> Unit) {
                 HomeState.NotDesigner -> LaunchedEffect(Unit) { onSelectionChanged() }
                 HomeState.Empty -> Text(stringResource(R.string.home_empty), Modifier.align(Alignment.Center).padding(24.dp),
                     style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+                HomeState.Unreadable -> Column(
+                    Modifier.align(Alignment.Center).padding(24.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Text(stringResource(R.string.home_unreadable), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+                    Button(onClick = vm::tryAgain, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.home_try_again)) }
+                }
                 is HomeState.Ready -> HomeContent(s.ui, vm, onSelectionChanged)
             }
             // The snackbar sits above the timer panel, so neither hides the other.
@@ -134,7 +148,8 @@ private fun HomeContent(ui: HomeUi, vm: HomeViewModel, onSelectionChanged: () ->
             Column(Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(ui.programme.title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
-                    IconButton(onClick = { settingsOpen = !settingsOpen }, Modifier.size(48.dp)) {
+                    val gearState = stringResource(if (settingsOpen) R.string.home_settings_open else R.string.home_settings_closed)
+                    IconButton(onClick = { settingsOpen = !settingsOpen }, Modifier.size(48.dp).semantics { stateDescription = gearState }) {
                         Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.home_settings), tint = TrainerColors.Text)
                     }
                 }
@@ -189,12 +204,13 @@ private fun weekHead(ui: HomeUi) = buildAnnotatedString {
 /** Four tabs. The selected one has a filled marker, a heavier label and a bar on top, so it reads without colour. */
 @Composable
 private fun WeekTabs(ui: HomeUi, onTap: (Int) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    // Equal heights, so the selected tab always meets the sheet below.
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(horizontal = 8.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         ui.weeks.forEach { tab ->
             val label = stringResource(R.string.home_week_label, tab.number, ui.weeks.size) +
                 if (tab.done) stringResource(R.string.home_week_done_label) else ""
             Column(
-                Modifier.weight(1f).heightIn(min = 64.dp)
+                Modifier.weight(1f).fillMaxHeight().heightIn(min = 64.dp)
                     .background(if (tab.selected) TrainerColors.Surface else TrainerColors.SurfaceHigh, RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
                     .selectable(selected = tab.selected, role = Role.Tab) { onTap(tab.index) }
                     .clearAndSetSemantics { contentDescription = label; selected = tab.selected },
@@ -204,7 +220,13 @@ private fun WeekTabs(ui: HomeUi, onTap: (Int) -> Unit) {
                     WeekMarker(tab.number, filled = tab.selected, size = 18.dp)
                     Text(stringResource(R.string.home_week, tab.number), style = MaterialTheme.typography.titleMedium,
                         fontWeight = if (tab.selected) FontWeight.Black else FontWeight.Medium)
-                    if (tab.done) Text(stringResource(R.string.home_week_done), style = MaterialTheme.typography.labelMedium, color = TrainerColors.Done)
+                    if (tab.done) Text(
+                        buildAnnotatedString {
+                            append(stringResource(R.string.home_week_done)); append(' ')
+                            withStyle(SpanStyle(color = TrainerColors.Done, fontWeight = FontWeight.Bold)) { append('✓') }
+                        },
+                        style = MaterialTheme.typography.labelMedium, color = TrainerColors.Text,
+                    )
                 }
             }
         }
@@ -239,7 +261,7 @@ private fun DayStrip(ui: HomeUi, color: Color, onSelect: (Int) -> Unit) {
                 if (d.isToday) {
                     Spacer(Modifier.height(3.dp))
                     Box(Modifier.size(4.dp).background(TrainerColors.Text, CircleShape))
-                    Text(stringResource(R.string.home_today), fontSize = 10.sp, lineHeight = 12.sp, color = TrainerColors.Text)
+                    Text(stringResource(R.string.home_today), fontSize = 12.sp, lineHeight = 14.sp, color = TrainerColors.Text)
                 }
             }
         }

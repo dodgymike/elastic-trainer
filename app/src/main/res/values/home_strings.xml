@@ -9,7 +9,7 @@
     <string name="home_count_all">All %1$d days done. Go ride.</string>
     <string name="home_week">Week %1$d</string>
     <string name="home_week_label">Week %1$d of %2$d</string>
-    <string name="home_week_done">Done ✓</string>
+    <string name="home_week_done">Done</string>
     <string name="home_week_done_label">, done</string>
     <string name="home_day_label">Day %1$d: %2$s</string>
     <string name="home_day_done_label">, done</string>
@@ -27,6 +27,11 @@
     <string name="home_undo">Undo</string>
     <string name="home_save_failed">Couldn\'t save your last change. Tap Retry.</string>
     <string name="home_retry">Retry</string>
+    <string name="home_unreadable">Couldn\'t read your progress. Your saved file is kept; tap Try again.</string>
+    <string name="home_try_again">Try again</string>
+    <string name="home_change_dropped">Your last change wasn\'t saved because your progress was reloaded.</string>
+    <string name="home_settings_open">Open</string>
+    <string name="home_settings_closed">Closed</string>
     <string name="home_coming_soon">Coming soon: %1$s</string>
     <string name="home_slot_diagram">diagram</string>
     <string name="home_slot_trail_map">trail map</string>

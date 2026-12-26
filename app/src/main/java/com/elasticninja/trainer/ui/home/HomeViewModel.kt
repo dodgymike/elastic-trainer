@@ -26,6 +26,7 @@ import com.elasticninja.trainer.model.v2.how
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,15 +38,23 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+/** A progress load: the progress, or [Unreadable] when the file exists but can't be read (it is kept, saves are refused). */
+sealed interface LoadResult {
+    data class Ok(val progress: ProgrammeProgress) : LoadResult
+    data object Unreadable : LoadResult
+}
+
 /** What the home screen reads and writes; [ContainerHomeSource] in the app, a fake in tests and the debug preview. */
 interface HomeSource {
     /** The selected programme when it is the v2 designer programme, else null (the v1 plan is selected). */
     suspend fun selectedDesigner(): LoadedProgramme?
-    suspend fun load(programme: Programme): ProgrammeProgress
+    suspend fun load(programme: Programme): LoadResult
     /** True once durably saved. */
     suspend fun save(programme: Programme, progress: ProgrammeProgress): Boolean
     /** Pain advice copy and the safety panel (the generic fallback when the generated copy is missing). */
     suspend fun safetyCopy(): SafetyCopy
+    /** "Clear all" (D11): every programme's progress and the v1 results. The UI has already confirmed. */
+    suspend fun clearAll(): Boolean
     val writeError: StateFlow<WriteError?>
 }
 
@@ -57,7 +66,11 @@ class ContainerHomeSource(private val container: AppContainer, context: Context)
         val entry = container.catalog().entry(container.selectedProgrammeId())
         return (entry?.source as? CatalogSource.Designer)?.loaded
     }
-    override suspend fun load(programme: Programme) = container.programmeStore.load(programme)
+    override suspend fun load(programme: Programme): LoadResult {
+        val progress = container.programmeStore.load(programme)
+        return if (container.programmeStore.isUnreadable(programme.id)) LoadResult.Unreadable else LoadResult.Ok(progress)
+    }
+    override suspend fun clearAll() = container.clearAllProgress(confirm = true)
     override suspend fun save(programme: Programme, progress: ProgrammeProgress) = container.programmeStore.save(programme, progress)
     override suspend fun safetyCopy(): SafetyCopy = withContext(Dispatchers.IO) {
         SafetyCopySource(SafetyCopySource.assetReader(app.assets), SafetyPanel.fallback(app.resources)).load()
@@ -71,6 +84,8 @@ sealed interface HomeState {
     data object NotDesigner : HomeState
     /** A designer programme with no days (a broken asset); nothing to show. */
     data object Empty : HomeState
+    /** The progress file can't be read right now. It is kept; editing is off until Try again reads it. */
+    data object Unreadable : HomeState
     data class Ready(val ui: HomeUi) : HomeState
 }
 
@@ -94,6 +109,8 @@ data class HomeUi(
     val unsaved: Boolean = false,
     /** Bumped on each failed save, so the same failure twice shows twice. */
     val failures: Int = 0,
+    /** Bumped when a reload dropped a change made on progress that turned out to differ from the file. */
+    val dropped: Int = 0,
 ) {
     val programme: Programme get() = loaded.programme
     val state: ProgressState get() = progress.state
@@ -122,8 +139,10 @@ data class HomeUi(
 
 /**
  * Home of the v2 designer programme (ET-37). Each change updates [state] at once and queues the newest
- * progress for saving on [io]. Saves and reloads share one lock: a reload first flushes the queued change,
- * so a tick made just before it is never lost, and the last write always holds the newest state.
+ * progress for saving on [io]. Saves, reloads and [clearAll] share one lock: a reload first flushes the queued
+ * change, so a tick made just before it is never lost, and the last write always holds the newest state.
+ * Anything else that rewrites this programme's progress (ET-44's "Clear all") must go through [clearAll],
+ * so a queued save can't write cleared progress back.
  */
 class HomeViewModel(
     private val source: HomeSource,
@@ -141,36 +160,41 @@ class HomeViewModel(
 
     /** Loads the selection again (e.g. after the programme changed), after saving any queued change. */
     fun reload() {
-        viewModelScope.launch {
-            lock.withLock {
-                if (!flush()) return@withLock
-                val loaded = withContext(io) { source.selectedDesigner() }
-                if (loaded == null) { _state.value = HomeState.NotDesigner; return@withLock }
-                val progress = withContext(io) { source.load(loaded.programme) }
-                val safety = withContext(io) { source.safetyCopy() }
-                val now = today()
-                val restored = savedState.get<Int>(KEY_DAY)?.let { i -> loaded.programme.days.firstOrNull { it.index == i } }
-                val day = restored ?: DayProgress.openStart(loaded.programme, progress.state, now)
-                _state.update { cur ->
-                    val keep = cur is HomeState.Ready && pending.get() != null && cur.ui.programme.id == loaded.programme.id
-                    when {
-                        keep -> cur // a change arrived while loading: it is newer than the file
-                        day == null -> HomeState.Empty
-                        else -> HomeState.Ready(HomeUi(loaded, progress, day, now, safety))
-                    }
-                }
-            }
-        }
+        viewModelScope.launch { lock.withLock { if (flush()) loadLocked() } }
     }
 
-    /** On resume: a failed save is retried by reloading (which flushes it first). */
-    fun onResume() { if (ui?.unsaved == true) reload() }
+    /** "Try again" on the read-error screen: reads again without writing anything first. */
+    fun tryAgain() {
+        viewModelScope.launch { lock.withLock { loadLocked() } }
+    }
+
+    /** On resume: re-read after a read failure; retry a failed save by reloading (which flushes it first). */
+    fun onResume() {
+        when {
+            _state.value == HomeState.Unreadable -> tryAgain()
+            ui?.unsaved == true -> reload()
+        }
+    }
 
     /** The snackbar's Retry: saves the newest state again. */
     fun retrySave() {
         val u = ui ?: return
         pending.compareAndSet(null, u.programme to u.progress)
         launchSave()
+    }
+
+    /** Clears all progress (already confirmed) under the lock: flush, clear, then load. [onDone] gets the result. */
+    fun clearAll(onDone: (Boolean) -> Unit = {}) {
+        viewModelScope.launch {
+            val ok = lock.withLock {
+                flush()
+                pending.set(null)
+                val cleared = withContext(io) { source.clearAll() }
+                loadLocked()
+                cleared
+            }
+            onDone(ok)
+        }
     }
 
     private val ui: HomeUi? get() = (_state.value as? HomeState.Ready)?.ui
@@ -205,22 +229,72 @@ class HomeViewModel(
         chosen?.let { savedState[KEY_DAY] = it }
     }
 
+    /** Only in the Ready state: while loading or unreadable nothing is queued. */
     private fun change(transform: (ProgrammeProgress) -> ProgrammeProgress) {
-        var snapshot: Pair<Programme, ProgrammeProgress>? = null
+        var changed = false
         _state.update { cur ->
+            changed = false
             val u = (cur as? HomeState.Ready)?.ui ?: return@update cur
             val next = transform(u.progress)
             if (next == u.progress) return@update cur
-            snapshot = u.programme to next
+            changed = true
+            // Queued in the same update, so the queue never holds an older state than the screen.
+            pending.set(u.programme to next)
             HomeState.Ready(u.copy(progress = next))
         }
-        val snap = snapshot ?: return
-        pending.set(snap)
-        launchSave()
+        if (changed) launchSave()
     }
 
     private fun launchSave() {
         viewModelScope.launch { lock.withLock { flush() } }
+    }
+
+    /**
+     * Reads the selection and its progress. Call under [lock], after any flush. A change made while this runs
+     * is kept only if it was built on exactly the progress just read; otherwise it is dropped and reported.
+     */
+    private suspend fun loadLocked() {
+        val base = ui?.progress
+        val loaded: LoadedProgramme?
+        val result: LoadResult
+        val safety: SafetyCopy
+        try {
+            loaded = withContext(io) { source.selectedDesigner() }
+            if (loaded == null) { _state.value = HomeState.NotDesigner; return }
+            result = withContext(io) { source.load(loaded.programme) }
+            safety = withContext(io) { source.safetyCopy() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "load failed: ${e.javaClass.simpleName}")
+            pending.set(null)
+            _state.value = HomeState.Unreadable
+            return
+        }
+        val progress = when (result) {
+            is LoadResult.Ok -> result.progress
+            LoadResult.Unreadable -> {
+                pending.set(null) // the store refuses saves over the kept file anyway
+                _state.value = HomeState.Unreadable
+                return
+            }
+        }
+        val now = today()
+        val restored = savedState.get<Int>(KEY_DAY)?.let { i -> loaded.programme.days.firstOrNull { it.index == i } }
+        val day = restored ?: DayProgress.openStart(loaded.programme, progress.state, now)
+        _state.update { cur ->
+            val curUi = (cur as? HomeState.Ready)?.ui
+            val changedMeanwhile = curUi != null && pending.get() != null && curUi.programme.id == loaded.programme.id
+            when {
+                changedMeanwhile && base == progress -> cur // built on what was just read: keep it, the queued save writes it
+                day == null -> { pending.set(null); HomeState.Empty }
+                changedMeanwhile -> {
+                    pending.set(null)
+                    HomeState.Ready(HomeUi(loaded, progress, day, now, safety, dropped = curUi!!.dropped + 1))
+                }
+                else -> HomeState.Ready(HomeUi(loaded, progress, day, now, safety, dropped = curUi?.dropped ?: 0))
+            }
+        }
     }
 
     /** Saves the queued change, if any. Call under [lock]. False when the write failed (it stays queued). */

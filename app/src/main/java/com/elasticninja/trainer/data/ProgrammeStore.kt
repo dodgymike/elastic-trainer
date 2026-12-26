@@ -101,6 +101,9 @@ class ProgrammeStore(
         ProgressCodec.decode(root, programme).also { last[programme.id] = it }
     }
 
+    /** True while [programmeId]'s file exists but its last load could not read it (saves are refused). */
+    suspend fun isUnreadable(programmeId: String): Boolean = io { programmeId in unreadable }
+
     /** True once durably saved; false on a write failure or over an unreadable file (see [writeError]). */
     suspend fun save(programme: Programme, progress: ProgrammeProgress): Boolean = io {
         if (programme.id in unreadable) {

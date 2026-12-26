@@ -54,20 +54,33 @@ class HomeViewModelTest {
     )
     private val panel = SafetyPanel("t", emptyList(), SafetyRule("u", "u"), "n", "l", isFallback = true)
 
-    /** Saves and loads suspend on [saveGate] / [loadGate] while set; [ok] is what save() returns. */
+    /**
+     * Models ProgrammeStore: saves and loads suspend on [saveGate] / [loadGate] while set; [ok] is what save()
+     * returns. While [readFails], load() reports Unreadable and saves are refused until a load reads the file.
+     */
     private class FakeSource(var loaded: LoadedProgramme?, var stored: ProgrammeProgress, private val safety: SafetyCopy) : HomeSource {
         val saves = mutableListOf<ProgrammeProgress>()
         var ok = true
+        var readFails = false
+        var throwOnSelect = false
+        private var unreadable = false
+        var clears = 0
         var saveGate: CompletableDeferred<Unit>? = null
         var loadGate: CompletableDeferred<Unit>? = null
-        override suspend fun selectedDesigner() = loaded
-        override suspend fun load(programme: Programme): ProgrammeProgress { loadGate?.await(); return stored }
+        override suspend fun selectedDesigner(): LoadedProgramme? { if (throwOnSelect) throw IllegalStateException("boom"); return loaded }
+        override suspend fun load(programme: Programme): LoadResult {
+            loadGate?.await()
+            unreadable = readFails
+            return if (readFails) LoadResult.Unreadable else LoadResult.Ok(stored)
+        }
         override suspend fun save(programme: Programme, progress: ProgrammeProgress): Boolean {
             saveGate?.await()
+            if (unreadable) return false
             saves += progress
             if (ok) stored = progress
             return ok
         }
+        override suspend fun clearAll(): Boolean { clears++; stored = ProgrammeProgress(ProgressState("fx")); return true }
         override suspend fun safetyCopy() = safety
         override val writeError = MutableStateFlow<WriteError?>(null)
     }
@@ -302,6 +315,89 @@ class HomeViewModelTest {
         advanceUntilIdle()
         assertTrue(vm.ui().items[1].ticked)
         assertEquals(setOf(1), src.stored.state.ticks[0])
+    }
+
+    // Read errors and clearing
+
+    @Test fun unreadableProgressBlocksEditsUntilTryAgainReadsIt() = test {
+        val src = source(ProgressState("fx", done = setOf(0)))
+        src.readFails = true
+        val vm = vm(src)
+        assertEquals(HomeState.Unreadable, vm.state.value)
+        vm.setTick(0, true)
+        vm.toggleMode()
+        vm.retrySave()
+        advanceUntilIdle()
+        assertTrue(src.saves.isEmpty())
+        vm.tryAgain()
+        advanceUntilIdle()
+        assertEquals(HomeState.Unreadable, vm.state.value)
+        src.readFails = false
+        vm.tryAgain()
+        advanceUntilIdle()
+        assertEquals(setOf(0), vm.ui().state.done)
+        assertTrue(src.saves.isEmpty())
+    }
+
+    @Test fun readFailureDuringReloadDropsTheQueueAndResumeRereadsWithoutWriting() = test {
+        val src = source()
+        val vm = vm(src)
+        src.readFails = true
+        vm.reload()
+        advanceUntilIdle()
+        assertEquals(HomeState.Unreadable, vm.state.value)
+        src.readFails = false
+        vm.onResume()
+        advanceUntilIdle()
+        assertTrue(vm.state.value is HomeState.Ready)
+        assertTrue(src.saves.isEmpty())
+    }
+
+    @Test fun selectionErrorShowsTheReadErrorState() = test {
+        val src = source().apply { throwOnSelect = true }
+        val vm = vm(src)
+        assertEquals(HomeState.Unreadable, vm.state.value)
+        src.throwOnSelect = false
+        vm.tryAgain()
+        advanceUntilIdle()
+        assertTrue(vm.state.value is HomeState.Ready)
+    }
+
+    @Test fun changeDuringReloadOverADifferentFileIsDroppedNotWritten() = test {
+        val src = source()
+        val vm = vm(src)
+        src.stored = ProgrammeProgress(ProgressState("fx", done = setOf(5)))
+        src.loadGate = CompletableDeferred()
+        vm.reload()
+        runCurrent() // reload is waiting on load()
+        vm.setTick(0, true)
+        src.loadGate!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(setOf(5), vm.ui().state.done)
+        assertFalse(vm.ui().items[0].ticked)
+        assertEquals(1, vm.ui().dropped)
+        assertTrue(src.saves.isEmpty())
+        assertEquals(setOf(5), src.stored.state.done)
+    }
+
+    @Test fun clearAllFlushesFirstSoAQueuedSaveCannotRestoreClearedProgress() = test {
+        val src = source()
+        val vm = vm(src)
+        src.saveGate = CompletableDeferred()
+        vm.setTick(0, true)
+        runCurrent() // the save is in flight
+        vm.setTick(1, true) // queued behind it
+        var result: Boolean? = null
+        vm.clearAll { result = it }
+        src.saveGate!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(true, result)
+        assertEquals(1, src.clears)
+        assertEquals(ProgressState("fx"), src.stored.state)
+        assertEquals(ProgressState("fx"), vm.ui().state)
+        val savesAfter = src.saves.size
+        advanceUntilIdle()
+        assertEquals(savesAfter, src.saves.size)
     }
 
     @Test fun reloadPicksUpAChangedSelection() = test {
