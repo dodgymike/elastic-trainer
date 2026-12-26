@@ -1,0 +1,62 @@
+package com.elasticninja.trainer.data
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Test
+import java.io.File
+
+/**
+ * Checks the extracted pain copy against the designer page word for word. Both files are
+ * local-only (D9), so the test skips when either is missing; no real wording lives here.
+ */
+class PainCopyWordingTest {
+    private lateinit var copy: PainCopy
+    private lateinit var page: String
+
+    private fun firstExisting(vararg paths: String) = paths.map(::File).firstOrNull { it.exists() }
+
+    @Before fun load() {
+        val json = firstExisting("build/generated/handover/assets/copy/pain-copy.json", "app/build/generated/handover/assets/copy/pain-copy.json")
+        val html = firstExisting("../design/handover/index.html", "design/handover/index.html")
+        assumeTrue("extracted pain-copy.json not present", json != null)
+        assumeTrue("designer page not present", html != null)
+        copy = PainCopy.parse(json!!.readText(Charsets.UTF_8))
+        page = html!!.readText(Charsets.UTF_8)
+    }
+
+    private fun assertInPage(text: String) = assertTrue("not in page: $text", page.contains(text))
+
+    @Test fun stopTextIsFromThePage() {
+        assertTrue(copy.stop.isNotBlank())
+        assertInPage("const stop='${copy.stop}';")
+    }
+
+    @Test fun bothEaseTextsAreFromThePage() {
+        assertEquals(listOf("area1", "area2"), copy.areas.map { it.id })
+        for (area in copy.areas) {
+            assertTrue(area.ease.isNotBlank())
+            assertInPage("<strong>${area.label} at \${")
+            assertInPage(".</strong> ${area.ease}`")
+        }
+    }
+
+    @Test fun headingRendersAsThePageDoes() {
+        val area = copy.areas.first()
+        val line = PainAdvice.advise(copy, 4, null, null, null).single()
+        assertEquals(copy.heading(area, 4), line.heading)
+        assertTrue(line.heading.startsWith(area.label) && line.heading.endsWith(" 4."))
+        // The page builds the same heading inside <strong>…</strong> with the score interpolated.
+        assertInPage("<strong>${copy.headingTemplate.replace("{label}", area.label).substringBefore("{score}")}")
+    }
+
+    @Test fun safetyPanelIsFromThePage() {
+        assertInPage("<summary>${copy.panelTitle}</summary>")
+        for (r in copy.rules) assertInPage("<h3>${r.heading}</h3><p>${r.text}</p>")
+        assertInPage("<strong>${copy.urgent.heading}</strong> ${copy.urgent.text}</p>")
+        assertInPage("<p>${copy.notTreatment}</p>")
+        for (area in copy.areas) assertInPage("<label>${area.logLabel}<select")
+        assertInPage("<option value=\"\">${copy.notLogged}</option>")
+    }
+}
