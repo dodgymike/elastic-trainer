@@ -104,6 +104,8 @@ data class UserState(
     val keepScreenOn: Boolean = true,
     /** The lock-screen timer notice was offered once (ET-42), so it is not asked again after a restart. */
     val timerNoticeAsked: Boolean = false,
+    // An "upload" object written by b2812b6 is read and dropped (AppJson ignores unknown keys): upload consent lives
+    // in noBackupFilesDir so a restored phone starts with uploads off (D29).
 )
 
 /** Everything the UI needs, as one immutable snapshot. */

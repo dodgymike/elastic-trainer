@@ -13,6 +13,8 @@ import com.elasticninja.trainer.data.clearAllProgress
 import com.elasticninja.trainer.data.handover.AssetProgrammeSource
 import com.elasticninja.trainer.data.handover.LoadedProgramme
 import com.elasticninja.trainer.timer.TimerHub
+import com.elasticninja.trainer.upload.OutboxStore
+import com.elasticninja.trainer.upload.UploadSettingsStore
 import java.io.File
 import java.time.LocalDate
 import java.util.concurrent.atomic.AtomicBoolean
@@ -51,6 +53,12 @@ class AppContainer(context: Context) {
     /** Selection and per-programme v2 progress (D14). */
     val programmeStore = ProgrammeStore(File(app.filesDir, StorageLayout.PROGRAMMES_DIR), root = app.filesDir)
 
+    /** Results waiting to upload, under noBackupFilesDir: they hold account ids (D29). */
+    val outbox = OutboxStore(OutboxStore.location(app.noBackupFilesDir, app.filesDir))
+
+    /** The "Upload my results" choice and the account it was given for, also under noBackupFilesDir (D29). */
+    val uploadSettings = UploadSettingsStore(UploadSettingsStore.location(app.noBackupFilesDir, app.filesDir))
+
     /** The 28-day designer programme, or null in a build without the handover (then only the 5-week plan exists). */
     private val designer: LoadedProgramme? by lazy { AssetProgrammeSource { app.assets.open(it) }.load() }
 
@@ -70,11 +78,11 @@ class AppContainer(context: Context) {
      * "Clear all" like the page's "clear everything" (D11, D14 amended by ET-52): removes every tick, score, note
      * and saved result plus old copies (quarantined, temp, a leftover import journal), resets the start date to
      * today, keeps the event date and the pace/rest overrides. Timer runs that finished before the clear are
-     * acknowledged unsaved. Nothing unless [confirm].
+     * acknowledged unsaved. The upload outbox is emptied too. Nothing unless [confirm].
      */
     suspend fun clearAllProgress(confirm: Boolean): Boolean {
         if (!confirm) return false
-        return timerResults.clearing(System.currentTimeMillis()) { clearAllProgress(programmeStore, repository, confirm = true) }
+        return timerResults.clearing(System.currentTimeMillis()) { clearAllProgress(programmeStore, repository, confirm = true, outbox = outbox) }
     }
 
     private val timerResults = TimerResults(
