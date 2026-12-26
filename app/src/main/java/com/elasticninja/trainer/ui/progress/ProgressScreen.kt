@@ -185,10 +185,10 @@ fun ProgressScreen(viewModel: ProgressViewModel, onOpenSession: (String) -> Unit
                     ) {
                         Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(32.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(
-                            ProgressText.startButton(next.session.title, next.estimatedMinutes),
-                            style = MaterialTheme.typography.titleLarge,
-                        )
+                        Column {
+                            Text(ProgressText.startButton(next.session.title), style = MaterialTheme.typography.titleLarge)
+                            Text(ProgressText.startDetail(next.estimatedMinutes), style = MaterialTheme.typography.bodyLarge)
+                        }
                     }
                 } else if (summary.sessionsTotal > 0) {
                     Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(16.dp)) {
@@ -237,7 +237,15 @@ private fun Header(programmeName: String, event: String, daysToEvent: Long, even
             Text(event, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Spacer(Modifier.height(12.dp))
-        Text(countdown.headline, style = TrainerType.Big, color = TrainerColors.Accent)
+        if (countdown.number != null && countdown.unit != null) {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(countdown.number, style = TrainerType.Big, color = TrainerColors.Accent)
+                Text(" ${countdown.unit}", style = MaterialTheme.typography.headlineMedium,
+                    color = TrainerColors.Accent, maxLines = 1, modifier = Modifier.padding(bottom = 8.dp))
+            }
+        } else {
+            Text(countdown.headline, style = TrainerType.Big, color = TrainerColors.Accent)
+        }
         countdown.detail?.let { Text(it, style = MaterialTheme.typography.titleLarge) }
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -310,6 +318,7 @@ private fun SessionRow(sp: SessionProgress, current: Boolean, onClick: () -> Uni
     Surface(
         onClick = onClick,
         color = if (current) TrainerColors.SurfaceHigh else MaterialTheme.colorScheme.surface,
+        contentColor = TrainerColors.Text,
         shape = RoundedCornerShape(14.dp),
         border = if (sp.isNext) BorderStroke(2.dp, TrainerColors.Accent) else null,
         modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp),

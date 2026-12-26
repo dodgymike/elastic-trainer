@@ -44,7 +44,7 @@ data class ProgressSummary(
                 sessionsDone = done,
                 sessionsTotal = total,
                 completionPercent = if (total == 0) 0 else (done * 100.0 / total).roundToInt(),
-                totalActiveMinutes = mine.sumOf { it.activeSeconds } / 60,
+                totalActiveMinutes = (mine.sumOf { it.activeSeconds } + 59) / 60,
                 totalReps = mine.sumOf { r -> r.exercises.sumOf { it.repsCompleted } },
                 nextSession = next,
                 weeks = weeks,
