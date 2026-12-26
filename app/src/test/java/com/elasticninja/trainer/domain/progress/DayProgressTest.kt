@@ -11,6 +11,8 @@ import java.io.File
 import java.time.LocalDate
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -109,47 +111,47 @@ class DayProgressTest {
     // ---- firstOpen / openStart / weekTap ----
 
     @Test fun firstOpenIsFirstDayNotDoneOrLastWhenAllDone() {
-        assertEquals(0, DayProgress.firstOpen(p, empty).index)
-        assertEquals(9, DayProgress.firstOpen(p, doneUpTo(9)).index)
-        assertEquals(3, DayProgress.firstOpen(p, empty.copy(done = setOf(0, 1, 2, 5))).index)
-        assertEquals(27, DayProgress.firstOpen(p, doneUpTo(28)).index)
+        assertEquals(0, DayProgress.firstOpen(p, empty)!!.index)
+        assertEquals(9, DayProgress.firstOpen(p, doneUpTo(9))!!.index)
+        assertEquals(3, DayProgress.firstOpen(p, empty.copy(done = setOf(0, 1, 2, 5)))!!.index)
+        assertEquals(27, DayProgress.firstOpen(p, doneUpTo(28))!!.index)
     }
 
     @Test fun openStartWithoutStartDateUsesFirstOpen() {
-        assertEquals(4, DayProgress.openStart(p, doneUpTo(4), start).index)
+        assertEquals(4, DayProgress.openStart(p, doneUpTo(4), start)!!.index)
     }
 
     @Test fun openStartUsesTodaysOffsetInsideTheProgramme() {
         val s = doneUpTo(2).withStart(start)
-        assertEquals(0, DayProgress.openStart(p, s, start).index)
-        assertEquals(13, DayProgress.openStart(p, s, start.plusDays(13)).index)
-        assertEquals(27, DayProgress.openStart(p, s, start.plusDays(27)).index)
+        assertEquals(0, DayProgress.openStart(p, s, start)!!.index)
+        assertEquals(13, DayProgress.openStart(p, s, start.plusDays(13))!!.index)
+        assertEquals(27, DayProgress.openStart(p, s, start.plusDays(27))!!.index)
         // Today's day wins even when it is already done.
-        assertEquals(1, DayProgress.openStart(p, s, start.plusDays(1)).index)
+        assertEquals(1, DayProgress.openStart(p, s, start.plusDays(1))!!.index)
     }
 
     @Test fun openStartBeforeOrAfterTheProgrammeUsesFirstOpen() {
         val s = doneUpTo(5).withStart(start)
-        assertEquals(5, DayProgress.openStart(p, s, start.minusDays(1)).index)
-        assertEquals(5, DayProgress.openStart(p, s, start.plusDays(28)).index)
-        assertEquals(5, DayProgress.openStart(p, s, start.plusDays(400)).index)
+        assertEquals(5, DayProgress.openStart(p, s, start.minusDays(1))!!.index)
+        assertEquals(5, DayProgress.openStart(p, s, start.plusDays(28))!!.index)
+        assertEquals(5, DayProgress.openStart(p, s, start.plusDays(400))!!.index)
     }
 
     @Test fun openStartAcrossAMonthAndYearBoundary() {
         val s = empty.withStart(LocalDate.of(2031, 12, 20))
-        assertEquals(12, DayProgress.openStart(p, s, LocalDate.of(2032, 1, 1)).index)
+        assertEquals(12, DayProgress.openStart(p, s, LocalDate.of(2032, 1, 1))!!.index)
     }
 
     @Test fun weekTapOpensFirstDayNotDoneInThatWeek() {
         val w1 = p.weeks[1]
-        assertEquals(7, DayProgress.weekTap(w1, empty).index)
-        assertEquals(10, DayProgress.weekTap(w1, empty.copy(done = setOf(7, 8, 9, 11))).index)
+        assertEquals(7, DayProgress.weekTap(w1, empty)!!.index)
+        assertEquals(10, DayProgress.weekTap(w1, empty.copy(done = setOf(7, 8, 9, 11)))!!.index)
         // Only the rest day left.
-        assertEquals(13, DayProgress.weekTap(w1, empty.copy(done = (7..12).toSet())).index)
+        assertEquals(13, DayProgress.weekTap(w1, empty.copy(done = (7..12).toSet()))!!.index)
         // Whole week done: its first day.
-        assertEquals(7, DayProgress.weekTap(w1, empty.copy(done = (7..13).toSet())).index)
+        assertEquals(7, DayProgress.weekTap(w1, empty.copy(done = (7..13).toSet()))!!.index)
         // Other weeks' progress does not matter.
-        assertEquals(21, DayProgress.weekTap(p.weeks[3], doneUpTo(21)).index)
+        assertEquals(21, DayProgress.weekTap(p.weeks[3], doneUpTo(21))!!.index)
     }
 
     // ---- counts ----
@@ -192,6 +194,7 @@ class DayProgressTest {
         assertNull(empty.start)
         assertNull(empty.copy(startDate = "2031-3-10").start)
         assertNull(empty.copy(startDate = "2031-02-30").start)
+        assertNull("no JS Date rollover into the next year", empty.copy(startDate = "2031-13-01").start)
         assertNull(empty.copy(startDate = "not a date").start)
         assertEquals(start, empty.withStart(start).start)
         assertEquals("", empty.withStart(start).withStart(null).startDate)
@@ -216,6 +219,36 @@ class DayProgressTest {
         assertEquals("", DayProgress.weightOn(s, day(9), Mode.HOME, "bb"))
     }
 
+    @Test fun exerciseOverloadsOnlyLogAndReadWeightLoggingMoves() {
+        val weighted = ex.getValue("bb")
+        val plain = ex.getValue("aa")
+        var s = DayProgress.logWeight(empty, day(1), Mode.HOME, weighted, "5 kg")
+        assertEquals(s, DayProgress.logWeight(s, day(1), Mode.HOME, plain, "9 kg"))
+        // A raw-key value for a non-weight move is still hidden by the Exercise overload.
+        s = DayProgress.logWeight(s, day(1), Mode.HOME, "aa", "9 kg")
+        assertEquals("5 kg", DayProgress.lastTime(s, day(2), Mode.HOME, weighted))
+        assertNull(DayProgress.lastTime(s, day(2), Mode.HOME, plain))
+        assertEquals("9 kg", DayProgress.lastTime(s, day(2), Mode.HOME, "aa"))
+    }
+
+    @Test fun whitespaceOnlyWeightCountsAsLastTimeLikeThePage() {
+        var s = DayProgress.logWeight(empty, day(1), Mode.HOME, "bb", "5 kg")
+        s = DayProgress.logWeight(s, day(2), Mode.HOME, "bb", "  ")
+        assertEquals("  ", DayProgress.lastTime(s, day(3), Mode.HOME, "bb"))
+    }
+
+    @Test fun emptyProgrammeAndEmptyWeekGiveNullInsteadOfThrowing() {
+        val none = Programme("none", "None", emptyList(), emptyMap())
+        assertNull(DayProgress.firstOpen(none, empty))
+        assertNull(DayProgress.openStart(none, empty.withStart(start), start))
+        assertNull(DayProgress.openStart(none, empty, start))
+        assertNull(DayProgress.readyToRideFrom(none, empty))
+        assertEquals(0, DayProgress.completedCount(none, empty))
+        val bare = Week("W", days = emptyList())
+        assertNull(DayProgress.weekTap(bare, empty))
+        assertFalse(DayProgress.weekDone(bare, empty))
+    }
+
     @Test fun loggedWeightIsCappedAtFortyChars() {
         val s = DayProgress.logWeight(empty, day(0), Mode.HOME, "bb", "9".repeat(60))
         assertEquals(40, DayProgress.weightOn(s, day(0), Mode.HOME, "bb").length)
@@ -234,6 +267,12 @@ class DayProgressTest {
         assertEquals(setOf(2), sparse.done)
         assertNull(sparse.start)
         assertEquals(ProgressState(), json.decodeFromString<ProgressState>("{}"))
+        // The parsed start is never encoded, and Int map keys are written as JSON strings.
+        val tree = json.parseToJsonElement(json.encodeToString(s)).jsonObject
+        assertFalse("start" in tree)
+        assertEquals("2031-03-10", tree.getValue("startDate").jsonPrimitive.content)
+        assertEquals(setOf("0"), tree.getValue("ticks").jsonObject.keys)
+        assertEquals(setOf("0"), tree.getValue("weights").jsonObject.keys)
     }
 
     // ---- generated programme (structural, skipped without the page) ----
@@ -255,11 +294,11 @@ class DayProgressTest {
             assertTrue("week $i", DayProgress.weekDone(w, withoutRest))
             val missingOne = ProgressState(done = w.days.drop(1).map { it.index }.toSet())
             assertFalse("week $i", DayProgress.weekDone(w, missingOne))
-            assertEquals(i * 7, DayProgress.weekTap(w, ProgressState()).index)
+            assertEquals(i * 7, DayProgress.weekTap(w, ProgressState())!!.index)
         }
         assertEquals(28, DayProgress.completedCount(g, all))
         assertEquals(28, DayProgress.totalDays(g))
-        assertEquals(27, DayProgress.firstOpen(g, all).index)
+        assertEquals(27, DayProgress.firstOpen(g, all)!!.index)
     }
 
     @Test fun generatedProgrammeTickingEveryItemCompletesAll28Days() {
@@ -270,6 +309,6 @@ class DayProgressTest {
         assertEquals(g.days.map { it.index }, (0 until 28).toList())
         val st = ProgressState().withStart(start)
         assertEquals(start.plusDays(28), DayProgress.readyToRideFrom(g, st))
-        g.days.forEach { assertEquals(it.index, DayProgress.openStart(g, st, start.plusDays(it.index.toLong())).index) }
+        g.days.forEach { assertEquals(it.index, DayProgress.openStart(g, st, start.plusDays(it.index.toLong()))!!.index) }
     }
 }

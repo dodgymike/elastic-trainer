@@ -21,7 +21,10 @@ data class ProgressState(
     /** Day index -> ([weightKey] -> logged weight or reps), for "Last time". */
     val weights: Map<Int, Map<String, String>> = emptyMap(),
 ) {
-    /** The parsed start date; a getter, so it is never serialized. */
+    /**
+     * The parsed start date; a getter, so it is never serialized. An impossible date (month 13, Feb 30) reads as
+     * no start date, a deliberate departure from the page's JS Date rollover (DECISIONS.md D11).
+     */
     val start: LocalDate? get() = parseStart(startDate)
 
     fun withStart(date: LocalDate?): ProgressState = copy(startDate = date?.toString() ?: "")
