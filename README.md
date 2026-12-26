@@ -25,6 +25,12 @@ week. Each session shows its estimated length and a done or next marker.
 - Pause/resume, skip, back. It auto-pauses if you leave the app, and keeps the screen on.
   The result is saved when the session finishes.
 
+## Programmes
+
+The default programme is a 28-day plan generated at build time from a local design handover that is
+not in git. A build without it falls back to the bundled 5-week programme, which can also be chosen
+in the app (it includes jumping and hopping, so it shows a caution).
+
 ## Your own programme
 
 Use ⋮ → **Import programme…** and pick a JSON file. See [docs/IMPORT_FORMAT.md](docs/IMPORT_FORMAT.md)

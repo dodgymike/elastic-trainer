@@ -26,3 +26,26 @@ Numbered, dated, append-only.
   fast-export/fast-import, and every commit pair was verified identical (metadata, parents, file
   bytes). `docs/sha1-to-sha256.tsv` maps the old ids still cited in older messages, AGENT_LOG and
   Spec Server notes. The SHA-1 backup (bundle + .git) is in ~/source/elastic-trainer-sha1-backup/.
+- **D9 (2026-12-26) The designer's handover is the design source; its text stays out of git.**
+  - The 28-day programme is the default. The 5-week programme stays selectable behind a caution,
+    because it includes jumping and hopping.
+  - Both timer styles: the designer's beeps and countdowns for timed doses, plus our spoken rep
+    counting with the pace and rest steppers for rep doses.
+  - Per-exercise card timers, plus an optional "Run whole day" that chains them hands-free.
+  - Fresh start: no transfer from the web page.
+  - The repo is public and auto-pushed, so the handover (`design/handover/`, gitignored) and any
+    owner-specific wording (28-day programme text, pain-advice and safety copy) are NEVER committed.
+    They are generated at build time into `app/build/generated/handover/assets` from the local
+    handover. Code uses generic ids (area1/area2). Tests needing the real text skip when it is absent.
+    A build without the handover falls back to the 5-week programme.
+    `scripts/check-no-health-text.sh` guards tracked files against a local deny-list.
+- **D11 (2026-12-26) Owner choices for the redesign.**
+  - Android cloud backup and device transfer INCLUDE progress, pain scores and notes. This reverses
+    the earlier exclude-everything rules; ET-36 implements it.
+  - The upload keep-list (D5) is unchanged and never includes health data, weights, name or custom
+    achievements.
+  - Keep-screen-on is a toggle, default on.
+  - Progress is kept per programme.
+  - "Clear all" asks for confirmation.
+  - A start date and "Ready to ride from" replace the event countdown.
+  - The page's quirks are copied as they are.
