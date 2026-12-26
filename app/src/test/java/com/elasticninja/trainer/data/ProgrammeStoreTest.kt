@@ -397,4 +397,26 @@ class ProgrammeStoreTest {
         assertTrue(File(dir, "progress-d28.json").exists())
         assertNull(quarantine.list())
     }
+
+    @Test fun aMissingFileResetsTheFailureCountAndASecurityErrorCountsAsAReadFailure() = runTest {
+        var error: Exception? = null
+        val ops = object : FileOps by RealFileOps {
+            override fun readText(file: File): String = error?.let { throw it } ?: RealFileOps.readText(file)
+        }
+        val s = store(ops)
+        s.save(programme(), ProgrammeProgress(full))
+        error = java.io.IOException("busy")
+        s.load(programme()); s.load(programme())
+        val f = File(dir, "progress-d28.json")
+        val saved = f.readText()
+        f.delete()
+        s.load(programme()) // missing: the count starts again
+        f.writeText(saved)
+        s.load(programme())
+        assertTrue("one failure after the reset is not three in a row", f.exists())
+        error = SecurityException("denied")
+        s.load(programme()); s.load(programme())
+        assertFalse(f.exists())
+        assertTrue(s.writeError.value!!.message.contains("set aside"))
+    }
 }

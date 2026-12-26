@@ -65,17 +65,18 @@ class ProgrammeStore(
         val f = fileFor(programme.id)
         val fresh = ProgrammeProgress(ProgressState(programmeId = programme.id))
         if (!f.isFile) {
-            unreadable -= programme.id
+            forget(listOf(programme.id))
             return@io fresh.also { last[programme.id] = it }
         }
         if (f.length() > MAX_FILE_BYTES) {
             AtomicFiles.quarantine(f, quarantineDir)
-            unreadable -= programme.id
+            forget(listOf(programme.id))
             return@io fresh.also { last[programme.id] = it }
         }
         val text = try {
             files.readText(f)
-        } catch (e: java.io.IOException) {
+        } catch (e: Exception) {
+            if (e !is java.io.IOException && e !is SecurityException) throw e
             val failures = (readFailures[programme.id] ?: 0) + 1
             // A rename often works when a read doesn't; once moved aside, saving is safe again.
             if (failures >= MAX_READ_FAILURES) AtomicFiles.quarantine(f, quarantineDir)

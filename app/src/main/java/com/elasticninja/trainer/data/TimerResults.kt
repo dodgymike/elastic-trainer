@@ -38,14 +38,22 @@ class TimerResults(
         clear()
     }
 
-    /** The run id becomes the result id, so a retried save replaces rather than duplicates. */
-    suspend fun persist(run: CompletedRun): Boolean = saving.withLock {
-        if (run.finishedAtEpochMs < clearedAtMs) return@withLock true
+    /**
+     * The run id becomes the result id, so a retried save replaces rather than duplicates. The programme id is
+     * resolved before taking the lock, so a clear never waits on it.
+     */
+    suspend fun persist(run: CompletedRun): Boolean {
+        val programmeId = selectedProgrammeId()
+        return saving.withLock { save(run, programmeId) }
+    }
+
+    private suspend fun save(run: CompletedRun, programmeId: String): Boolean {
+        if (run.finishedAtEpochMs < clearedAtMs) return true
         val r = run.result
-        repository.recordResult(
+        return repository.recordResult(
             SessionResult(
                 id = run.runId,
-                programmeId = selectedProgrammeId(),
+                programmeId = programmeId,
                 sessionId = r.groupId ?: r.exerciseId ?: TIMER_SESSION,
                 startedAtEpochMs = run.startedAtEpochMs,
                 finishedAtEpochMs = run.finishedAtEpochMs,

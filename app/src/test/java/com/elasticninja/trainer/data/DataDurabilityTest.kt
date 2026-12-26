@@ -300,7 +300,7 @@ class DataDurabilityTest {
         val t = File(dir, StorageLayout.TMP_DIR).apply { mkdirs() }
         val gone = listOf(
             File(q, "user.json.corrupt-1"), File(q, "${FileTrainerRepository.IMPORT_JOURNAL}.corrupt-2"),
-            File(dir, FileTrainerRepository.IMPORT_JOURNAL), File(t, "user.json99.tmp"),
+            File(dir, FileTrainerRepository.IMPORT_JOURNAL), File(t, "user.json99.tmp"), File(t, "import.journal77.tmp"),
         )
         val kept = listOf(File(q, "bundle.json.corrupt-3"), File(q, "progress-d28.json.corrupt-4"), File(t, "bundle.json99.tmp"))
         (gone + kept).forEach { it.writeText("x") }
@@ -309,13 +309,15 @@ class DataDurabilityTest {
         kept.forEach { assertTrue(it.name, it.exists()) }
     }
 
-    @Test fun aFailedLeftoverDeleteIsReported() = runTest {
+    @Test fun aFailedLeftoverDeleteIsReportedButTheClearStillSucceeds() = runTest {
         val ops = FailingOps(failDeletes = setOf("user.json.corrupt-1"))
         val r = repo(ops)
         r.load()
+        r.recordResult(TestFixtures.result())
         File(dir, StorageLayout.QUARANTINE_DIR).mkdirs()
         File(dir, "${StorageLayout.QUARANTINE_DIR}/user.json.corrupt-1").writeText("x")
-        assertFalse(r.clearProgress(confirm = true))
+        assertTrue(r.clearProgress(confirm = true))
+        assertTrue(r.data.value!!.user.results.isEmpty())
         assertNotNull(r.writeError.value)
     }
 

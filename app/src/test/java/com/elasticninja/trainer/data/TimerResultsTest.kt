@@ -7,7 +7,9 @@ import com.elasticninja.trainer.timer.RunResult
 import java.io.File
 import kotlin.io.path.createTempDirectory
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
@@ -154,5 +156,37 @@ class TimerResultsTest {
         testScheduler.runCurrent()
         assertEquals(listOf("before", "after"), acked)
         assertEquals("only the later run is saved", listOf("run:after"), repo.attempts)
+    }
+
+    @Test fun aClearDoesNotWaitForAProgrammeIdThatNeverComes() = runTest {
+        val sink = TimerResults(FlakyRepo().apply { ok = true }) { kotlinx.coroutines.awaitCancellation() }
+        backgroundScope.launch { sink.persist(run) }
+        testScheduler.runCurrent()
+        assertTrue(sink.clearing(5_000L) { true })
+    }
+
+    @Test fun aClearWaitsForASaveInProgressAndThenClearsIt() = runTest {
+        repo.load()
+        val entered = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val gated = object : TrainerRepository by repo {
+            override suspend fun recordResult(result: com.elasticninja.trainer.model.SessionResult): Boolean {
+                entered.complete(Unit)
+                gate.await()
+                return repo.recordResult(result)
+            }
+        }
+        val sink = TimerResults(gated) { "d28" }
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val saving = async { sink.persist(run) }
+            entered.await()
+            val clearing = async { sink.clearing(run.finishedAtEpochMs + 1) { repo.clearProgress(confirm = true) } }
+            kotlinx.coroutines.delay(200)
+            assertFalse("the clear waits for the save", clearing.isCompleted)
+            gate.complete(Unit)
+            assertTrue(saving.await())
+            assertTrue(clearing.await())
+        }
+        assertTrue("the save landed before the clear, so it is cleared", repo.data.value!!.user.results.isEmpty())
     }
 }

@@ -86,17 +86,19 @@ class FileTrainerRepository(
     override suspend fun clearProgress(confirm: Boolean): Boolean {
         if (!confirm) return false
         // ET-52: like the page's "clear everything"; the event date and the overrides (preferences) stay.
-        return update(after = ::deleteLeftovers) { d ->
+        // A leftover that will not delete is reported via writeError only; the clear itself still succeeded.
+        return update(after = { deleteLeftovers(); true }) { d ->
             d.copy(user = d.user.copy(results = emptyList(), startEpochDay = todayEpochDay()))
         }
     }
 
-    /** Old copies of user state that could bring cleared results back: quarantined copies, temp files, a journal. */
+    /** Old copies of user state that could bring cleared results back: quarantined copies, temp files, journals. */
     private fun deleteLeftovers(): Boolean {
         val quarantined = quarantineDir.listFiles { f ->
             f.name.startsWith("$USER_FILE.corrupt-") || f.name.startsWith("$IMPORT_JOURNAL.corrupt-")
         }.orEmpty().toList()
-        val temps = File(dir, StorageLayout.TMP_DIR).listFiles { f -> f.name.startsWith(USER_FILE) }.orEmpty().toList()
+        val temps = File(dir, StorageLayout.TMP_DIR)
+            .listFiles { f -> f.name.startsWith(USER_FILE) || f.name.startsWith(IMPORT_JOURNAL) }.orEmpty().toList()
         val ok = (quarantined + temps + journalFile).map { runCatching { files.delete(it) }.getOrDefault(false) }.all { it }
         if (!ok) writeErrors.emit("Couldn't remove every old copy of your progress (storage not accessible).")
         return ok
