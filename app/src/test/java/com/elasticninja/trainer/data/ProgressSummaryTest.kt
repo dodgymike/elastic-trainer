@@ -1,0 +1,91 @@
+package com.elasticninja.trainer.data
+
+import com.elasticninja.trainer.model.*
+import org.junit.Assert.*
+import org.junit.Test
+
+class ProgressSummaryTest {
+    private fun data(results: List<SessionResult> = emptyList(), overrides: Map<String, TimingOverride> = emptyMap(),
+                     bundle: ProgrammeBundle = TestFixtures.bundle(), start: Long = 100, event: Long = 114) =
+        AppData(bundle, UserState(bundle.programme.id, start, event, overrides, results))
+
+    @Test fun freshStateHasFirstSessionNext() {
+        val s = ProgressSummary.from(data(), 100)
+        assertEquals("s1", s.nextSession?.id)
+        assertEquals(0, s.completionPercent)
+        assertEquals(3, s.sessionsTotal)
+        assertEquals(14L, s.daysToEvent)
+        assertEquals(listOf(true, false, false), s.weeks.flatMap { it.sessions }.map { it.isNext }.let { listOf(it[0], it[1], it[2]) })
+    }
+
+    @Test fun nextSkipsDoneAndIncompleteDoesNotCount() {
+        val r = listOf(TestFixtures.result("1", "s1", programmeId = "p"), TestFixtures.result("2", "s2", completed = false, programmeId = "p"))
+        val s = ProgressSummary.from(data(r), 100)
+        assertEquals(1, s.sessionsDone)
+        assertEquals("s2", s.nextSession?.id)
+        assertEquals(33, s.completionPercent)
+        assertTrue(s.weeks[0].sessions[0].done)
+        assertFalse(s.weeks[0].sessions[1].done)
+    }
+
+    @Test fun allDoneHasNoNext() {
+        val r = listOf("s1", "s2", "s3").map { TestFixtures.result(it, it, programmeId = "p") }
+        val s = ProgressSummary.from(data(r), 100)
+        assertNull(s.nextSession)
+        assertEquals(100, s.completionPercent)
+        assertTrue(s.weeks.flatMap { it.sessions }.none { it.isNext })
+    }
+
+    @Test fun totalsOnlyCountThisProgramme() {
+        val r = listOf(
+            TestFixtures.result("1", "s1", programmeId = "p", active = 130, reps = 7),
+            TestFixtures.result("2", "s1", programmeId = "other", active = 6000, reps = 500),
+        )
+        val s = ProgressSummary.from(data(r), 100)
+        assertEquals(2, s.totalActiveMinutes)
+        assertEquals(7, s.totalReps)
+    }
+
+    @Test fun currentWeekIsClamped() {
+        assertEquals(1, ProgressSummary.from(data(), 90).currentWeek)
+        assertEquals(1, ProgressSummary.from(data(), 106).currentWeek)
+        assertEquals(2, ProgressSummary.from(data(), 107).currentWeek)
+        assertEquals(2, ProgressSummary.from(data(), 400).currentWeek)
+    }
+
+    @Test fun daysToEventCanBeNegative() {
+        assertEquals(-6L, ProgressSummary.from(data(), 120).daysToEvent)
+    }
+
+    @Test fun noSessionsMeansZeroPercent() {
+        val b = TestFixtures.bundle(sessions = emptyList())
+        val s = ProgressSummary.from(data(bundle = b), 100)
+        assertEquals(0, s.completionPercent)
+        assertNull(s.nextSession)
+    }
+
+    @Test fun estimatesFollowItemOverrideDefaultPrecedence() {
+        // a: 2 sets * (10 reps * 3s) + 30 rest * 1 + 5 = 95s -> 2 min
+        assertEquals(2, ProgressSummary.from(data(), 100).weeks[0].sessions[0].estimatedMinutes)
+        // h: 2 * 30 + 30 + 5 = 95s -> 2 min
+        assertEquals(2, ProgressSummary.from(data(), 100).weeks[0].sessions[1].estimatedMinutes)
+        // override repSeconds 6, rest 60: 2*60 + 60 + 5 = 185 -> 4 min
+        val ov = mapOf("a" to TimingOverride(6.0, 60))
+        assertEquals(4, ProgressSummary.from(data(overrides = ov), 100).weeks[0].sessions[0].estimatedMinutes)
+        // item beats override: sets 1, reps 5, rest 999 (ignored, single set) -> 5*6+5 = 35s -> 1 min
+        val b = TestFixtures.bundle(sessions = listOf(
+            PlannedSession("s1", 1, 1, "t", items = listOf(SessionItem("a", sets = 1, reps = 5, restSeconds = 999))),
+            PlannedSession("s2", 1, 2, "t", items = listOf(SessionItem("a", sets = 3, reps = 10, restSeconds = 100))),
+        ))
+        val w = ProgressSummary.from(data(overrides = ov, bundle = b), 100).weeks[0].sessions
+        assertEquals(1, w[0].estimatedMinutes)
+        // 3*60 + 100*2 + 5 = 385s -> 7 min
+        assertEquals(7, w[1].estimatedMinutes)
+    }
+
+    @Test fun bundledProgrammeSessionsAreRealisticLength() {
+        val b = AppJson.decodeFromString<ProgrammeBundle>(TestFixtures.seedText)
+        val s = ProgressSummary.from(AppData(b, UserState(b.programme.id, 0, 35)), 0)
+        s.weeks.flatMap { it.sessions }.forEach { assertTrue("${it.session.id}=${it.estimatedMinutes}", it.estimatedMinutes in 10..45) }
+    }
+}
