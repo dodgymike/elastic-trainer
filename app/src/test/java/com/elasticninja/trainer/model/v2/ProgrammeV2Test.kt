@@ -51,14 +51,15 @@ class ProgrammeV2Test {
     }
 
     @Test fun testItemsCountUpOnlyWhenTheyFeedATest() {
-        assertTrue(Item("q1", "1 go", testKey = "t1").timerPlan() is TimerPlan.CountUp)
-        // Without a test key the item is planned from its dose like any other.
+        // CountUp.testKey is the exercise key, not the results key.
+        assertEquals(TimerPlan.CountUp(120, "q1"), Item("q1", "1 go", resultKey = "t1").timerPlan())
+        // Without a result key the item is planned from its dose like any other.
         assertEquals(TimerPlan.Reps(2, 5, perSide = false), Item("q1", "2 × 5").timerPlan())
     }
 
     @Test fun restDayFlagAndDayList() {
         val p = Programme("p", "T", listOf(
-            Week("w", days = listOf(Day("a", 10, false, listOf(Item("fx", "1 min"))), Day("b", 0, true, emptyList()))),
+            Week("w", days = listOf(Day(0, "a", 10, false, listOf(Item("fx", "1 min"))), Day(1, "b", 0, true, emptyList()))),
         ), mapOf("fx" to full))
         assertEquals(listOf(false, true), p.days.map { it.restDay })
     }
