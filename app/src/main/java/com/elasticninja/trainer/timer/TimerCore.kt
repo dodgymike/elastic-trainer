@@ -18,6 +18,8 @@ interface TimerCore {
     /** Returns the cues that became due since the last call; each cue fires at most once. */
     fun tick(nowMs: Long): List<TimerCue>
     fun snapshot(nowMs: Long): TimerSnapshot
+    /** Whole seconds to save for a count-up test (floored) when the snapshot's canSave, else null. */
+    fun saveValue(nowMs: Long): Int?
     /** Milliseconds until the display or a cue next changes; null when not running. */
     fun msUntilNextCue(nowMs: Long): Long?
 
