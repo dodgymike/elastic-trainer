@@ -2,6 +2,7 @@ package com.elasticninja.trainer.data
 
 import com.elasticninja.trainer.domain.progress.ProgressState
 import com.elasticninja.trainer.model.v2.Programme
+import com.elasticninja.trainer.upload.UploadIdStore
 import java.io.File
 import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
@@ -208,10 +209,14 @@ class ProgrammeStore(
 
 /**
  * "Clear all" like the page's "clear everything" (D11, D14): every v2 progress file (ticks, scores, notes, start
- * date) and the v1 results in user.json, whose start date becomes today. Event date and overrides stay.
+ * date) and the v1 results in user.json, whose start date becomes today, plus the upload id table (D28).
+ * Event date and overrides stay.
  */
-suspend fun clearAllProgress(store: ProgrammeStore, repository: TrainerRepository, confirm: Boolean): Boolean {
+suspend fun clearAllProgress(
+    store: ProgrammeStore, repository: TrainerRepository, confirm: Boolean, uploadIds: UploadIdStore? = null,
+): Boolean {
     if (!confirm) return false
     val cleared = store.clearAll(confirm = true)
-    return repository.clearProgress(confirm = true) && cleared
+    val idsCleared = uploadIds?.clear() ?: true
+    return repository.clearProgress(confirm = true) && cleared && idsCleared
 }

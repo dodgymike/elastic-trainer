@@ -8,6 +8,7 @@ One Gradle module, `app/`, package `com.elasticninja.trainer`. Kotlin, Jetpack C
 |---|---|
 | `model` | v1 serializable types: `Exercise`, `SessionItem`, `PlannedSession`, `Programme`, `ProgrammeBundle`, `SessionResult`, `UserState`. `model/v2` has the day-based programme (`ProgrammeV2`). |
 | `data` | Repositories and storage: `FileTrainerRepository` (v1 plan, user state, import), `ProgrammeStore` and `ProgrammeCatalog` (programmes and per-programme progress), `BundleValidator` (import limits), `ResultExport` (upload keep-list), `AtomicFiles`, `StorageLayout`, `V1Migration`, `TimerResults` (saves timer runs). `data/handover` loads the generated designer programme. |
+| `upload` | `UploadIds.kt` (D28): before any upload, `UploadPrep.prepare` swaps the ids of plans loaded from a file for stable random ids kept in noBackupFilesDir, then calls `ResultExport.toUploadBatches`; `ProgrammeOrigin.isBuiltIn` decides which plans keep their codes. |
 | `domain` | Pure rules for the v2 screens: `progress` (ticks, test scores, pain log, achievements, `ProgressState`) and `safety` (day advice and safety panel). |
 | `engine` | `SessionEngine`, a pure state machine with injected time (D4), plus `StepCompiler`, `SessionPlanner` and `DosePlanner`, which turn doses into steps. |
 | `timer` | The workout timer: `TimerService` (foreground service), `TimerCore` and its cores, `Beeper`, `FocusPlan`, notification text (D10, D12). |

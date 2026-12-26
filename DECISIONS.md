@@ -503,6 +503,9 @@ Numbered, dated, append-only.
   - (2026-12-26, owner) Ids from imported plans (`programmeId`, `sessionId`, `exerciseId` of a plan loaded from a file)
     are swapped for stable random ids kept on the phone before upload, since their text is chosen by the plan's
     author; built-in programmes upload their fixed codes. Not yet implemented (its own task).
+  - (2026-12-26, ET-61) Code: `upload/UploadIds.kt`. `UploadPrep.prepare` (via `UploadIdStore.prepare`) swaps ids
+    with `UploadIdMap` ("x-" + 22 base64url chars, per programme) then batches; `ProgrammeOrigin.isBuiltIn` treats a
+    built-in id that any import has used as imported. The table is in noBackupFilesDir and "Clear all" deletes it.
   - Signing in uploads nothing: a separate "Upload my results" switch in Settings, off by default, turns uploads on.
   - Results queued for a signed-out account, or one the server reports deleted, stay on the phone 30 days, then
     are wiped (at once when the server says the account is gone).

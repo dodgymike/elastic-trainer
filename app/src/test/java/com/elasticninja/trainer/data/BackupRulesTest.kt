@@ -49,6 +49,18 @@ class BackupRulesTest {
         assertEquals(3, children(d).size)
     }
 
+    /** D28: the upload id table lives in noBackupFilesDir and no rule may cover it. */
+    @Test fun nothingCoversTheUploadIdTable() {
+        val file = com.elasticninja.trainer.upload.UploadIdStore.FILE
+        for (name in listOf("backup_rules.xml", "data_extraction_rules.xml")) {
+            val r = root(name)
+            val all = rules(r, "include") + rules(r, "exclude")
+            assertTrue(name, all.none { it.contains(file) || it.contains("no_backup") || it.startsWith("root:") })
+        }
+        val app = File("src/main/java/com/elasticninja/trainer/TrainerApplication.kt").readText()
+        assertTrue(app.contains("UploadIdStore(File(app.noBackupFilesDir, UploadIdStore.FILE))"))
+    }
+
     @Test fun manifestAllowsBackupWithBothRuleFiles() {
         val app = DocumentBuilderFactory.newInstance().newDocumentBuilder()
             .parse(File("src/main/AndroidManifest.xml")).getElementsByTagName("application").item(0) as Element

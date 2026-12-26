@@ -6,13 +6,17 @@ import android.util.Log
 import com.elasticninja.trainer.data.FileTrainerRepository
 import com.elasticninja.trainer.data.ProgrammeCatalog
 import com.elasticninja.trainer.data.ProgrammeStore
+import com.elasticninja.trainer.data.ResultExport
 import com.elasticninja.trainer.data.StorageLayout
 import com.elasticninja.trainer.data.TimerResults
 import com.elasticninja.trainer.data.TrainerRepository
 import com.elasticninja.trainer.data.clearAllProgress
 import com.elasticninja.trainer.data.handover.AssetProgrammeSource
 import com.elasticninja.trainer.data.handover.LoadedProgramme
+import com.elasticninja.trainer.model.SessionResult
 import com.elasticninja.trainer.timer.TimerHub
+import com.elasticninja.trainer.upload.ProgrammeOrigin
+import com.elasticninja.trainer.upload.UploadIdStore
 import java.io.File
 import java.time.LocalDate
 import java.util.concurrent.atomic.AtomicBoolean
@@ -51,6 +55,20 @@ class AppContainer(context: Context) {
     /** Selection and per-programme v2 progress (D14). */
     val programmeStore = ProgrammeStore(File(app.filesDir, StorageLayout.PROGRAMMES_DIR), root = app.filesDir)
 
+    /** Random ids for imported plans' ids before upload (D28); phone-only, so outside backed-up storage. */
+    val uploadIds = UploadIdStore(File(app.noBackupFilesDir, UploadIdStore.FILE))
+
+    /**
+     * Upload bodies for [results] with imported plans' ids swapped (D28). Built in: the 28-day and 5-week plans, unless
+     * an imported plan has used the id (recorded, or the current v1 bundle when it came from an import).
+     */
+    suspend fun prepareUpload(results: List<SessionResult>, nowMs: Long): ResultExport.UploadPlan {
+        val data = repository.data.filterNotNull().first()
+        val current = setOfNotNull(data.bundle.programme.id.takeIf { data.user.importId.isNotEmpty() })
+        val builtIn = withContext(Dispatchers.IO) { setOfNotNull(designer?.programme?.id, ProgrammeCatalog.FIVE_WEEK_ID) }
+        return uploadIds.prepare(results, { ProgrammeOrigin(builtIn, it.imported + current) }, nowMs)
+    }
+
     /** The 28-day designer programme, or null in a build without the handover (then only the 5-week plan exists). */
     private val designer: LoadedProgramme? by lazy { AssetProgrammeSource { app.assets.open(it) }.load() }
 
@@ -74,7 +92,7 @@ class AppContainer(context: Context) {
      */
     suspend fun clearAllProgress(confirm: Boolean): Boolean {
         if (!confirm) return false
-        return timerResults.clearing(System.currentTimeMillis()) { clearAllProgress(programmeStore, repository, confirm = true) }
+        return timerResults.clearing(System.currentTimeMillis()) { clearAllProgress(programmeStore, repository, confirm = true, uploadIds) }
     }
 
     private val timerResults = TimerResults(
@@ -89,6 +107,12 @@ class AppContainer(context: Context) {
         if (collecting.compareAndSet(false, true)) {
             timerResults.collect(scope, TimerHub.pendingResults, TimerHub::acknowledge, TimerHub.pendingRestOverrides, TimerHub::acknowledgeRest,
                 TimerHub.pendingPaceOverrides, TimerHub::acknowledgePace)
+            // Every imported plan's id is recorded, so a later import cannot make its results count as built in.
+            scope.launch {
+                repository.data.filterNotNull().collect { d ->
+                    if (d.user.importId.isNotEmpty()) runCatching { uploadIds.markImported(d.bundle.programme.id) }
+                }
+            }
         }
         if (!loadStarted.compareAndSet(false, true)) return
         scope.launch {
