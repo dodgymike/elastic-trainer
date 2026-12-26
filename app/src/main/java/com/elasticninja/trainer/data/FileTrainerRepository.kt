@@ -49,11 +49,13 @@ class FileTrainerRepository(
                 results = old.user.results,
             )
             try {
-                writeAtomic(bundleFile, AppJson.encodeToString(bundle))
-                writeAtomic(userFile, AppJson.encodeToString(user))
+                replaceBoth(AppJson.encodeToString(bundle), AppJson.encodeToString(user))
             } catch (e: java.io.IOException) {
                 return@withLock ImportResult.Invalid(listOf("Could not save the programme: ${e.message}"))
+            } catch (e: SecurityException) {
+                return@withLock ImportResult.Invalid(listOf("Could not save the programme: ${e.message}"))
             }
+            _writeError.value = null
             _data.value = AppData(bundle, user)
             ImportResult.Ok(bundle.exercises.size, bundle.programme.sessions.size)
         }
@@ -81,7 +83,16 @@ class FileTrainerRepository(
         mutex.withLock {
             val current = _data.value ?: loadLocked()
             val next = transform(current)
-            writeAtomic(userFile, AppJson.encodeToString(next.user))
+            try {
+                writeAtomic(userFile, AppJson.encodeToString(next.user))
+            } catch (e: java.io.IOException) {
+                _writeError.value = "Couldn't save your progress. Check storage space and try again."
+                return@withLock
+            } catch (e: SecurityException) {
+                _writeError.value = "Couldn't save your progress (storage not accessible)."
+                return@withLock
+            }
+            _writeError.value = null
             _data.value = next
         }
     }
@@ -95,14 +106,25 @@ class FileTrainerRepository(
             overrides = saved?.overrides.orEmpty(),
             results = saved?.results.orEmpty(),
         )
-        if (!userFile.exists() || user != saved) writeAtomic(userFile, AppJson.encodeToString(user))
+        if (!userFile.exists() || user != saved) bestEffortWrite(userFile, AppJson.encodeToString(user))
         return AppData(bundle, user).also { _data.value = it }
     }
 
     private fun seedBundle(): ProgrammeBundle {
         val seed = AppJson.decodeFromString<ProgrammeBundle>(seedJson())
-        writeAtomic(bundleFile, AppJson.encodeToString(seed))
+        bestEffortWrite(bundleFile, AppJson.encodeToString(seed))
         return seed
+    }
+
+    /** Used while loading: a failed write must not stop the app from starting. */
+    private fun bestEffortWrite(target: File, text: String) {
+        try {
+            writeAtomic(target, text)
+        } catch (e: java.io.IOException) {
+            _writeError.value = "Couldn't save to storage. Your progress may not be kept."
+        } catch (e: SecurityException) {
+            _writeError.value = "Couldn't save to storage. Your progress may not be kept."
+        }
     }
 
     internal fun freshUser(bundle: ProgrammeBundle): UserState {
@@ -114,7 +136,7 @@ class FileTrainerRepository(
         )
     }
 
-    /** Reads [file]; a corrupt file is renamed to *.corrupt and treated as missing. */
+    /** Reads [file]; a corrupt file is renamed to *.corrupt-<epochMillis> and treated as missing. */
     private inline fun <reified T> readOrQuarantine(file: File): T? {
         if (!file.exists()) return null
         return try {
@@ -122,7 +144,7 @@ class FileTrainerRepository(
         } catch (e: Exception) {
             runCatching {
                 Files.move(
-                    file.toPath(), File(file.path + ".corrupt").toPath(),
+                    file.toPath(), File("${file.path}.corrupt-${System.currentTimeMillis()}").toPath(),
                     StandardCopyOption.REPLACE_EXISTING,
                 )
             }
@@ -131,15 +153,57 @@ class FileTrainerRepository(
     }
 
     internal fun writeAtomic(target: File, text: String) {
-        val tmp = File.createTempFile(target.name, ".tmp", target.parentFile)
+        val tmp = writeTemp(target, text)
         try {
-            tmp.writeText(text)
-            Files.move(
-                tmp.toPath(), target.toPath(),
-                StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING,
-            )
+            moveInto(tmp, target)
         } finally {
             tmp.delete()
+        }
+    }
+
+    /** Writes [text] to a synced temp file next to [target]. */
+    private fun writeTemp(target: File, text: String): File {
+        val tmp = File.createTempFile(target.name, ".tmp", target.parentFile)
+        try {
+            java.io.FileOutputStream(tmp).use { out ->
+                out.write(text.toByteArray(Charsets.UTF_8))
+                out.flush()
+                out.fd.sync()
+            }
+        } catch (e: Exception) {
+            tmp.delete()
+            throw e
+        }
+        return tmp
+    }
+
+    private fun moveInto(tmp: File, target: File) = Files.move(
+        tmp.toPath(), target.toPath(),
+        StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING,
+    )
+
+    /** Stages both files, then moves bundle then user; restores the old bundle if anything fails. */
+    private fun replaceBoth(bundleText: String, userText: String) {
+        val bundleTmp = writeTemp(bundleFile, bundleText)
+        var userTmp: File? = null
+        var backup: File? = null
+        try {
+            userTmp = writeTemp(userFile, userText)
+            if (bundleFile.exists()) {
+                backup = File.createTempFile(bundleFile.name, ".bak", dir)
+                Files.copy(bundleFile.toPath(), backup.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+            moveInto(bundleTmp, bundleFile)
+            try {
+                moveInto(userTmp, userFile)
+            } catch (e: Exception) {
+                if (backup != null) runCatching { moveInto(backup, bundleFile) } else bundleFile.delete()
+                throw e
+            }
+        } finally {
+            bundleTmp.delete()
+            userTmp?.delete()
+            backup?.delete()
         }
     }
 

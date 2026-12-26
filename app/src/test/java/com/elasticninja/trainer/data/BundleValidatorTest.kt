@@ -44,7 +44,7 @@ class BundleValidatorTest {
     @Test fun acceptsValidBundle() = assertEquals(emptyList<String>(), errorsOf(base()))
 
     @Test fun rejectsBlankAndDuplicateExerciseIds() {
-        assertTrue(errorsOf(withEx { it.copy(id = " ") }).any { it.contains("blank id") })
+        assertTrue(errorsOf(withEx { it.copy(id = " ") }).any { it.contains("id must be") })
         assertTrue(errorsOf(withEx { it.copy(id = "h") }).any { it.contains("Duplicate exercise id 'h'") })
     }
 
@@ -139,5 +139,49 @@ class BundleValidatorTest {
         assertEquals(files, listOf("bundle.json", "user.json").map { java.io.File(dir, it).readText() })
         assertTrue(r.importBundle("garbage") is ImportResult.Invalid)
         assertEquals(before, r.data.value)
+    }
+
+    @Test fun rejectsEmptySessionItems() {
+        assertTrue(errorsOf(withSession(session(emptyList()))).any { it.contains("no items") })
+    }
+
+    @Test fun restrictsIdCharacters() {
+        assertTrue(errorsOf(withEx { it.copy(id = "my name!") }).any { it.contains("id must be") })
+        assertTrue(errorsOf(withEx { it.copy(id = "a".repeat(65)) }).any { it.contains("id must be") })
+        assertTrue(errorsOf(withSession(session(id = "alice@example.com"))).any { it.contains("id must be") })
+        val b = base()
+        assertTrue(errorsOf(b.copy(programme = b.programme.copy(id = "Jo Smith's plan"))).any { it.contains("Programme id") })
+    }
+
+    @Test fun hostileNumbersAndNestingNeverThrow() {
+        val good = json(base())
+        val huge = good.replaceFirst("\"defaultRepSeconds\":3.0", "\"defaultRepSeconds\":1e400")
+        assertNotEquals(good, huge)
+        assertNull(BundleValidator.validate(huge).first)
+        val big = good.replaceFirst("\"defaultSets\":2", "\"defaultSets\":2147483648")
+        assertNotEquals(good, big)
+        assertNull(BundleValidator.validate(big).first)
+        val depth = 100_000
+        val nested = good.dropLast(1) + ",\"x\":" + "[".repeat(depth) + "]".repeat(depth) + "}"
+        assertNull(BundleValidator.validate(nested).first)
+        val nestedObj = good.dropLast(1) + ",\"x\":" + "{\"k\":".repeat(depth) + "1" + "}".repeat(depth) + "}"
+        assertNull(BundleValidator.validate(nestedObj).first)
+    }
+
+    @Test fun failedImportRestoresPreviousBundle() = runTest {
+        val dir = createTempDirectory("imp").toFile()
+        val r = repo(dir)
+        r.load()
+        val before = r.data.value
+        val bundleBefore = java.io.File(dir, "bundle.json").readText()
+        // A non-empty directory where user.json belongs makes the second move fail.
+        java.io.File(dir, "user.json").delete()
+        java.io.File(dir, "user.json").mkdir()
+        java.io.File(dir, "user.json/keep").writeText("x")
+        val res = r.importBundle(json(base()))
+        assertTrue(res is ImportResult.Invalid)
+        assertEquals(bundleBefore, java.io.File(dir, "bundle.json").readText())
+        assertEquals(before, r.data.value)
+        assertEquals(emptyList<String>(), dir.list()!!.filter { it.endsWith(".tmp") || it.endsWith(".bak") })
     }
 }

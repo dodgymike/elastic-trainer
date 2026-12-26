@@ -27,4 +27,17 @@ class BundledProgrammeTest {
     @Test fun perSideExercisesSayEachSide() {
         bundle.exercises.filter { it.perSide }.forEach { assertTrue(it.id, "each side" in it.howTo.lowercase()) }
     }
+
+    @Test fun warmupFirstRestDaysAndLandingCap() {
+        val jumps = setOf("jump-squat", "tuck-jump", "skater-hop")
+        bundle.programme.sessions.forEach { s ->
+            assertEquals(s.id, "warmup", s.items.first().exerciseId)
+            assertTrue(s.id, s.day in listOf(1, 3, 5))
+            val landings = s.items.filter { it.exerciseId in jumps }.sumOf { i ->
+                (i.sets ?: bundle.exercises.first { it.id == i.exerciseId }.defaultSets) *
+                    (i.reps ?: bundle.exercises.first { it.id == i.exerciseId }.defaultReps)
+            }
+            assertTrue("${s.id} landings=$landings", landings <= 100)
+        }
+    }
 }

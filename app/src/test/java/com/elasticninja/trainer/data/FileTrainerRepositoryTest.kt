@@ -41,7 +41,7 @@ class FileTrainerRepositoryTest {
         File(dir, "user.json").writeText("{not json")
         val r = repo()
         r.load()
-        assertTrue(File(dir, "user.json.corrupt").exists())
+        assertTrue(dir.list()!!.any { it.startsWith("user.json.corrupt-") })
         assertEquals(20000L, r.data.value!!.user.startEpochDay)
     }
 
@@ -50,7 +50,7 @@ class FileTrainerRepositoryTest {
         File(dir, "bundle.json").writeText("")
         val r = repo()
         r.load()
-        assertTrue(File(dir, "bundle.json.corrupt").exists())
+        assertTrue(dir.list()!!.any { it.startsWith("bundle.json.corrupt-") })
         assertEquals(15, r.data.value!!.bundle.programme.sessions.size)
     }
 
@@ -86,5 +86,49 @@ class FileTrainerRepositoryTest {
         r.load()
         r.recordResult(TestFixtures.result())
         assertEquals(setOf("bundle.json", "user.json"), dir.list()!!.toSet())
+    }
+
+    @Test fun repeatedCorruptionKeepsEarlierQuarantineFiles() = runTest {
+        repo().load()
+        File(dir, "user.json").writeText("{bad1")
+        repo().load()
+        Thread.sleep(5)
+        File(dir, "user.json").writeText("{bad2")
+        repo().load()
+        assertEquals(2, dir.list()!!.count { it.startsWith("user.json.corrupt-") })
+    }
+
+    @Test fun writeFailureIsSurfacedAndLeavesDataUnchanged() = runTest {
+        val r = repo()
+        r.load()
+        val before = r.data.value
+        // Replace user.json with a non-empty directory so the atomic move fails.
+        File(dir, "user.json").delete()
+        File(dir, "user.json").mkdir()
+        File(dir, "user.json/keep").writeText("x")
+        r.recordResult(TestFixtures.result())
+        r.setEventDate(1L)
+        r.saveOverride("squat", TimingOverride(repSeconds = 2.0))
+        assertEquals(before, r.data.value)
+        assertNotNull(r.writeError.value)
+        File(dir, "user.json/keep").delete()
+        File(dir, "user.json").delete()
+        r.setEventDate(777L)
+        assertNull(r.writeError.value)
+        assertEquals(777L, r.data.value!!.user.eventEpochDay)
+    }
+
+    @Test fun unwritableDirectoryDoesNotThrow() = runTest {
+        val r = repo()
+        r.load()
+        val before = r.data.value
+        dir.setWritable(false)
+        try {
+            if (!dir.canWrite()) { // skipped when running as root
+                r.setEventDate(5L)
+                assertNotNull(r.writeError.value)
+                assertEquals(before, r.data.value)
+            }
+        } finally { dir.setWritable(true) }
     }
 }
