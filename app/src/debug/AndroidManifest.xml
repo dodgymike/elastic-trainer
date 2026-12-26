@@ -20,5 +20,11 @@
             android:exported="true"
             android:permission="android.permission.DUMP"
             android:theme="@style/Theme.Trainer" />
+        <!-- Screenshot harness with invented pain-log copy; adb-only like the service above. -->
+        <activity
+            android:name="com.elasticninja.trainer.ui.components.PainLogPreviewActivity"
+            android:exported="true"
+            android:permission="android.permission.DUMP"
+            android:theme="@style/Theme.Trainer" />
     </application>
 </manifest>

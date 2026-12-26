@@ -3,10 +3,27 @@
     <!-- Generic fallback used only when the generated safety copy is missing or invalid. -->
     <string name="safety_fallback_title">Safety notes</string>
     <string name="safety_fallback_rule_heading">Safety notes unavailable</string>
-    <string name="safety_fallback_rule_text">Safety notes unavailable in this build. Stop if anything hurts and seek professional advice.</string>
+    <string name="safety_fallback_rule_text">Stop if anything hurts and get professional advice.</string>
     <string name="safety_fallback_urgent_heading">Urgent help</string>
     <string name="safety_fallback_urgent_text">If you feel seriously unwell, stop and get urgent medical help.</string>
     <string name="safety_fallback_not_treatment">This app is not medical advice or treatment.</string>
     <string name="safety_fallback_not_logged">Not logged</string>
-    <string name="safety_generic_stop">High score logged. Stop and rest; seek professional advice if it persists.</string>
+    <string name="safety_generic_stop">Score above 5. Stop for today and rest. If it doesn\'t ease, get professional advice.</string>
+    <!-- Pain log card: generic labels; area names come only from the generated copy at runtime. -->
+    <string name="pain_log_title">Pain today</string>
+    <string name="pain_score_hint">0 = none, 10 = worst</string>
+    <string name="pain_area_short">Area %1$d</string>
+    <string name="pain_previous_day">Day %1$d: %2$s</string>
+    <string name="pain_not_logged_inline">not logged</string>
+    <string name="pain_score_option">%1$s, score %2$s</string>
+    <string name="pain_no_score">No score</string>
+    <string name="pain_no_score_option">%1$s, no score</string>
+    <string name="pain_note_label">Notes (optional)</string>
+    <string name="pain_note_private">Stays on this phone.</string>
+    <string name="pain_note_left">%1$d characters left</string>
+    <string name="pain_note_cut">Note cut to %1$d characters</string>
+    <string name="pain_generic_heading">Area %1$d at %2$d.</string>
+    <string name="pain_advice_stop">Stop</string>
+    <string name="pain_advice_caution">Ease off</string>
+    <string name="pain_stop_announcement">Stop for today. Check the advice.</string>
 </resources>
