@@ -14,11 +14,11 @@ class SessionTextTest {
         ExerciseLog(exerciseId = "x", setsCompleted = sets, repsCompleted = reps, workSeconds = 0, skipped = skipped)
 
     @Test fun elapsedRoundsDownAndPads() {
-        assertEquals("00:00", SessionText.elapsed(0))
-        assertEquals("00:59", SessionText.elapsed(59_999))
+        assertEquals("0:00", SessionText.elapsed(0))
+        assertEquals("0:59", SessionText.elapsed(59_999))
         assertEquals("12:05", SessionText.elapsed(725_000))
         assertEquals("1:02:03", SessionText.elapsed(3_723_000))
-        assertEquals("00:00", SessionText.elapsed(-5))
+        assertEquals("0:00", SessionText.elapsed(-5))
     }
 
     @Test fun countdownRoundsUp() {
@@ -30,8 +30,8 @@ class SessionTextTest {
     }
 
     @Test fun paceAndRestLabels() {
-        assertEquals("3.0 s/rep", SessionText.repPace(3.0, Locale.US))
-        assertEquals("2.5 s/rep", SessionText.repPace(2.5, Locale.US))
+        assertEquals("3.0 s", SessionText.repPace(3.0, Locale.US))
+        assertEquals("2.5 s", SessionText.repPace(2.5, Locale.US))
         assertEquals("45 s", SessionText.rest(45))
     }
 
@@ -64,6 +64,23 @@ class SessionTextTest {
 
     @Test fun summaryCountsExercisesAndReps() {
         val s = SessionText.summary(listOf(log(3, 30), log(2, 16), log(0, 0, skipped = true)), 754_000, 3)
-        assertEquals(SessionText.Summary("12:34", 2, 3, 46), s)
+        assertEquals(SessionText.Summary("12:34", 2, 3, 46, completed = false, anySets = true), s)
+    }
+
+    @Test fun summaryOnlyPraisesAFullSession() {
+        val done = SessionText.summary(listOf(log(3, 30), log(2, 20)), 0, 2)
+        assertEquals("Session complete", done.headline)
+        assertEquals("Great work!", done.subline)
+        assertEquals("Session complete. Great work.", done.spoken)
+
+        val partial = SessionText.summary(listOf(log(3, 30), log(1, 10, skipped = true), log(0, 0, skipped = true)), 0, 3)
+        assertEquals("Session ended", partial.headline)
+        assertEquals("You finished 1 of 3 exercises.", partial.subline)
+        assertEquals("Session ended. You finished 1 of 3 exercises.", partial.spoken)
+
+        val none = SessionText.summary(listOf(log(0, 4, skipped = true), log(0, 0, skipped = true)), 0, 2)
+        assertEquals("No sets logged", none.headline)
+        assertEquals("Try again when you're ready.", none.subline)
+        assertEquals("No sets logged. Try again when you're ready.", none.spoken)
     }
 }

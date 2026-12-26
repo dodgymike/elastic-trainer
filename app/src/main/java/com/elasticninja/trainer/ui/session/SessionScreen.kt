@@ -7,9 +7,12 @@ import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -54,16 +57,21 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.em
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -93,7 +101,7 @@ fun SessionScreen(viewModel: SessionViewModel, onExit: () -> Unit) {
 
     val requestClose: () -> Unit = {
         if (viewModel.isRunning) confirmEnd = true
-        else scope.launch { viewModel.finish(); onExit() }
+        else scope.launch { if (viewModel.finish()) onExit() }
     }
     BackHandler { requestClose() }
 
@@ -102,7 +110,10 @@ fun SessionScreen(viewModel: SessionViewModel, onExit: () -> Unit) {
         when {
             viewModel.isMissing -> Missing(onExit)
             state == null -> Unit
-            state.engine.phase == Phase.DONE -> DoneSummary(state) { scope.launch { viewModel.finish(); onExit() } }
+            state.engine.phase == Phase.DONE -> DoneSummary(state) {
+                // A failed save keeps the summary up: the snackbar says why and Done retries.
+                scope.launch { if (viewModel.finish()) onExit() }
+            }
             else -> Runner(
                 ui = state,
                 onClose = requestClose,
@@ -128,7 +139,7 @@ fun SessionScreen(viewModel: SessionViewModel, onExit: () -> Unit) {
             confirmButton = {
                 TextButton(onClick = {
                     confirmEnd = false
-                    scope.launch { viewModel.endEarly(); onExit() }
+                    scope.launch { if (viewModel.endEarly()) onExit() }
                 }, modifier = Modifier.heightIn(min = 56.dp)) { Text("End session") }
             },
             dismissButton = {
@@ -151,60 +162,93 @@ private fun Runner(
 ) {
     val s = ui.engine
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-        TopBar(s, ui.muted, onClose, onToggleMute)
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
-            if (s.paused) PhaseLabel("Paused", TrainerColors.Accent)
-            val item = s.item
-            when (s.phase) {
-                Phase.READY -> {
-                    PhaseLabel("Get ready", TrainerColors.Accent)
-                    item?.let { ExerciseTitle(it, s.setNumber, s.totalSets) }
-                    BigTimer("${SessionText.secondsLeft(s.phaseRemainingMs)}", TrainerColors.Accent, "Starting in")
-                    item?.let { HowTo(it) }
-                }
-                Phase.WORK -> {
-                    item?.let { ExerciseTitle(it, s.setNumber, s.totalSets) }
-                    if (item?.exercise?.kind == ExerciseKind.HOLD) {
-                        BigTimer(SessionText.countdown(s.phaseRemainingMs), TrainerColors.Text, "Hold, time left")
-                        Bar(fraction(s.phaseElapsedMs, s.phaseDurationMs), TrainerColors.Accent)
-                    } else {
-                        RepCounter(s.currentRep, s.targetReps)
-                        Bar(ui.repFraction, TrainerColors.Accent)
+        TopBar(s, ui.exerciseCounter, ui.muted, onClose, onToggleMute)
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            if (maxWidth > maxHeight) {
+                // Landscape: timer on the left, how-to and steppers on the right.
+                Row(Modifier.fillMaxSize().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                    Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState())) {
+                        Primary(ui, bigSize = 88.dp)
                     }
-                    item?.let { HowTo(it) }
-                }
-                Phase.REST -> {
-                    PhaseLabel("Rest", TrainerColors.Ice)
-                    BigTimer(SessionText.countdown(s.phaseRemainingMs), TrainerColors.Ice, "Rest, time left")
-                    Bar(fraction(s.phaseElapsedMs, s.phaseDurationMs), TrainerColors.Ice)
-                    SessionText.upNext(s)?.let { next ->
-                        Spacer(Modifier.height(16.dp))
-                        Text(next.heading, style = MaterialTheme.typography.headlineMedium)
-                        Text(
-                            SessionText.setLine(next.item, next.setNumber, next.item.sets),
-                            style = MaterialTheme.typography.titleLarge, color = TrainerColors.Ice,
-                        )
-                        HowTo(next.item)
+                    Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState())) {
+                        Secondary(ui, onRep, onRest)
                     }
                 }
-                Phase.DONE -> Unit
-            }
-            Spacer(Modifier.height(12.dp))
-            if (item != null) {
-                val pace = ui.pace
-                if (pace != null && pace.item.exercise.kind == ExerciseKind.REPS) {
-                    Stepper("Rep pace", SessionText.repPace(ui.repSeconds), "rep pace", onRep, detail = SessionText.paceFor(pace))
+            } else {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
+                    Primary(ui, bigSize = 120.dp)
+                    Secondary(ui, onRep, onRest)
                 }
-                Stepper("Rest", SessionText.rest(ui.restSeconds), "rest", onRest)
             }
-            Spacer(Modifier.height(12.dp))
         }
         Controls(s.paused, onPrevious, onTogglePause, onSkip)
     }
 }
 
+/** Phase label, exercise title, the big timer or rep counter and its bars. */
 @Composable
-private fun TopBar(s: EngineState, muted: Boolean, onClose: () -> Unit, onToggleMute: () -> Unit) {
+private fun ColumnScope.Primary(ui: RunnerUi, bigSize: Dp) {
+    val s = ui.engine
+    val item = s.item
+    val dim = if (s.paused) 0.4f else 1f
+    SessionText.phaseLabel(s.phase, s.paused)?.let {
+        PhaseLabel(it, if (s.phase == Phase.REST && !s.paused) TrainerColors.Ice else TrainerColors.Accent)
+    }
+    when (s.phase) {
+        Phase.READY -> {
+            item?.let { ExerciseTitle(it, s.setNumber, s.totalSets) }
+            BigNumber(AnnotatedString("${SessionText.secondsLeft(s.phaseRemainingMs)}"), TrainerColors.Accent, "Starting in ${SessionText.secondsLeft(s.phaseRemainingMs)}", bigSize, dim)
+        }
+        Phase.WORK -> {
+            item?.let { ExerciseTitle(it, s.setNumber, s.totalSets) }
+            if (item?.exercise?.kind == ExerciseKind.HOLD) {
+                BigNumber(AnnotatedString(SessionText.countdown(s.phaseRemainingMs)), TrainerColors.Text, "Hold, time left ${SessionText.countdown(s.phaseRemainingMs)}", bigSize, dim)
+                Bar(fraction(s.phaseElapsedMs, s.phaseDurationMs), TrainerColors.Accent)
+            } else {
+                RepCounter(s.currentRep, s.targetReps, bigSize, dim)
+                Bar(fraction(s.currentRep.toLong(), s.targetReps.toLong()), TrainerColors.Accent)
+                PulseBar(ui.repFraction)
+            }
+        }
+        Phase.REST -> {
+            BigNumber(AnnotatedString(SessionText.countdown(s.phaseRemainingMs)), TrainerColors.Ice, "Rest, time left ${SessionText.countdown(s.phaseRemainingMs)}", bigSize, dim)
+            Bar(fraction(s.phaseElapsedMs, s.phaseDurationMs), TrainerColors.Ice)
+            SessionText.upNext(s)?.let { next ->
+                Spacer(Modifier.height(16.dp))
+                Text(next.heading, style = MaterialTheme.typography.headlineMedium)
+                val line = SessionText.setLine(next.item, next.setNumber, next.item.sets)
+                if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.titleLarge, color = TrainerColors.Ice)
+            }
+        }
+        Phase.DONE -> Unit
+    }
+}
+
+/** How-to for the current (or, in REST, the upcoming) exercise, then the timing steppers. */
+@Composable
+private fun ColumnScope.Secondary(ui: RunnerUi, onRep: (Int) -> Unit, onRest: (Int) -> Unit) {
+    val s = ui.engine
+    val item = s.item
+    when (s.phase) {
+        Phase.READY, Phase.WORK -> item?.let { HowTo(it) }
+        Phase.REST -> SessionText.upNext(s)?.let { HowTo(it.item) }
+        Phase.DONE -> Unit
+    }
+    Spacer(Modifier.height(12.dp))
+    if (item != null) {
+        val pace = ui.pace
+        if (pace != null && pace.item.exercise.kind == ExerciseKind.REPS) {
+            Stepper("Rep pace", SessionText.repPace(ui.repSeconds), "rep pace", onRep, detail = SessionText.paceFor(pace))
+        }
+        if (SessionText.showRestStepper(item, ui.restSeconds)) {
+            Stepper("Rest", SessionText.rest(ui.restSeconds), "rest", onRest)
+        }
+    }
+    Spacer(Modifier.height(12.dp))
+}
+
+@Composable
+private fun TopBar(s: EngineState, counter: String, muted: Boolean, onClose: () -> Unit, onToggleMute: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onClose, modifier = Modifier.size(56.dp)) {
@@ -228,10 +272,7 @@ private fun TopBar(s: EngineState, muted: Boolean, onClose: () -> Unit, onToggle
             }
         }
         Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "Exercise ${(s.itemIndex + 1).coerceAtMost(s.itemCount)} of ${s.itemCount}",
-                style = MaterialTheme.typography.labelLarge,
-            )
+            Text(counter, style = MaterialTheme.typography.labelLarge)
             Spacer(Modifier.width(12.dp))
             LinearProgressIndicator(
                 progress = { fraction(s.sessionElapsedMs, s.sessionElapsedMs + s.estimatedRemainingMs) },
@@ -252,31 +293,38 @@ private fun PhaseLabel(text: String, color: Color) {
 @Composable
 private fun ExerciseTitle(item: PlanItem, setNumber: Int, totalSets: Int) {
     Text(SessionText.exerciseLabel(item), style = MaterialTheme.typography.headlineLarge, modifier = Modifier.padding(top = 8.dp))
-    Text(SessionText.setLine(item, setNumber, totalSets), style = MaterialTheme.typography.titleLarge, color = TrainerColors.Accent)
+    val line = SessionText.setLine(item, setNumber, totalSets)
+    if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.titleLarge, color = TrainerColors.Accent)
 }
 
+/**
+ * Huge numerals sized in dp, so a large font scale cannot clip them, and shrunk further if the
+ * text would still be wider than the screen. ([size] is the height-ish em size before shrinking.)
+ */
 @Composable
-private fun BigTimer(text: String, color: Color, label: String) {
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+private fun BigNumber(text: AnnotatedString, color: Color, description: String, size: Dp, alpha: Float) {
+    BoxWithConstraints(Modifier.fillMaxWidth().alpha(alpha), contentAlignment = Alignment.Center) {
+        val base = with(LocalDensity.current) { size.toSp() }
+        val measurer = rememberTextMeasurer()
+        val full = TrainerType.Huge.copy(fontSize = base, lineHeight = base * 1.04f, color = color)
+        val width = remember(text, base) { measurer.measure(text, full, softWrap = false, maxLines = 1).size.width }
+        val scale = if (width > constraints.maxWidth && width > 0) constraints.maxWidth * 0.98f / width else 1f
         Text(
-            text, style = TrainerType.Huge, color = color, textAlign = TextAlign.Center, maxLines = 1,
-            modifier = Modifier.semantics { contentDescription = "$label $text" },
+            text, style = full.copy(fontSize = base * scale, lineHeight = base * 1.04f * scale),
+            textAlign = TextAlign.Center, maxLines = 1, softWrap = false,
+            modifier = Modifier.semantics { contentDescription = description },
         )
     }
 }
 
 @Composable
-private fun RepCounter(rep: Int, target: Int) {
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Text(
-            buildAnnotatedString {
-                append("$rep")
-                withStyle(SpanStyle(fontSize = 56.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)) { append(" / $target") }
-            },
-            style = TrainerType.Huge, maxLines = 1,
-            modifier = Modifier.semantics { contentDescription = "Rep $rep of $target" },
-        )
+private fun RepCounter(rep: Int, target: Int, size: Dp, alpha: Float) {
+    val text = buildAnnotatedString {
+        append("$rep")
+        // em, so the "/ 10" shrinks with the numeral (56 of 120).
+        withStyle(SpanStyle(fontSize = 0.47.em, color = MaterialTheme.colorScheme.onSurfaceVariant)) { append(" / $target") }
     }
+    BigNumber(text, Color.Unspecified, "Rep $rep of $target", size, alpha)
 }
 
 @Composable
@@ -285,6 +333,18 @@ private fun Bar(fraction: Float, color: Color) {
         progress = { fraction },
         modifier = Modifier.fillMaxWidth().height(14.dp),
         color = color,
+        trackColor = TrainerColors.Track,
+        drawStopIndicator = {},
+    )
+}
+
+/** Thin bar under the set bar: progress through the current rep. */
+@Composable
+private fun PulseBar(fraction: Float) {
+    LinearProgressIndicator(
+        progress = { fraction },
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp).height(4.dp),
+        color = TrainerColors.Accent.copy(alpha = 0.6f),
         trackColor = TrainerColors.Track,
         drawStopIndicator = {},
     )
@@ -321,7 +381,7 @@ private fun Stepper(label: String, value: String, what: String, onStep: (Int) ->
         }
         Text(
             value, style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
-            textAlign = TextAlign.Center, modifier = Modifier.width(112.dp),
+            textAlign = TextAlign.Center, maxLines = 1, softWrap = false, modifier = Modifier.width(112.dp),
         )
         FilledTonalIconButton(onClick = { onStep(1) }, modifier = Modifier.size(56.dp)) {
             Icon(Icons.Filled.Add, contentDescription = "Increase $what$target")
@@ -345,7 +405,7 @@ private fun Controls(paused: Boolean, onPrevious: () -> Unit, onTogglePause: () 
             Text(if (paused) "Resume" else "Pause", style = MaterialTheme.typography.headlineSmall)
         }
         FilledTonalIconButton(onClick = onSkip, modifier = Modifier.size(72.dp)) {
-            Icon(Icons.Filled.SkipNext, contentDescription = "Skip", modifier = Modifier.size(36.dp))
+            Icon(Icons.Filled.SkipNext, contentDescription = "Skip to next", modifier = Modifier.size(36.dp))
         }
     }
 }
@@ -357,14 +417,14 @@ private fun DoneSummary(ui: RunnerUi, onDone: () -> Unit) {
         Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(24.dp),
         verticalArrangement = Arrangement.Center,
     ) {
-        Text("Session complete", style = TrainerType.Clock, color = TrainerColors.Accent)
-        Text("Great work!", style = MaterialTheme.typography.headlineMedium)
+        Text(summary?.headline ?: "Session ended", style = TrainerType.Clock, color = TrainerColors.Accent)
+        summary?.let { Text(it.subline, style = MaterialTheme.typography.headlineMedium) }
         Spacer(Modifier.height(24.dp))
         Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(16.dp)) {
             Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 SummaryLine("Total time", summary?.totalTime ?: SessionText.elapsed(ui.engine.sessionElapsedMs))
                 summary?.let {
-                    SummaryLine("Exercises", "${it.exercisesCompleted} of ${it.exercisesTotal}")
+                    SummaryLine("Exercises finished", "${it.exercisesFinished} of ${it.exercisesTotal}")
                     SummaryLine("Reps", "${it.reps}")
                 }
             }
