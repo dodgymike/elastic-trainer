@@ -1,13 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- API <= 30: same set as data_extraction_rules.xml (D11). Cache and no_backup are never backed up. -->
+<!-- API <= 30: same files as data_extraction_rules.xml (D11). An include turns off the default, so nothing else is backed up. -->
 <full-backup-content>
-    <include domain="file" path="user.json" />
-    <include domain="file" path="bundle.json" />
-    <include domain="file" path="programmes" />
-    <exclude domain="file" path="import.journal" />
-    <exclude domain="file" path="tmp" />
-    <exclude domain="file" path="quarantine" />
-    <exclude domain="database" path="." />
-    <exclude domain="sharedpref" path="." />
-    <exclude domain="external" path="." />
+    <include domain="file" path="user.json" requireFlags="clientSideEncryption" />
+    <include domain="file" path="bundle.json" requireFlags="clientSideEncryption" />
+    <include domain="file" path="programmes" requireFlags="clientSideEncryption" />
 </full-backup-content>

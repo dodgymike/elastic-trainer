@@ -1,26 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- API 31+: progress is backed up and transferred by the owner's choice (D11). Only the listed files go. -->
+<!-- API 31+: progress is backed up and transferred by the owner's choice (D11). Only the included files go; an include turns off the default. -->
 <data-extraction-rules>
     <cloud-backup disableIfNoEncryptionCapabilities="true">
         <include domain="file" path="user.json" />
         <include domain="file" path="bundle.json" />
         <include domain="file" path="programmes" />
-        <exclude domain="file" path="import.journal" />
-        <exclude domain="file" path="tmp" />
-        <exclude domain="file" path="quarantine" />
-        <exclude domain="database" path="." />
-        <exclude domain="sharedpref" path="." />
-        <exclude domain="external" path="." />
     </cloud-backup>
     <device-transfer>
         <include domain="file" path="user.json" />
         <include domain="file" path="bundle.json" />
         <include domain="file" path="programmes" />
-        <exclude domain="file" path="import.journal" />
-        <exclude domain="file" path="tmp" />
-        <exclude domain="file" path="quarantine" />
-        <exclude domain="database" path="." />
-        <exclude domain="sharedpref" path="." />
-        <exclude domain="external" path="." />
     </device-transfer>
 </data-extraction-rules>
