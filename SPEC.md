@@ -6,21 +6,42 @@
 
 ### EPIC BOOT — Bootstrap: repo, protocol, toolchain
 
-- [~] ET-1 · Repo bootstrap: CLAUDE.md/AGENTS.md protocol, agent roster, SPEC/DECISIONS/AGENT_LOG, Spec Server helper scripts — docs, P1, in progress
-- [ ] ET-2 · Gradle + Android skeleton (Kotlin, Compose, minSdk 26, compileSdk 35) that builds and launches on the emulator — build, P1
+- [x] ET-1 · Repo bootstrap: CLAUDE.md/AGENTS.md protocol, agent roster, SPEC/DECISIONS/AGENT_LOG, Spec Server helper scripts — docs, P1
+  _Proof: scripts/spec.sh mirror_
+- [x] ET-2 · Gradle + Android skeleton (Kotlin, Compose, minSdk 26, compileSdk 35) that builds and launches on the emulator — build, P1
+  _Proof: . scripts/env.sh && ./gradlew assembleDebug_
 
 ### EPIC MVP — MVP: programme, progress view, session runner
 
-- [ ] ET-3 · Domain model: Exercise (how-to, reps or timed hold, defaults for sets/reps/rep-seconds/rest-seconds), Programme, PlannedSession, SessionResult, all JSON-serializable — model, P1
-- [ ] ET-4 · Bundled 5-week snowboard prep programme and exercise list as an assets JSON file — content, P1
-- [ ] ET-5 · TrainerRepository: seed on first run, atomic JSON persistence, results, per-exercise rep/rest timing overrides, with unit tests — data, P1
-- [ ] ET-6 · SessionEngine pure state machine: ready, work (reps at interval or timed hold), rest, next set/exercise, pause/skip/back, elapsed and remaining time, with unit tests — engine, P1
-- [ ] ET-7 · Speaker: TextToSpeech wrapper that counts reps out loud and announces phases — audio, P1
-- [ ] ET-8 · Progress view: event countdown, completion %, week-by-week sessions with done/next state, totals, all on one screen — ui, P1
-- [ ] ET-9 · Session runner view: (a) what to do, (b) exercise timer, (c) reps counted out loud, (d) set rep timing, (e) set rest timing, plus overall session time; save the result on finish — ui, P1
-- [ ] ET-10 · Import exercise list + programme from a JSON file via the system file picker, with validation and unit tests — data, P1
-- [ ] ET-11 · Result export with an explicit upload keep-list (ResultExport.UPLOAD_FIELDS), plus a test asserting exactly those fields — privacy, P1
-- [ ] ET-12 · Emulator scripts plus a verification run with screenshots of both views (mid-session and finished) — verify, P1
+- [x] ET-3 · Domain model: Exercise (how-to, reps or timed hold, defaults for sets/reps/rep-seconds/rest-seconds), Programme, PlannedSession, SessionResult, all JSON-serializable — model, P1
+  _Proof: ./gradlew assembleDebug_
+- [x] ET-4 · Bundled 5-week snowboard prep programme and exercise list as an assets JSON file — content, P1
+  _Proof: ./gradlew testDebugUnitTest_
+- [x] ET-5 · TrainerRepository: seed on first run, atomic JSON persistence, results, per-exercise rep/rest timing overrides, with unit tests — data, P1
+  _Proof: ./gradlew testDebugUnitTest_
+- [x] ET-6 · SessionEngine pure state machine: ready, work (reps at interval or timed hold), rest, next set/exercise, pause/skip/back, elapsed and remaining time, with unit tests — engine, P1
+  _Proof: ./gradlew testDebugUnitTest_
+- [x] ET-7 · Speaker: TextToSpeech wrapper that counts reps out loud and announces phases — audio, P1
+  _Proof: ./gradlew testDebugUnitTest_
+- [x] ET-8 · Progress view: event countdown, completion %, week-by-week sessions with done/next state, totals, all on one screen — ui, P1
+  _Proof: ./gradlew testDebugUnitTest_
+- [x] ET-9 · Session runner view: (a) what to do, (b) exercise timer, (c) reps counted out loud, (d) set rep timing, (e) set rest timing, plus overall session time; save the result on finish — ui, P1
+  _Proof: ./gradlew testDebugUnitTest_
+- [x] ET-10 · Import exercise list + programme from a JSON file via the system file picker, with validation and unit tests — data, P1
+  _Proof: ./gradlew testDebugUnitTest_
+- [x] ET-11 · Result export with an explicit upload keep-list (ResultExport.UPLOAD_FIELDS), plus a test asserting exactly those fields — privacy, P1
+  _Proof: ./gradlew testDebugUnitTest_
+- [x] ET-12 · Emulator scripts plus a verification run with screenshots of both views (mid-session and finished) — verify, P1
+  _Proof: scripts/emulator.sh && scripts/install-run.sh_
+- [x] ET-13 · Engine fixes: per-side exercises timed for both sides, one shared session-duration estimate for progress and runner, NaN guard, pace change during rest applies to the next exercise, HOLD reps not counted as reps — engine, P1
+  _Proof: ./gradlew testDebugUnitTest_
+- [x] ET-16 · Spec scripts: refuse -v/--trace in spec-cloud.sh, restrict host to https *.elasticninja.com, recover from a corrupt token cache — scripts, P1
+  _Proof: bash scripts/spec-cloud.sh -sv /readyz (expect exit 2)_
+- [x] ET-14 · Data hardening: no warm-up and too many week-4 landings in the programme, sessions back to back; write failures surface via writeError; fsync before rename; timestamped .corrupt files; import write order; reject empty sessions; restrict ids to [A-Za-z0-9_-]{1,64}; tests for hostile numbers — data, P1
+  _Proof: ./gradlew testDebugUnitTest_
+- [x] ET-15 · UI hardening: auto-pause on ON_STOP (no catch-up burst), bounded import read, dataExtractionRules excluding app data, writeError snackbar, perSide labels — ui, P1
+  _Proof: ./gradlew testDebugUnitTest_
+- [ ] ET-17 · UI polish from the emulator run + ui-reviewer: exercise counter counts per-side halves, skipped-session headline, countdown wrapping, <1 active min — ui, P2
 
 ### EPIC BACKEND — Backend: upload results (later)
 
