@@ -168,6 +168,13 @@ class BundleValidatorTest {
         assertNull(BundleValidator.validate(nestedObj).first)
     }
 
+    @Test fun strayClosersCannotHideDeepNesting() {
+        // Regression (security gate): leading ']' used to drive depth negative, under-counting 40 levels as 20.
+        val sneaky = "]".repeat(20) + "[".repeat(40) + "]".repeat(40)
+        assertTrue(BundleValidator.nestingDepth(sneaky) > BundleValidator.MAX_DEPTH)
+        assertNull(BundleValidator.validate(sneaky).first)
+    }
+
     @Test fun failedImportRestoresPreviousBundle() = runTest {
         val dir = createTempDirectory("imp").toFile()
         val r = repo(dir)

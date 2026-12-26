@@ -33,7 +33,7 @@ object BundleValidator {
     }
 
     /** Max [ / { nesting depth, ignoring string contents; stops early once past the limit. */
-    private fun nestingDepth(json: String): Int {
+    internal fun nestingDepth(json: String): Int {
         var depth = 0
         var max = 0
         var inString = false
@@ -44,7 +44,7 @@ object BundleValidator {
             } else when (c) {
                 '"' -> inString = true
                 '[', '{' -> { depth++; if (depth > max) max = depth; if (max > MAX_DEPTH) return max }
-                ']', '}' -> depth--
+                ']', '}' -> depth = maxOf(0, depth - 1)  // stray closers can't buy extra nesting
             }
         }
         return max
