@@ -95,9 +95,9 @@ object TimerHub {
         if (edit?.persist == true) restEdits.update { it + (edit.exerciseId to edit.restSeconds) }
     }
 
-    @Volatile internal var pending: Pair<String, TimerCore>? = null
-    /** The selected programme at start(), taken by the service with [pending]. */
-    @Volatile internal var pendingProgrammeId: String = ""
+    /** What start() hands the service; one reference, so one write publishes all of it and one read takes it. */
+    internal data class PendingStart(val title: String, val core: TimerCore, val programmeId: String = "")
+    @Volatile internal var pending: PendingStart? = null
 
     /** True once a timer is open or about to open, so a TOGGLE sent right after start() is kept. */
     internal fun acceptsCommands(): Boolean = state.value != null || pending != null
@@ -130,8 +130,7 @@ class TimerService : Service() {
         private const val TICK_SLACK_MS = 5L
 
         fun start(context: Context, title: String, core: TimerCore, programmeId: String = "") {
-            TimerHub.pendingProgrammeId = programmeId
-            TimerHub.pending = title to core
+            TimerHub.pending = TimerHub.PendingStart(title, core, programmeId)
             ContextCompat.startForegroundService(context, intent(context, ACTION_START))
         }
 
@@ -204,12 +203,13 @@ class TimerService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_START -> {
-                val request = TimerHub.pending.also { TimerHub.pending = null } ?: demoRequest(intent)
+                val request = TimerHub.pending.also { TimerHub.pending = null }
+                    ?: demoRequest(intent)?.let { TimerHub.PendingStart(it.first, it.second) }
                 if (request != null) {
                     handler.removeCallbacks(ticker)
-                    title = request.first
-                    programmeId = TimerHub.pendingProgrammeId.also { TimerHub.pendingProgrammeId = "" }
-                    core = request.second
+                    title = request.title
+                    programmeId = request.programmeId
+                    core = request.core
                     shownKey = null
                 }
                 // Always go foreground after startForegroundService, even to bail out.
