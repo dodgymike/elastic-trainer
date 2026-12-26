@@ -61,7 +61,7 @@ object PainAdvice {
      * "Previous day" means the previous programme day, not the previous calendar day.
      */
     fun advise(copy: PainCopy, area1Today: Int?, area1Prev: Int?, area2Today: Int?, area2Prev: Int?): List<PainAdviceLine> {
-        require(copy.areas.size == 2) { "pain copy needs exactly two areas" }
+        if (copy.areas.size != 2) return emptyList()
         return listOfNotNull(
             line(copy, copy.areas[0], worst(area1Today, area1Prev)),
             line(copy, copy.areas[1], worst(area2Today, area2Prev)),

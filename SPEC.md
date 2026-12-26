@@ -58,13 +58,14 @@
   Backup rules updated (D11); a test that pain scores, notes, weights, name and custom achievements never appear in the upload export. Depends on: ET-34.
 - [ ] ET-38 · UI: exercise diagrams on Compose Canvas — ui, P1
   Depends on: ET-22, ET-37.
-- [ ] ET-35 · Timer: controller running exercises on TimerPlan with rep voice — audio, P1
+- [~] ET-35 · Timer: controller running exercises on TimerPlan with rep voice — audio, P1, in progress
   A finished run ticks the exercise (rep runs too, 20 s default rest, adjustable); records SessionResult. Depends on: ET-23, ET-25, ET-29, ET-30.
-- [ ] ET-28 · Model: programme model v2 and loader — model, P1
+- [x] ET-28 · Model: programme model v2 and loader — model, P1
   A parity test against the generated programme for all 28 days; gym falls back to home; doses parsed via DosePlanner. Depends on: ET-22, ET-23.
+  _Proof: ./gradlew testDebugUnitTest --tests '*HandoverProgrammeLoaderTest*'_
 - [ ] ET-39 · UI: trail map — ui, P2
   Depends on: ET-22, ET-37.
-- [~] ET-49 · Engine: ET-29 review cleanups — engine, P2, in progress
+- [x] ET-49 · Engine: ET-29 review cleanups — engine, P2
   - a 1-2 s countdown rule (record in DECISIONS or revert)
   - non-work steps over 600 s become standalone holds
   - 0 s non-work steps
@@ -74,8 +75,10 @@
   - tests: kind per table row, consecutive non-work steps, 0 s and >600 s steps, skip/previous on compiled plans, a v1 READY speech regression, the per-side engine run
   
   Depends on: ET-29.
-- [~] ET-22 · Data: extract the 28-day programme from the designer page — data, P1, in progress
+  _Proof: ./gradlew testDebugUnitTest --tests '*StepCompilerTest*'_
+- [x] ET-22 · Data: extract the 28-day programme from the designer page — data, P1
   Acceptance: scripts/extract-handover.mjs evaluates only the data slice in a Node vm; output is assets/programmes/first-chair-28d.json plus assets/diagrams/first-chair-poses.json; a JVM test checks 4 weeks x 7 days, every exercise key resolves, and the doses match.
+  _Proof: bash scripts/test-handover-extractor.sh && ./gradlew testDebugUnitTest_
 - [ ] ET-48 · Session: Run whole day chains the cards hands-free with overall timing — session, P2
   Depends on: ET-42.
 - [ ] ET-33 · Domain: test scores and achievements — domain, P2
@@ -99,15 +102,17 @@
   _Proof: ./gradlew testDebugUnitTest --tests '*DosePlannerTest*'_
 - [ ] ET-37 · UI: app shell, home screen, view model and component stubs — ui, P1
   Depends on: ET-26, ET-31, ET-33, ET-34, ET-35.
-- [~] ET-30 · Engine: count-up stopwatch for timed tests — engine, P1, in progress
+- [x] ET-30 · Engine: count-up stopwatch for timed tests — engine, P1
   Clock-based; limits 120/60/120; Time's up, Again, Save N sec. Depends on: ET-23.
+  _Proof: ./gradlew testDebugUnitTest --tests '*StepClockTest*'_
 - [x] ET-26 · UI: light theme and week colours from the handover — ui, P2
   Acceptance: the handover colour tokens, week 1-4 colours and shapes, at least 48 dp targets, and a screenshot.
   _Proof: ./gradlew testDebugUnitTest; screenshots docs/screenshots/32-34_
 - [ ] ET-40 · UI: day card — ui, P1
   Ticks, how-to sheet, easier option, weight box with Last time, Home/Gym switch, mark day done, Count reps button. Depends on: ET-37, ET-38.
-- [ ] ET-32 · Domain: safety copy rendered from generated copy — domain, P1
+- [x] ET-32 · Domain: safety copy rendered from generated copy — domain, P1
   Depends on: ET-24.
+  _Proof: ./gradlew testDebugUnitTest --tests '*SafetyDomainTest*'_
 - [ ] ET-43 · UI: test scores, achievements and safety sections — ui, P2
   Depends on: ET-32, ET-33, ET-37.
 - [x] ET-29 · Engine: compile TimerPlan onto SessionEngine, keeping rep counting — engine, P1
@@ -115,10 +120,11 @@
   _Proof: ./gradlew testDebugUnitTest --tests '*StepCompilerTest*'_
 - [ ] ET-42 · UI: timer panel in both styles; retire the old session runner — ui, P1
   Keep-screen-on toggle default on. Depends on: ET-25, ET-35, ET-37.
-- [ ] ET-31 · Domain: day progress rules — domain, P1
+- [~] ET-31 · Domain: day progress rules — domain, P1, in progress
   Ticks/done, mark day done, firstOpen, openStart, week tap, 28-day count, weekDone days 1-6, Ready to ride from, Last time. Depends on: ET-28.
-- [~] ET-24 · Data: pain advice word for word — data, P1, in progress
+- [x] ET-24 · Data: pain advice word for word — data, P1
   Acceptance: data/PainAdvice.kt is a port of painNote(), using the higher of today and the previous day; tests at 3, 4, 5 and 6 for both areas.
+  _Proof: bash scripts/test-extractors.sh_
 - [ ] ET-45 · UI: accessibility pass — ui, P2
   Depends on: ET-38, ET-39, ET-40, ET-41, ET-42, ET-43, ET-44.
 
