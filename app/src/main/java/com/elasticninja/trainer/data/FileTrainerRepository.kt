@@ -85,7 +85,23 @@ class FileTrainerRepository(
 
     override suspend fun clearProgress(confirm: Boolean): Boolean {
         if (!confirm) return false
-        return update { d -> d.copy(user = d.user.copy(results = emptyList(), overrides = emptyMap())) }
+        // ET-52: like the page's "clear everything"; the event date and the overrides (preferences) stay.
+        // A leftover that will not delete is reported via writeError only; the clear itself still succeeded.
+        return update(after = { deleteLeftovers(); true }) { d ->
+            d.copy(user = d.user.copy(results = emptyList(), startEpochDay = todayEpochDay()))
+        }
+    }
+
+    /** Old copies of user state that could bring cleared results back: quarantined copies, temp files, journals. */
+    private fun deleteLeftovers(): Boolean {
+        val quarantined = quarantineDir.listFiles { f ->
+            f.name.startsWith("$USER_FILE.corrupt-") || f.name.startsWith("$IMPORT_JOURNAL.corrupt-")
+        }.orEmpty().toList()
+        val temps = File(dir, StorageLayout.TMP_DIR)
+            .listFiles { f -> f.name.startsWith(USER_FILE) || f.name.startsWith(IMPORT_JOURNAL) }.orEmpty().toList()
+        val ok = (quarantined + temps + journalFile).map { runCatching { files.delete(it) }.getOrDefault(false) }.all { it }
+        if (!ok) writeErrors.emit("Couldn't remove every old copy of your progress (storage not accessible).")
+        return ok
     }
 
     override suspend fun recordResult(result: SessionResult): Boolean = update { d ->
@@ -93,9 +109,9 @@ class FileTrainerRepository(
         d.copy(user = d.user.copy(results = kept + result))
     }
 
-    /** Applies [transform], persists the user file, then publishes. */
-    /** Returns true if the change was persisted and published. */
-    private suspend fun update(transform: (AppData) -> AppData): Boolean = withContext(Dispatchers.IO) {
+    /** Applies [transform], persists the user file, publishes, then runs [after] under the same lock. */
+    /** Returns true if the change was persisted and published and [after] succeeded. */
+    private suspend fun update(after: () -> Boolean = { true }, transform: (AppData) -> AppData): Boolean = withContext(Dispatchers.IO) {
         mutex.withLock {
             val current = _data.value ?: loadLocked()
             val next = transform(current)
@@ -110,7 +126,7 @@ class FileTrainerRepository(
             }
             writeErrors.clear()
             _data.value = next
-            true
+            after()
         }
     }
 
@@ -177,7 +193,7 @@ class FileTrainerRepository(
         val oldBundle = bundleFile.takeIf { it.isFile }?.let { files.readText(it) }
         val oldUser = userFile.takeIf { it.isFile }?.let { files.readText(it) }
         val text = AppJson.encodeToString(journal.copy(priorUserHash = hashOf(oldUser)))
-        if (text.length > MAX_JOURNAL_CHARS) throw java.io.IOException("the programme and your history are too large to save")
+        if (!journalFits(text)) throw java.io.IOException("the programme and your history are too large to save")
         files.write(journalFile, text)
         try {
             applyJournal(journal)
@@ -207,12 +223,20 @@ class FileTrainerRepository(
      */
     private fun replayImport() {
         if (!journalFile.exists()) return
-        if (journalFile.length() > MAX_JOURNAL_CHARS * 3L) {
-            AtomicFiles.quarantine(journalFile, quarantineDir)
+        // A read failure leaves the journal for the next start; only an oversize, undecodable or invalid one is quarantined.
+        val text = try {
+            if (journalFile.length() > MAX_JOURNAL_BYTES) null else files.readText(journalFile)
+        } catch (e: java.io.IOException) {
+            writeErrors.emit(REPLAY_RETRY)
+            return
+        } catch (e: SecurityException) {
+            writeErrors.emit(REPLAY_RETRY)
             return
         }
-        val journal = readOrQuarantine<ImportJournal>(journalFile) ?: return
-        if (BundleValidator.validate(AppJson.encodeToString(journal.bundle)).first == null) {
+        val journal = text?.takeIf { journalFits(it) }
+            ?.let { runCatching { AppJson.decodeFromString<ImportJournal>(it) }.getOrNull() }
+            ?.takeIf { BundleValidator.validate(AppJson.encodeToString(it.bundle)).first != null }
+        if (journal == null) {
             AtomicFiles.quarantine(journalFile, quarantineDir)
             return
         }
@@ -223,9 +247,9 @@ class FileTrainerRepository(
             if (!applied && hashOf(currentText) == journal.priorUserHash) applyJournal(journal)
             files.deleteOrThrow(journalFile)
         } catch (e: java.io.IOException) {
-            writeErrors.emit("Couldn't finish importing the programme. It will be retried next time.")
+            writeErrors.emit(REPLAY_RETRY)
         } catch (e: SecurityException) {
-            writeErrors.emit("Couldn't finish importing the programme. It will be retried next time.")
+            writeErrors.emit(REPLAY_RETRY)
         }
     }
 
@@ -256,8 +280,12 @@ class FileTrainerRepository(
         const val BUNDLE_FILE = "bundle.json"
         const val USER_FILE = "user.json"
         const val IMPORT_JOURNAL = "import.journal"
-        /** The bundle limit (up to 3 bytes a char) plus room for the user's history. */
-        const val MAX_JOURNAL_CHARS = BundleValidator.MAX_CHARS * 3 + 2_000_000
+        /** The bundle limit (up to 3 UTF-8 bytes a char) plus 1 MB for the user state; checked at write and replay. */
+        const val MAX_JOURNAL_BYTES = BundleValidator.MAX_CHARS * 3 + 1024 * 1024
+        internal const val REPLAY_RETRY = "Couldn't finish importing the programme. It will be retried next time."
+
+        /** The one journal size check: the UTF-8 encoding of [text] is at most [MAX_JOURNAL_BYTES]. */
+        internal fun journalFits(text: String): Boolean = text.toByteArray(Charsets.UTF_8).size <= MAX_JOURNAL_BYTES
 
         internal fun hashOf(text: String?): String = if (text == null) "none"
         else MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }

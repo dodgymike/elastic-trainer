@@ -127,3 +127,21 @@ Numbered, dated, append-only.
     results and overrides in user.json, since results feed the upload export.
   - Timer results retry failed saves with backoff (5 s doubling to 60 s). A run is filed under the programme
     selected when it is saved, not when it started; carrying the programme id is follow-up ET-50.
+  - Amended (ET-52, 2026-12-26): "Clear all" now follows the page's "clear everything". It removes every tick,
+    score, note and saved result: v2 progress files are deleted (so the v2 start date is blank again, as on the
+    page) and user.json loses its results and gets today as its start date. The event date and the pace/rest
+    overrides are preferences and stay (this replaces "also the overrides" above). It also deletes
+    `quarantine/user.json.corrupt-*`, `quarantine/import.journal.corrupt-*`, a leftover `import.journal` and
+    `tmp/user.json*`, so no old copy can bring results back. The clear time is stamped in `TimerResults`
+    (saves pause meanwhile) and pending timer runs that finished earlier are acknowledged without saving.
+    Both times are wall-clock readings, so a device clock change between a run's finish and the clear can
+    keep or drop a run on the wrong side. A failed leftover delete is reported via `writeError`; the clear
+    still counts as done. `tmp/import.journal*` is deleted as well.
+    A timer save pass that throws counts as failed (only the exception type is logged) and keeps backing off.
+    A progress file that fails to read 3 times in a row is moved to quarantine (a rename often works when a read
+    does not) and a new record starts, with a `writeError` saying so. A journal read error leaves the journal
+    for the next start ("will be retried"); only an oversize, undecodable or invalid journal is quarantined.
+    The retry only applies the import if user.json is unchanged before the next launch; any save in between
+    makes the journal stale, and it is deleted.
+    The journal cap is one byte limit, `BundleValidator.MAX_CHARS * 3` + 1 MB for the user state, checked on
+    the UTF-8 bytes at write and at replay.
