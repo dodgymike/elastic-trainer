@@ -61,25 +61,29 @@ class FileTrainerRepository(
         }
     }
 
-    override suspend fun setEventDate(epochDay: Long) =
+    override suspend fun setEventDate(epochDay: Long) {
         update { it.copy(user = it.user.copy(eventEpochDay = epochDay)) }
-
-    override suspend fun saveOverride(exerciseId: String, override: TimingOverride) = update { d ->
-        val old = d.user.overrides[exerciseId]
-        val merged = TimingOverride(
-            repSeconds = override.repSeconds ?: old?.repSeconds,
-            restSeconds = override.restSeconds ?: old?.restSeconds,
-        )
-        d.copy(user = d.user.copy(overrides = d.user.overrides + (exerciseId to merged)))
     }
 
-    override suspend fun recordResult(result: SessionResult) = update { d ->
+    override suspend fun saveOverride(exerciseId: String, override: TimingOverride) {
+        update { d ->
+            val old = d.user.overrides[exerciseId]
+            val merged = TimingOverride(
+                repSeconds = override.repSeconds ?: old?.repSeconds,
+                restSeconds = override.restSeconds ?: old?.restSeconds,
+            )
+            d.copy(user = d.user.copy(overrides = d.user.overrides + (exerciseId to merged)))
+        }
+    }
+
+    override suspend fun recordResult(result: SessionResult): Boolean = update { d ->
         val kept = d.user.results.filterNot { it.id == result.id }
         d.copy(user = d.user.copy(results = kept + result))
     }
 
     /** Applies [transform], persists the user file, then publishes. */
-    private suspend fun update(transform: (AppData) -> AppData) = withContext(Dispatchers.IO) {
+    /** Returns true if the change was persisted and published. */
+    private suspend fun update(transform: (AppData) -> AppData): Boolean = withContext(Dispatchers.IO) {
         mutex.withLock {
             val current = _data.value ?: loadLocked()
             val next = transform(current)
@@ -87,13 +91,14 @@ class FileTrainerRepository(
                 writeAtomic(userFile, AppJson.encodeToString(next.user))
             } catch (e: java.io.IOException) {
                 _writeError.value = "Couldn't save your progress. Check storage space and try again."
-                return@withLock
+                return@withLock false
             } catch (e: SecurityException) {
                 _writeError.value = "Couldn't save your progress (storage not accessible)."
-                return@withLock
+                return@withLock false
             }
             _writeError.value = null
             _data.value = next
+            true
         }
     }
 

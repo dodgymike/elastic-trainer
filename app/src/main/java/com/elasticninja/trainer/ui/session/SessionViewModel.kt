@@ -9,6 +9,7 @@ import com.elasticninja.trainer.audio.SpeechScript
 import com.elasticninja.trainer.audio.Voice
 import com.elasticninja.trainer.data.TrainerRepository
 import com.elasticninja.trainer.engine.EngineEvent
+import com.elasticninja.trainer.engine.ExerciseLogs
 import com.elasticninja.trainer.engine.EngineState
 import com.elasticninja.trainer.engine.Phase
 import com.elasticninja.trainer.engine.PlanItem
@@ -151,7 +152,7 @@ class SessionViewModel(
     /** Called from "Done": makes sure the result is written before navigating away. */
     suspend fun finish() {
         val e = engine ?: return
-        if (e.state.phase == Phase.DONE) save(completed = SessionText.completed(e.logs()))
+        if (e.state.phase == Phase.DONE) save(completed = SessionText.completed(ExerciseLogs.mergeSides(e.logs())))
     }
 
     /** Ending early: record a partial result only if at least one set was done. */
@@ -189,9 +190,9 @@ class SessionViewModel(
     }
 
     private fun onFinished(e: SessionEngine) {
-        summary = SessionText.summary(e.logs(), e.state.sessionElapsedMs, plan.size)
+        summary = SessionText.summary(ExerciseLogs.mergeSides(e.logs()), e.state.sessionElapsedMs, ExerciseLogs.exerciseCount(plan))
         // Save as soon as the session ends, so the result survives even if "Done" is never tapped.
-        viewModelScope.launch { save(completed = SessionText.completed(e.logs())) }
+        viewModelScope.launch { save(completed = SessionText.completed(ExerciseLogs.mergeSides(e.logs()))) }
     }
 
     private suspend fun save(completed: Boolean) {
@@ -207,11 +208,11 @@ class SessionViewModel(
                 finishedAtEpochMs = wallClock(),
                 activeSeconds = (e.state.sessionElapsedMs / 1000).toInt(),
                 completed = completed,
-                exercises = e.logs(),
+                exercises = ExerciseLogs.mergeSides(e.logs()),
             )
             try {
-                withContext(NonCancellable) { repository.recordResult(result) }
-                saved = true
+                // Only a durable write counts: on failure "Done" retries (writeError shows why).
+                saved = withContext(NonCancellable) { repository.recordResult(result) }
             } catch (t: Exception) {
                 Log.e(TAG, "Could not save the session result", t)
             }
@@ -237,7 +238,7 @@ class SessionViewModel(
         val s = e.state
         _engineState.value = s
         if (s.phase == Phase.DONE && summary == null) {
-            summary = SessionText.summary(e.logs(), s.sessionElapsedMs, plan.size)
+            summary = SessionText.summary(ExerciseLogs.mergeSides(e.logs()), s.sessionElapsedMs, ExerciseLogs.exerciseCount(plan))
         }
         val item = s.item
         val repSeconds = item?.let(::repSecondsFor) ?: 0.0

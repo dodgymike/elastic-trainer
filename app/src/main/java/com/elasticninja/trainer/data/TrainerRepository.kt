@@ -20,5 +20,6 @@ interface TrainerRepository {
     suspend fun importBundle(json: String): ImportResult
     suspend fun setEventDate(epochDay: Long)
     suspend fun saveOverride(exerciseId: String, override: TimingOverride)
-    suspend fun recordResult(result: SessionResult)
+    /** True once the result is durably saved; false on a write failure (see [writeError]). */
+    suspend fun recordResult(result: SessionResult): Boolean
 }

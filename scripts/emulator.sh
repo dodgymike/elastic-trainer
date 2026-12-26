@@ -6,7 +6,7 @@ AVD=trainer
 IMG_DIR="system-images/android-35/google_apis/arm64-v8a"
 AVD_DIR="$HOME/.android/avd/$AVD.avd"
 # Written by hand: avdmanager can't see images installed by the new `android` CLI, and
-# `android emulator create` downloads a second (~1.5 GB) image. 2 GB data partition (disk is tight).
+# `android emulator create` downloads a second (~1.5 GB) image. API 35 enforces a 6 GB minimum data partition.
 if [ ! -f "$AVD_DIR/config.ini" ]; then
   mkdir -p "$AVD_DIR"
   printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' "$AVD_DIR" > "$HOME/.android/avd/$AVD.ini"
@@ -22,7 +22,7 @@ hw.lcd.width=1080
 hw.lcd.height=2400
 hw.lcd.density=420
 hw.ramSize=2048
-disk.dataPartition.size=2G
+disk.dataPartition.size=6G
 hw.keyboard=yes
 hw.gpu.enabled=yes
 hw.gpu.mode=swiftshader_indirect
@@ -32,7 +32,7 @@ CFG
 fi
 if ! adb devices | grep -q "^emulator-"; then
   nohup emulator -avd "$AVD" -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect \
-    -no-snapshot-save -partition-size 2048 > "${TMPDIR:-/tmp}/trainer-emulator.log" 2>&1 &
+    -no-snapshot-save > "${TMPDIR:-/tmp}/trainer-emulator.log" 2>&1 &
 fi
 adb wait-for-device
 until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; do sleep 2; done

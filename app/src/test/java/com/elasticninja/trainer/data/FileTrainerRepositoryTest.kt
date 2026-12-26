@@ -106,7 +106,7 @@ class FileTrainerRepositoryTest {
         File(dir, "user.json").delete()
         File(dir, "user.json").mkdir()
         File(dir, "user.json/keep").writeText("x")
-        r.recordResult(TestFixtures.result())
+        assertEquals(false, r.recordResult(TestFixtures.result()))  // R1: caller must not treat it as saved
         r.setEventDate(1L)
         r.saveOverride("squat", TimingOverride(repSeconds = 2.0))
         assertEquals(before, r.data.value)
@@ -115,6 +115,7 @@ class FileTrainerRepositoryTest {
         File(dir, "user.json").delete()
         r.setEventDate(777L)
         assertNull(r.writeError.value)
+        assertEquals(true, r.recordResult(TestFixtures.result()))
         assertEquals(777L, r.data.value!!.user.eventEpochDay)
     }
 

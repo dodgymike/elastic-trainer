@@ -85,7 +85,11 @@ fun SessionScreen(viewModel: SessionViewModel, onExit: () -> Unit) {
     val snackbar = remember { SnackbarHostState() }
     SaveErrorEffect(viewModel.writeError, snackbar)
     // Leaving the app pauses the session; it shows paused on return and the user resumes it.
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.pauseForBackground() }
+    // A rotation also stops the activity; that is not "leaving", so it must not pause.
+    val activity = LocalContext.current.findActivity()
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        if (activity?.isChangingConfigurations != true) viewModel.pauseForBackground()
+    }
 
     val requestClose: () -> Unit = {
         if (viewModel.isRunning) confirmEnd = true
