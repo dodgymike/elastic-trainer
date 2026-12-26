@@ -16,13 +16,14 @@ import kotlinx.coroutines.sync.withLock
  * Stores what the timer service finished (TimerHub's pending runs and rest choices) under the selected programme,
  * acknowledging each only once it is saved. Failed saves are retried with backoff ([FIRST_RETRY_MS] doubling to
  * [MAX_RETRY_MS]) until everything pending is saved. Ticking the matching day item is left to the v2 UI.
- * Limitation: a run is filed under the programme selected when it is SAVED, not when it started (normally the
- * same; carrying the programme id in CompletedRun is a follow-up, ET-50).
+ * A run is filed under the programme it started in (CompletedRun.programmeId, D14); if that is unknown or no
+ * longer in the catalog, under the current selection.
  * A pass that throws counts as failed; only the exception type goes to [log].
  */
 class TimerResults(
     private val repository: TrainerRepository,
     private val log: (String) -> Unit = {},
+    private val knownProgramme: suspend (String) -> Boolean = { true },
     private val selectedProgrammeId: suspend () -> String,
 ) {
     /** Held by each save and by [clearing], so no run saved before a clear can land after it. */
@@ -43,7 +44,12 @@ class TimerResults(
      * resolved before taking the lock, so a clear never waits on it.
      */
     suspend fun persist(run: CompletedRun): Boolean {
-        val programmeId = selectedProgrammeId()
+        val programmeId = if (run.programmeId.isNotEmpty() && knownProgramme(run.programmeId)) {
+            run.programmeId
+        } else {
+            if (run.programmeId.isNotEmpty()) log("Timer run programme unknown; filed under the selection")
+            selectedProgrammeId()
+        }
         return saving.withLock { save(run, programmeId) }
     }
 

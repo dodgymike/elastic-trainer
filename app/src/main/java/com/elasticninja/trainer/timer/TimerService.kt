@@ -42,6 +42,8 @@ data class CompletedRun(
     val result: RunResult,
     val startedAtEpochMs: Long,
     val finishedAtEpochMs: Long,
+    /** The programme selected when the run started; empty when unknown (then the save uses the selection). */
+    val programmeId: String = "",
 ) {
     val groupId: String? get() = result.groupId
 }
@@ -79,8 +81,8 @@ object TimerHub {
         restEdits.update { if (it[exerciseId] == restSeconds) it - exerciseId else it }
 
     /** Queues [core]'s result if its run just finished; a core gives it once per run. */
-    internal fun reportIfFinished(core: TimerCore, startedAtEpochMs: Long, nowEpochMs: Long): CompletedRun? =
-        core.takeResult()?.let { CompletedRun(UUID.randomUUID().toString(), it, startedAtEpochMs, nowEpochMs) }
+    internal fun reportIfFinished(core: TimerCore, startedAtEpochMs: Long, nowEpochMs: Long, programmeId: String = ""): CompletedRun? =
+        core.takeResult()?.let { CompletedRun(UUID.randomUUID().toString(), it, startedAtEpochMs, nowEpochMs, programmeId) }
             ?.also { run ->
                 results.update { list ->
                     (list + run).also { all ->
@@ -93,7 +95,9 @@ object TimerHub {
         if (edit?.persist == true) restEdits.update { it + (edit.exerciseId to edit.restSeconds) }
     }
 
-    @Volatile internal var pending: Pair<String, TimerCore>? = null
+    /** What start() hands the service; one reference, so one write publishes all of it and one read takes it. */
+    internal data class PendingStart(val title: String, val core: TimerCore, val programmeId: String = "")
+    @Volatile internal var pending: PendingStart? = null
 
     /** True once a timer is open or about to open, so a TOGGLE sent right after start() is kept. */
     internal fun acceptsCommands(): Boolean = state.value != null || pending != null
@@ -125,12 +129,13 @@ class TimerService : Service() {
         // Wake just after each whole-second boundary so the reading is past it.
         private const val TICK_SLACK_MS = 5L
 
-        fun start(context: Context, title: String, core: TimerCore) {
-            TimerHub.pending = title to core
+        fun start(context: Context, title: String, core: TimerCore, programmeId: String = "") {
+            TimerHub.pending = TimerHub.PendingStart(title, core, programmeId)
             ContextCompat.startForegroundService(context, intent(context, ACTION_START))
         }
 
-        fun start(context: Context, title: String, plan: TimerPlan) = start(context, title, TimerCore.of(plan))
+        fun start(context: Context, title: String, plan: TimerPlan, programmeId: String = "") =
+            start(context, title, TimerCore.of(plan), programmeId)
 
         fun toggle(context: Context) = send(context, ACTION_TOGGLE)
         fun pause(context: Context) = send(context, ACTION_PAUSE)
@@ -162,6 +167,7 @@ class TimerService : Service() {
     private var runStartedEpochMs = 0L
     private var core: TimerCore? = null
     private var title = ""
+    private var programmeId = ""
     private var wakeLock: PowerManager.WakeLock? = null
     // The one FocusHolder count this service keeps across a rep-counted work step (FocusPlan).
     private var setFocusHeld = false
@@ -197,11 +203,13 @@ class TimerService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_START -> {
-                val request = TimerHub.pending.also { TimerHub.pending = null } ?: demoRequest(intent)
+                val request = TimerHub.pending.also { TimerHub.pending = null }
+                    ?: demoRequest(intent)?.let { TimerHub.PendingStart(it.first, it.second) }
                 if (request != null) {
                     handler.removeCallbacks(ticker)
-                    title = request.first
-                    core = request.second
+                    title = request.title
+                    programmeId = request.programmeId
+                    core = request.core
                     shownKey = null
                 }
                 // Always go foreground after startForegroundService, even to bail out.
@@ -269,7 +277,7 @@ class TimerService : Service() {
         }
         core?.let { syncSetFocus(it) }
         core?.let { c ->
-            TimerHub.reportIfFinished(c, runStartedEpochMs, System.currentTimeMillis())?.let { debugLog("completed $it") }
+            TimerHub.reportIfFinished(c, runStartedEpochMs, System.currentTimeMillis(), programmeId)?.let { debugLog("completed $it") }
         }
     }
 

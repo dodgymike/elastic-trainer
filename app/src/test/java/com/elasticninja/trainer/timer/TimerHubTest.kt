@@ -27,8 +27,16 @@ class TimerHubTest {
     }
 
     @Test fun keepsAToggleSentBetweenStartAndTheFirstStartCommand() {
-        TimerHub.pending = "Demo" to core // what TimerService.start() sets before the service runs
+        TimerHub.pending = TimerHub.PendingStart("Demo", core, "A") // what TimerService.start() sets before the service runs
         assertTrue(TimerHub.acceptsCommands())
+    }
+
+    @Test fun aRunCarriesTheProgrammeItStartedIn() {
+        val ex = Exercise(id = "x", name = "X", howTo = "")
+        val e = EngineCore(StepCompiler.compile(ex, TimerPlan.Steps(listOf(Step("Go", 1, true))), "g"))
+        e.start(0); e.tick(1_000)
+        assertEquals("A", TimerHub.reportIfFinished(e, 0, 1, "A")!!.programmeId)
+        assertEquals("A", TimerHub.pendingResults.value.last().programmeId)
     }
 
     @Test fun acceptsCommandsWhileATimerIsOpen() {

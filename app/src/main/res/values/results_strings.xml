@@ -1,0 +1,32 @@
+<resources>
+    <string name="scores_start">Start</string>
+    <string name="scores_halfway">Halfway</string>
+    <string name="scores_finish">Finish</string>
+    <string name="scores_change">Change</string>
+    <string name="scores_subtitle">%1$s · in %2$s</string>
+    <string name="scores_subtitle_unit">In %1$s</string>
+    <string name="scores_cell_desc">%2$s score for %1$s, %3$s</string>
+    <string name="scores_cell_desc_no_unit">%2$s score for %1$s</string>
+    <string name="scores_change_value">%1$s %2$s</string>
+    <string name="scores_change_up">%1$s: up %2$s %3$s since Start</string>
+    <string name="scores_change_down">%1$s: down %2$s %3$s since Start</string>
+    <string name="scores_change_same">%1$s: no change since Start</string>
+    <string name="scores_change_none">Needs a Start score and one more</string>
+    <string name="ach_title">Achievements</string>
+    <string name="ach_first_day">First day done</string>
+    <string name="ach_week">Week %1$d done</string>
+    <string name="ach_all_days">All days done</string>
+    <string name="ach_earned">Earned</string>
+    <string name="ach_not_yet">Not yet</string>
+    <string name="ach_own_title">Extra goals</string>
+    <string name="ach_custom_title">Your goals</string>
+    <string name="ach_new_title">New goal</string>
+    <string name="ach_add_hint">A goal of your own</string>
+    <string name="ach_add">Add</string>
+    <string name="ach_counter">%1$d of %2$d</string>
+    <string name="ach_remove">Remove %1$s</string>
+    <string name="ach_removed">Goal removed</string>
+    <string name="ach_undo">Undo</string>
+    <string name="ach_cap_reached">You have %1$d goals, the most you can add. Remove one to add another.</string>
+    <string name="safety_urgent_icon">Warning</string>
+</resources>

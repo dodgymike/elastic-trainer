@@ -30,6 +30,11 @@ object TrainerColors {
     val Week3 = Color(0xFF15191D)
     val Week4 = Color(0xFFC23C0D)
     val Outline = Color(0xFF5F7888)
+    /** Trail map scenery (designer page). */
+    val MapIce = Color(0xFFC3D5E2)
+    val MapSnow = Color(0xFFFBFDFE)
+    val MapShade = Color(0xFFE3EDF4)
+    val MapPine = Color(0xFF2D5A4A)
 }
 
 private val Scheme = lightColorScheme(
@@ -45,6 +50,10 @@ private val Scheme = lightColorScheme(
     onTertiary = Color.White,
     tertiaryContainer = TrainerColors.SurfaceHigh,
     onTertiaryContainer = TrainerColors.Text,
+    error = Color(0xFFA3271B),
+    onError = Color.White,
+    errorContainer = Color(0xFFF9DEDA),
+    onErrorContainer = Color(0xFF410E0B),
     surfaceTint = Color.Transparent,
     inverseSurface = TrainerColors.Text,
     inverseOnSurface = TrainerColors.Background,
