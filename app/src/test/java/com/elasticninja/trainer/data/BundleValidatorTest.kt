@@ -111,8 +111,8 @@ class BundleValidatorTest {
         val dir = createTempDirectory("imp").toFile()
         val r = repo(dir)
         r.load()
-        r.saveOverride("a", TimingOverride(2.0, 20))
-        r.saveOverride("squat", TimingOverride(2.0, 20))
+        r.saveOverride("snowboard-5wk", "a", TimingOverride(2.0, 20))
+        r.saveOverride("snowboard-5wk", "squat", TimingOverride(2.0, 20))
         r.recordResult(TestFixtures.result())
         val res = r.importBundle(json(base()))
         assertEquals(ImportResult.Ok(2, 3), res)
@@ -120,7 +120,8 @@ class BundleValidatorTest {
         assertEquals("p", d.user.programmeId)
         assertEquals(5000L, d.user.startEpochDay)
         assertEquals(5000L + 14, d.user.eventEpochDay)
-        assertEquals(setOf("a"), d.user.overrides.keys)
+        // Per-programme keys are kept when the exercise still exists (ET-29 b).
+        assertEquals(setOf("snowboard-5wk:a"), d.user.overrides.keys)
         assertEquals(1, d.user.results.size)
         val again = repo(dir); again.load()
         assertEquals("p", again.data.value!!.bundle.programme.id)
@@ -190,5 +191,6 @@ class BundleValidatorTest {
         assertEquals(bundleBefore, java.io.File(dir, "bundle.json").readText())
         assertEquals(before, r.data.value)
         assertEquals(emptyList<String>(), dir.list()!!.filter { it.endsWith(".tmp") || it.endsWith(".bak") })
+        assertEquals(0, java.io.File(dir, StorageLayout.TMP_DIR).list()!!.size)
     }
 }

@@ -96,6 +96,8 @@ data class UserState(
     val eventEpochDay: Long,
     val overrides: Map<String, TimingOverride> = emptyMap(),
     val results: List<SessionResult> = emptyList(),
+    /** Stamped by the import that wrote this state, so a leftover import journal is never applied twice. */
+    val importId: String = "",
 )
 
 /** Everything the UI needs, as one immutable snapshot. */
