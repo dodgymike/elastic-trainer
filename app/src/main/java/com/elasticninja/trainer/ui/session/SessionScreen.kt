@@ -168,15 +168,16 @@ private fun Runner(
                 // Landscape: timer on the left, how-to and steppers on the right.
                 Row(Modifier.fillMaxSize().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                     Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState())) {
-                        Primary(ui, bigSize = 88.dp)
+                        Primary(ui, bigSize = 88.dp, showHeading = false)
                     }
                     Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState())) {
+                        Heading(ui.engine)
                         Secondary(ui, onRep, onRest)
                     }
                 }
             } else {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
-                    Primary(ui, bigSize = 120.dp)
+                    Primary(ui, bigSize = 120.dp, showHeading = true)
                     Secondary(ui, onRep, onRest)
                 }
             }
@@ -187,7 +188,7 @@ private fun Runner(
 
 /** Phase label, exercise title, the big timer or rep counter and its bars. */
 @Composable
-private fun ColumnScope.Primary(ui: RunnerUi, bigSize: Dp) {
+private fun ColumnScope.Primary(ui: RunnerUi, bigSize: Dp, showHeading: Boolean) {
     val s = ui.engine
     val item = s.item
     val dim = if (s.paused) 0.4f else 1f
@@ -196,25 +197,39 @@ private fun ColumnScope.Primary(ui: RunnerUi, bigSize: Dp) {
     }
     when (s.phase) {
         Phase.READY -> {
-            item?.let { ExerciseTitle(it, s.setNumber, s.totalSets) }
+            if (showHeading) Heading(s)
             BigNumber(AnnotatedString("${SessionText.secondsLeft(s.phaseRemainingMs)}"), TrainerColors.Accent, "Starting in ${SessionText.secondsLeft(s.phaseRemainingMs)}", bigSize, dim)
         }
         Phase.WORK -> {
-            item?.let { ExerciseTitle(it, s.setNumber, s.totalSets) }
+            if (showHeading) Heading(s)
             if (item?.exercise?.kind == ExerciseKind.HOLD) {
                 BigNumber(AnnotatedString(SessionText.countdown(s.phaseRemainingMs)), TrainerColors.Text, "Hold, time left ${SessionText.countdown(s.phaseRemainingMs)}", bigSize, dim)
-                Bar(fraction(s.phaseElapsedMs, s.phaseDurationMs), TrainerColors.Accent)
+                Bar(fraction(s.phaseElapsedMs, s.phaseDurationMs), TrainerColors.Accent, dim)
             } else {
                 RepCounter(s.currentRep, s.targetReps, bigSize, dim)
-                Bar(fraction(s.currentRep.toLong(), s.targetReps.toLong()), TrainerColors.Accent)
-                PulseBar(ui.repFraction)
+                Bar(fraction(s.currentRep.toLong(), s.targetReps.toLong()), TrainerColors.Accent, dim)
+                PulseBar(ui.repFraction, dim)
             }
         }
         Phase.REST -> {
             BigNumber(AnnotatedString(SessionText.countdown(s.phaseRemainingMs)), TrainerColors.Ice, "Rest, time left ${SessionText.countdown(s.phaseRemainingMs)}", bigSize, dim)
-            Bar(fraction(s.phaseElapsedMs, s.phaseDurationMs), TrainerColors.Ice)
-            SessionText.upNext(s)?.let { next ->
+            Bar(fraction(s.phaseElapsedMs, s.phaseDurationMs), TrainerColors.Ice, dim)
+            if (showHeading) {
                 Spacer(Modifier.height(16.dp))
+                Heading(s)
+            }
+        }
+        Phase.DONE -> Unit
+    }
+}
+
+/** Current exercise title (READY/WORK) or "Up next" + set line (REST). Top of the right pane in landscape. */
+@Composable
+private fun Heading(s: EngineState) {
+    when (s.phase) {
+        Phase.READY, Phase.WORK -> s.item?.let { ExerciseTitle(it, s.setNumber, s.totalSets) }
+        Phase.REST -> SessionText.upNext(s)?.let { next ->
+            Column {
                 Text(next.heading, style = MaterialTheme.typography.headlineMedium)
                 val line = SessionText.setLine(next.item, next.setNumber, next.item.sets)
                 if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.titleLarge, color = TrainerColors.Ice)
@@ -328,10 +343,10 @@ private fun RepCounter(rep: Int, target: Int, size: Dp, alpha: Float) {
 }
 
 @Composable
-private fun Bar(fraction: Float, color: Color) {
+private fun Bar(fraction: Float, color: Color, alpha: Float) {
     LinearProgressIndicator(
         progress = { fraction },
-        modifier = Modifier.fillMaxWidth().height(14.dp),
+        modifier = Modifier.fillMaxWidth().height(14.dp).alpha(alpha),
         color = color,
         trackColor = TrainerColors.Track,
         drawStopIndicator = {},
@@ -340,10 +355,10 @@ private fun Bar(fraction: Float, color: Color) {
 
 /** Thin bar under the set bar: progress through the current rep. */
 @Composable
-private fun PulseBar(fraction: Float) {
+private fun PulseBar(fraction: Float, alpha: Float) {
     LinearProgressIndicator(
         progress = { fraction },
-        modifier = Modifier.fillMaxWidth().padding(top = 6.dp).height(4.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp).height(4.dp).alpha(alpha),
         color = TrainerColors.Accent.copy(alpha = 0.6f),
         trackColor = TrainerColors.Track,
         drawStopIndicator = {},

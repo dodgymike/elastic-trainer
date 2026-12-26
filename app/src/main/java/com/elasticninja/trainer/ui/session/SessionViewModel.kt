@@ -156,7 +156,10 @@ class SessionViewModel(
     /** Called from "Done": true once the result is written, so the screen may navigate away. */
     suspend fun finish(): Boolean {
         val e = engine ?: return true
-        return if (e.state.phase == Phase.DONE) save(completed = SessionText.completed(merged(e))) else true
+        if (e.state.phase != Phase.DONE) return true
+        // A fully skipped session is not a result: nothing to save, like ending early.
+        if (!SessionText.worthRecordingEarly(e.logs())) return true
+        return save(completed = SessionText.completed(merged(e)))
     }
 
     /** Ending early: record a partial result only if at least one set was done. False if that save failed. */
@@ -196,7 +199,7 @@ class SessionViewModel(
     private fun onFinished(e: SessionEngine) {
         summary = SessionText.summary(merged(e), e.state.sessionElapsedMs, ExerciseLogs.exerciseCount(plan))
         // Save as soon as the session ends, so the result survives even if "Done" is never tapped.
-        viewModelScope.launch { save(completed = SessionText.completed(merged(e))) }
+        viewModelScope.launch { finish() }
     }
 
     private fun merged(e: SessionEngine) = ExerciseLogs.mergeSides(plan, e.logs())
