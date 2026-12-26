@@ -1,0 +1,4 @@
+<resources>
+    <!-- Caption under pose diagrams drawn from above (no ground line). -->
+    <string name="diagram_seen_from_above">Seen from above</string>
+</resources>
