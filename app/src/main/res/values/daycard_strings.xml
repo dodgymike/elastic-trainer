@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Day card (ET-40). Generic UI text only: exercise wording comes from the generated assets (D9). -->
+<resources>
+    <string name="daycard_start_timer">Start timer</string>
+    <string name="daycard_count_reps">Count reps</string>
+    <!-- TalkBack label for the action button: action, then the exercise name. -->
+    <string name="daycard_action_label">%1$s: %2$s</string>
+    <!-- The sheet title lists what is inside: "How to · easier way · weight". -->
+    <string name="daycard_sheet_how_to">How to</string>
+    <string name="daycard_sheet_easier">easier way</string>
+    <string name="daycard_sheet_weight">weight</string>
+    <string name="daycard_sheet_separator">" · "</string>
+    <string name="daycard_expanded">Expanded</string>
+    <string name="daycard_collapsed">Collapsed</string>
+    <string name="daycard_easier">Easier:</string>
+    <string name="daycard_weight_label">Weight or reps</string>
+    <string name="daycard_weight_for">Weight or reps for %1$s</string>
+    <string name="daycard_last_time">Last time: %1$s</string>
+    <string name="daycard_stop_notice">Stop advice for today is at the top.</string>
+    <string name="daycard_stop_show">Show me</string>
+</resources>
