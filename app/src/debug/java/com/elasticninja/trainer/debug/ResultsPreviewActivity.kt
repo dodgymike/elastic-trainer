@@ -6,6 +6,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.getValue
@@ -51,7 +52,7 @@ class ResultsPreviewActivity : ComponentActivity() {
                     SafetyRule("Urgent heading", "Invented urgent text."),
                     "Invented note that this is not treatment.", "Not logged",
                 )
-                Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                Column(Modifier.statusBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
                     ScoreTable(rows, { k, c, t -> state = TestScores.setScore(state, k, c, t) })
                     AchievementsSection(
                         auto = listOf(AutoAchievement("first-day", true), AutoAchievement("week-1", true),
