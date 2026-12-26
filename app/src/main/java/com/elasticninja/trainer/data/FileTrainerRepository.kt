@@ -27,6 +27,8 @@ class FileTrainerRepository(
 ) : TrainerRepository {
     private val _data = MutableStateFlow<AppData?>(null)
     override val data: StateFlow<AppData?> = _data
+    private val _writeError = MutableStateFlow<String?>(null)
+    override val writeError: StateFlow<String?> = _writeError
     private val mutex = Mutex()
 
     private val bundleFile get() = File(dir, BUNDLE_FILE)

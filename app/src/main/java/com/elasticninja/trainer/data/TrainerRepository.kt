@@ -14,6 +14,8 @@ sealed interface ImportResult {
 interface TrainerRepository {
     /** Null until [load] finishes. */
     val data: StateFlow<AppData?>
+    /** Last persistence failure (e.g. storage full), null when the last write succeeded. */
+    val writeError: StateFlow<String?>
     suspend fun load()
     suspend fun importBundle(json: String): ImportResult
     suspend fun setEventDate(epochDay: Long)
