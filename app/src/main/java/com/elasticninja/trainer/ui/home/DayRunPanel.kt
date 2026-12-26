@@ -142,10 +142,10 @@ fun DayRunPanel(timer: TimerState, keepScreenOn: Boolean, modifier: Modifier = M
         }
         if (landscape) {
             Row(Modifier.weight(1f, fill = false).padding(end = 12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                HintedScrollColumn(Modifier.weight(1f)) {
                     Figures(ui, compact) { PanelFigure(frames, timer, it) }
                 }
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                HintedScrollColumn(Modifier.weight(1f)) {
                     if (ui.phase == DayRunPhase.EXERCISE) key(ui.number) { Adjusters(item) }
                     Actions(ui) { asking = Ask.RESTART }
                 }
