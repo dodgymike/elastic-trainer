@@ -50,8 +50,8 @@
 
 ### EPIC BACKEND — Backend: upload results (later)
 
-- [ ] ET-20 · Upload results to the backend, sending only the keep-list fields — backend, P3
-- [ ] ET-21 · Backend auth and an offline retry queue for unsent sessions — backend, P3
+- [~] ET-20 · Upload results to the backend, sending only the keep-list fields — backend, P3, in progress
+- [~] ET-21 · Backend auth and an offline retry queue for unsent sessions — backend, P3, in progress
 - [~] BE-3 · Backend: Google sign-in and access tokens — P1, in progress
   POST /v1/auth/nonce and POST /v1/auth/google as in docs/backend-api.md, tested with generated keys and a fake key server, no real Google accounts. Depends on BE-2.
 - [x] ET-58 · Docs: agree and commit the backend API contract (docs/backend-api.md) — docs, P1
