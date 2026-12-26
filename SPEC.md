@@ -118,6 +118,8 @@
 - [x] ET-27 · Docs: record D9 (programme options, handover kept local, generated content) and D11 owner choices — docs, P1
   Covers: the design adopted; 28-day default plus 5-week selectable with a caution; both timer styles; per-card timers plus Run whole day; fresh start; Google backup INCLUDED (owner choice); keep-screen-on toggle default on; the public repo means owner-specific content is generated at build time from the local handover; keep-list unchanged. Depends on: none.
   _Proof: git show 506a1d1_
+- [~] ET-53 · UI: four screens with bottom navigation: Progress, Today, How it went, Settings — ui, P1, in progress
+  Owner request 2026-12-26. Split the single home into four bottom-nav screens. 1 Progress: title, days done / ready-from line, trail map (tapping a day opens it on Today), safety notes. 2 Today: week tabs, day strip, day head, Home/Gym, Run whole day, day cards with timers, stop advice banner, mark day done. 3 How it went: the pain log for the selected day plus its advice, test scores, achievements. 4 Settings: the current settings panel as a full screen (programme choice, start date, keep screen on, name, load a plan, delete all). The v1 5-week screens are unchanged. Depends on: ET-45 (partial).
 - [ ] ET-47 · Verify: handover done-means checklist on emulator and Pixel 9 Pro — verify, P1
   Needs the owner. Depends on: ET-46.
 - [~] ET-46 · Docs: README, import format, architecture — docs, P2, in progress
