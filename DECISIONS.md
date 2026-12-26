@@ -377,7 +377,7 @@ Numbered, dated, append-only.
     them out. So with nothing ticked it equals the Run whole day button (a test asserts it). Rounded up to whole
     minutes, hidden at 0, and hidden during a whole-day run on that day, whose panel owns the time; the run panel's
     place says what it counts ("Timed 2 of 5", "Next up: timed 2 of 5"), since the run takes only the timed items.
-  - Once any item the run takes is ticked, the button reads "Run whole day again · N timed · M min": the run still
+  - Once any item the run takes is ticked, the button reads "Start the day over · N timed · M min": the run still
     starts from its first exercise. Starting from the first unticked one would need a start index through DayChain,
     its restart, ticks and the estimate; not worth it for this change.
   - The indicator's text is one polite live region ("Exercise 3 of 6: name. 2 done, 4 left, about 12 minutes to go";
@@ -394,7 +394,10 @@ Numbered, dated, append-only.
     (rotation, tab changes and process restore), keyed by programme id and day. After a single card's timer ticks its
     item the pager moves to the next unticked item after it (else the first unticked one, else the summary), once per
     run, only on that day and only while that item's page is still shown (`ExercisePager.advanceAfterTimer`, with
-    `HomeViewModel.timerItem`). While a whole-day run on that day is open the pager follows its exercise, including
+    `HomeViewModel.timerItem`). It then closes that finished timer panel if it is still shown (the tick stays), so the
+    only filled button is the shown page's. Pages have a faint 1dp outline so the peeking next card reads as one; the
+    summary has no end padding. Counts, minutes and the button's figures keep number and word together (non-breaking
+    spaces); the day run speaks "Timed 2 of 5: name", as its panel reads. While a whole-day run on that day is open the pager follows its exercise, including
     the get-ready before it, and shows the summary when the run ends (`runDay`).
   - Layout: one vertical scroll holds the head, the indicator and the pager, whose height is the screen less the
     indicator (at least 40% of it). Dragging a page up first scrolls the head away, so the indicator ends up pinned

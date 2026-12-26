@@ -94,6 +94,12 @@ object ExercisePager {
         return advanceTarget(ticked, page)
     }
 
+    /**
+     * After an auto-advance, close the finished card timer [tag] if its panel is still the one shown ([shownTag],
+     * [shownFinished]), so the only filled button left belongs to the page shown (D25). The tick stays.
+     */
+    fun closeAfterAdvance(tag: String, shownTag: String?, shownFinished: Boolean): Boolean = shownTag == tag && shownFinished
+
     /** True once any item a day run takes is ticked: the button then says the run starts again from the first. */
     fun runAgain(runPositions: List<Int>, ticked: List<Boolean>): Boolean = runPositions.any { ticked.getOrNull(it) == true }
 }

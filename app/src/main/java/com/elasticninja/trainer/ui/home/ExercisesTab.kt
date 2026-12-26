@@ -45,6 +45,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.pluralStringResource
 import com.elasticninja.trainer.timer.TimerHub
+import com.elasticninja.trainer.timer.TimerService
 import kotlinx.coroutines.delay
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -78,6 +79,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -130,6 +132,7 @@ internal fun ExercisesTab(
     val stopActive = advice.any { it.stop }
     val overrides by vm.timingOverrides.collectAsStateWithLifecycle()
     val timer by TimerHub.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     val tickedTag by vm.tickedTimerTag.collectAsStateWithLifecycle()
     val run = remember(ui.programme, ui.selectedDay, ui.mode, overrides) { DayRun.estimate(ui.programme, ui.selectedDay, ui.mode, overrides) }
     val itemMs = remember(ui.programme, ui.selectedDay, ui.mode, overrides) { ExercisePager.itemMs(ui.programme, ui.selectedDay, ui.mode, overrides) }
@@ -218,6 +221,9 @@ internal fun ExercisesTab(
                     if (target != null) {
                         autoPage = target
                         pager.animateScrollToPage(target)
+                        // Close the finished panel, so the only filled button is the shown page's; the tick stays.
+                        val shown = TimerHub.state.value
+                        if (ExercisePager.closeAfterAdvance(tag, shown?.tag, shown?.snapshot?.finished == true)) TimerService.close(context)
                         runCatching { focusers[target].requestFocus() }
                     }
                 }
@@ -234,14 +240,16 @@ internal fun ExercisesTab(
                     pager,
                     // At least 40% of the screen, so a tall head at large fonts still leaves a page to read.
                     Modifier.fillMaxWidth().height((viewport - headDp).coerceAtLeast(viewport * 0.4f)).nestedScroll(collapse),
-                    // The next card peeks in at the right edge, a hint that the pages swipe.
-                    contentPadding = PaddingValues(end = 24.dp),
+                    // The next card peeks in at the right edge, a hint that the pages swipe; none after the summary.
+                    contentPadding = PaddingValues(end = if (pager.currentPage >= pageList.size - 1) 0.dp else 24.dp),
                     pageSpacing = 8.dp,
                     key = { pageList.getOrNull(it)?.key ?: "page-$it" },
                     verticalAlignment = Alignment.Top,
                 ) { page ->
                     Column(
+                        // A faint outline, so the peeking sliver reads as a card.
                         Modifier.fillMaxSize().focusRequester(focusers[page]).background(TrainerColors.Surface)
+                            .border(1.dp, TrainerColors.Outline.copy(alpha = 0.35f))
                             .verticalScroll(rememberScrollState()).padding(bottom = bottom),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {

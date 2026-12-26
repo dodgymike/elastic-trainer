@@ -103,6 +103,13 @@ class ExercisePagerTest {
         assertNull(go(page = 3)) // the user moved on: stay put
     }
 
+    @Test fun anAutoAdvanceClosesOnlyThatFinishedTimer() {
+        assertTrue(ExercisePager.closeAfterAdvance("t", shownTag = "t", shownFinished = true))
+        assertFalse(ExercisePager.closeAfterAdvance("t", shownTag = "t", shownFinished = false)) // started again
+        assertFalse(ExercisePager.closeAfterAdvance("t", shownTag = "other", shownFinished = true)) // a newer timer
+        assertFalse(ExercisePager.closeAfterAdvance("t", shownTag = null, shownFinished = false)) // already closed
+    }
+
     @Test fun theButtonSaysAgainOnceARunItemIsTicked() {
         assertFalse(ExercisePager.runAgain(listOf(0, 2), listOf(false, true, false)))
         assertTrue(ExercisePager.runAgain(listOf(0, 2), listOf(false, false, true)))
