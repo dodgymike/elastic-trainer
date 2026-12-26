@@ -12,7 +12,7 @@ sealed interface TimerCue {
     data object Finished : TimerCue
 }
 
-/** What the timer shows at one instant. [stepLabel] is null for a count-up plan. */
+/** What the timer shows at one instant. [stepLabel] is null and [countUp] true for a count-up plan. */
 data class TimerSnapshot(
     val stepIndex: Int,
     val stepLabel: String?,
@@ -24,13 +24,14 @@ data class TimerSnapshot(
     val finished: Boolean,
     val elapsedMs: Long,
     val totalMs: Long,
+    val countUp: Boolean = false,
 )
 
 /**
  * Pure timer over a [TimerPlan]. Time left is derived from injected clock readings
  * (accumulated run time + now - startedAt), never from counting ticks.
  */
-class StepClock(val plan: TimerPlan) {
+class StepClock(val plan: TimerPlan) : TimerCore {
     private val steps: List<Step> = (plan as? TimerPlan.Steps)?.steps ?: emptyList()
     private val stepEndsMs: LongArray = run {
         var acc = 0L
@@ -39,13 +40,14 @@ class StepClock(val plan: TimerPlan) {
     val totalMs: Long = when (plan) {
         is TimerPlan.Steps -> stepEndsMs.lastOrNull() ?: 0L
         is TimerPlan.CountUp -> plan.maxSeconds.coerceAtLeast(0) * 1000L
+        is TimerPlan.Reps -> throw IllegalArgumentException("rep plans run on SessionEngine")
     }
 
     private var accMs = 0L
     private var startedAtMs = 0L
-    var isRunning = false
+    override var isRunning = false
         private set
-    var isFinished = false
+    override var isFinished = false
         private set
 
     // Cue cursor: the last step and whole second already announced; -1 = not yet primed.
@@ -58,7 +60,7 @@ class StepClock(val plan: TimerPlan) {
     }
 
     /** Starts or resumes. Starting after the end begins again from zero. */
-    fun start(nowMs: Long): List<TimerCue> {
+    override fun start(nowMs: Long): List<TimerCue> {
         if (isRunning) return emptyList()
         if (isFinished) reset()
         isRunning = true
@@ -74,7 +76,7 @@ class StepClock(val plan: TimerPlan) {
     }
 
     /** Pauses, keeping the elapsed time. Returns any cue due at [nowMs] first. */
-    fun stop(nowMs: Long): List<TimerCue> {
+    override fun stop(nowMs: Long): List<TimerCue> {
         val cues = tick(nowMs)
         if (isRunning) {
             accMs = elapsedMs(nowMs)
@@ -83,7 +85,7 @@ class StepClock(val plan: TimerPlan) {
         return cues
     }
 
-    fun reset() {
+    override fun reset() {
         accMs = 0
         startedAtMs = 0
         isRunning = false
@@ -93,7 +95,7 @@ class StepClock(val plan: TimerPlan) {
     }
 
     /** Advances cue state to [nowMs] and returns the cues that became due (usually none). */
-    fun tick(nowMs: Long): List<TimerCue> {
+    override fun tick(nowMs: Long): List<TimerCue> {
         if (!isRunning) return emptyList()
         val t = elapsedMs(nowMs)
         if (t >= totalMs) {
@@ -120,7 +122,7 @@ class StepClock(val plan: TimerPlan) {
         }
     }
 
-    fun snapshot(nowMs: Long): TimerSnapshot {
+    override fun snapshot(nowMs: Long): TimerSnapshot {
         val t = elapsedMs(nowMs)
         val done = isFinished || t >= totalMs
         val k = when {
@@ -140,7 +142,16 @@ class StepClock(val plan: TimerPlan) {
             finished = done,
             elapsedMs = t,
             totalMs = totalMs,
+            countUp = plan is TimerPlan.CountUp,
         )
+    }
+
+    /** Steps and the cap are whole seconds, so every change lands on a whole second of run time. */
+    override fun msUntilNextCue(nowMs: Long): Long? {
+        if (!isRunning) return null
+        val t = elapsedMs(nowMs)
+        if (t >= totalMs) return 0
+        return minOf(1000 - t % 1000, totalMs - t)
     }
 
     private fun stepIndexAt(t: Long): Int {
@@ -152,15 +163,4 @@ class StepClock(val plan: TimerPlan) {
     private fun secondsLeftIn(k: Int, t: Long): Int = ceilSeconds(stepEndsMs[k] - t)
 
     private fun ceilSeconds(ms: Long): Int = ((ms.coerceAtLeast(0) + 999) / 1000).toInt()
-}
-
-/** The designer's "N × S sec" layout: 5 s get-ready (if N > 1), sets, 20 s rest between sets. */
-fun setsPlan(sets: Int, workSeconds: Int, restSeconds: Int = 20, getReadySeconds: Int = 5): TimerPlan.Steps {
-    val out = mutableListOf<Step>()
-    if (sets > 1) out += Step("Get ready", getReadySeconds, isWork = false)
-    for (i in 1..sets) {
-        out += Step(if (sets > 1) "Set $i of $sets" else "Go", workSeconds, isWork = true)
-        if (i < sets) out += Step("Rest", restSeconds, isWork = false)
-    }
-    return TimerPlan.Steps(out)
 }

@@ -31,7 +31,12 @@ class Beeper(context: Context) {
         context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
     }
     private val main = Handler(Looper.getMainLooper())
+    // Navigation-guidance usage: not muted by the silent ringer, follows headphones, ducks music (D10).
     private val attributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+        .build()
+    private val vibrationAttributes = AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_ALARM)
         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
         .build()
@@ -41,51 +46,57 @@ class Beeper(context: Context) {
         .build()
     private val live = mutableListOf<AudioTrack>()
 
+    // The designer's four tones, rendered once: last-3 beep, work start, rest start, end.
+    private val beepPcm = pcm(660.0, 100)
+    private val workPcm = pcm(880.0, 350)
+    private val restPcm = pcm(523.0, 350)
+    private val endPcm = pcm(1046.0, 700)
+
     fun play(cue: TimerCue) {
         when (cue) {
-            is TimerCue.Beep -> tone(660.0, 100)
+            is TimerCue.Beep -> tone(beepPcm)
             is TimerCue.StepChange -> {
-                tone(if (cue.isWork) 880.0 else 523.0, 350)
+                tone(if (cue.isWork) workPcm else restPcm)
                 vibrate(longArrayOf(0, 150))
             }
             TimerCue.Finished -> {
-                tone(1046.0, 700)
+                tone(endPcm)
                 vibrate(longArrayOf(0, 200, 100, 200))
             }
         }
     }
 
-    private fun tone(hz: Double, ms: Int) {
-        val track = runCatching { buildTrack(hz, ms) }.getOrNull() ?: return
-        if (live.isEmpty()) audio?.requestAudioFocus(focus)
+    private fun tone(pcm: ShortArray) {
+        // Take focus for the first overlapping tone only; skip the tone if focus is refused (a call).
+        if (live.isEmpty() && audio?.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return
+        val track = runCatching { buildTrack(pcm) }.getOrNull()
+        if (track == null) {
+            if (live.isEmpty()) audio?.abandonAudioFocusRequest(focus)
+            return
+        }
         live += track
         runCatching { track.play() }
         main.postDelayed({
             runCatching { track.release() }
             live -= track
             if (live.isEmpty()) audio?.abandonAudioFocusRequest(focus)
-        }, ms + 80L)
+        }, pcm.size * 1000L / RATE + 80L)
     }
 
-    private fun buildTrack(hz: Double, ms: Int): AudioTrack {
-        val rate = 44_100
-        val n = rate * ms / 1000
-        // Exponential fade from 0.5 to ~0.001 over the tone, like the web page's gain ramp.
-        val k = ln(500.0) / n
-        val pcm = ShortArray(n) { i -> (sin(2 * PI * hz * i / rate) * 0.5 * exp(-k * i) * Short.MAX_VALUE).toInt().toShort() }
+    private fun buildTrack(pcm: ShortArray): AudioTrack {
         val track = AudioTrack.Builder()
             .setAudioAttributes(attributes)
             .setAudioFormat(
                 AudioFormat.Builder()
                     .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                    .setSampleRate(rate)
+                    .setSampleRate(RATE)
                     .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                     .build(),
             )
             .setTransferMode(AudioTrack.MODE_STATIC)
-            .setBufferSizeInBytes(n * 2)
+            .setBufferSizeInBytes(pcm.size * 2)
             .build()
-        track.write(pcm, 0, n)
+        track.write(pcm, 0, pcm.size)
         return track
     }
 
@@ -97,7 +108,7 @@ class Beeper(context: Context) {
                 v.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_ALARM))
             } else {
                 @Suppress("DEPRECATION")
-                v.vibrate(effect, attributes)
+                v.vibrate(effect, vibrationAttributes)
             }
         }
     }
@@ -107,5 +118,16 @@ class Beeper(context: Context) {
         if (live.isNotEmpty()) audio?.abandonAudioFocusRequest(focus)
         live.forEach { runCatching { it.release() } }
         live.clear()
+    }
+
+    private companion object {
+        const val RATE = 44_100
+
+        /** A sine tone with an exponential fade from 0.5 to ~0.001, like the web page's gain ramp. */
+        fun pcm(hz: Double, ms: Int): ShortArray {
+            val n = RATE * ms / 1000
+            val k = ln(500.0) / n
+            return ShortArray(n) { i -> (sin(2 * PI * hz * i / RATE) * 0.5 * exp(-k * i) * Short.MAX_VALUE).toInt().toShort() }
+        }
     }
 }

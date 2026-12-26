@@ -16,31 +16,33 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.elasticninja.trainer.R
+import com.elasticninja.trainer.engine.DosePlanner
 import com.elasticninja.trainer.engine.TimerPlan
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /** What the UI observes: null when no timer is open. */
-data class TimerState(val title: String, val plan: TimerPlan, val snapshot: TimerSnapshot)
+data class TimerState(val title: String, val snapshot: TimerSnapshot)
 
-/** Process-wide holder between [TimerService] and the UI (plans are not Parcelable). */
+/** Process-wide holder between [TimerService] and the UI (a core is not Parcelable). */
 object TimerHub {
     private val mutable = MutableStateFlow<TimerState?>(null)
     val state: StateFlow<TimerState?> = mutable.asStateFlow()
 
     internal fun publish(value: TimerState?) { mutable.value = value }
 
-    @Volatile internal var pending: Pair<String, TimerPlan>? = null
+    @Volatile internal var pending: Pair<String, TimerCore>? = null
 }
 
 /**
- * Foreground service that keeps a [StepClock] ticking (~200 ms) with a partial wake lock while it
- * runs, so cues play with the screen locked. Time comes from elapsedRealtime, which counts deep sleep.
+ * Foreground service that keeps a [TimerCore] ticking under a partial wake lock while it runs, so
+ * cues play with the screen locked. Time comes from elapsedRealtime, which counts deep sleep.
  */
 class TimerService : Service() {
 
@@ -49,18 +51,22 @@ class TimerService : Service() {
         const val ACTION_TOGGLE = "com.elasticninja.trainer.timer.TOGGLE"
         const val ACTION_RESET = "com.elasticninja.trainer.timer.RESET"
         const val ACTION_CLOSE = "com.elasticninja.trainer.timer.CLOSE"
-        /** Debuggable builds only: start a demo 4 × 30 sec timer. */
+        /** Debuggable builds only: start a demo "4 × 30 sec" timer. */
         const val EXTRA_DEMO = "demo"
         const val NOTIFICATION_PERMISSION = "android.permission.POST_NOTIFICATIONS"
 
-        private const val CHANNEL_ID = "timer"
+        private const val TAG = "ElasticTimer"
+        private const val CHANNEL_ID = "workout_timer"
         private const val NOTIFICATION_ID = 25
-        private const val TICK_MS = 200L
+        // Wake just after each whole-second boundary so the reading is past it.
+        private const val TICK_SLACK_MS = 5L
 
-        fun start(context: Context, title: String, plan: TimerPlan) {
-            TimerHub.pending = title to plan
+        fun start(context: Context, title: String, core: TimerCore) {
+            TimerHub.pending = title to core
             ContextCompat.startForegroundService(context, intent(context, ACTION_START))
         }
+
+        fun start(context: Context, title: String, plan: TimerPlan) = start(context, title, TimerCore.of(plan))
 
         fun toggle(context: Context) = send(context, ACTION_TOGGLE)
         fun reset(context: Context) = send(context, ACTION_RESET)
@@ -81,28 +87,31 @@ class TimerService : Service() {
 
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var beeper: Beeper
-    private var clock: StepClock? = null
-    private var plan: TimerPlan? = null
+    private var core: TimerCore? = null
     private var title = ""
     private var wakeLock: PowerManager.WakeLock? = null
     private var shownKey: List<Any?>? = null
+    private val debuggable by lazy { (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0 }
 
     private val ticker = object : Runnable {
         override fun run() {
-            val c = clock ?: return
-            c.tick(now()).forEach(beeper::play)
+            val c = core ?: return
+            play(c.tick(now()))
             if (c.isFinished) releaseWakeLock()
             render()
-            if (c.isRunning) handler.postDelayed(this, TICK_MS)
+            c.msUntilNextCue(now())?.let { handler.postDelayed(this, it + TICK_SLACK_MS) }
         }
     }
 
     override fun onCreate() {
         super.onCreate()
         beeper = Beeper(this)
-        val channel = NotificationChannel(CHANNEL_ID, getString(R.string.timer_channel_name), NotificationManager.IMPORTANCE_LOW)
+        // DEFAULT, not LOW: Pixel hides "silent" (LOW) notifications from the lock screen. No sound or
+        // vibration on the channel; the Beeper makes the cues.
+        val channel = NotificationChannel(CHANNEL_ID, getString(R.string.timer_channel_name), NotificationManager.IMPORTANCE_DEFAULT)
         channel.description = getString(R.string.timer_channel_description)
         channel.setSound(null, null)
+        channel.enableVibration(false)
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
 
@@ -111,22 +120,25 @@ class TimerService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_START -> {
-                val request = TimerHub.pending.also { TimerHub.pending = null }
-                    ?: demoRequest(intent)
+                val request = TimerHub.pending.also { TimerHub.pending = null } ?: demoRequest(intent)
                 if (request != null) {
                     handler.removeCallbacks(ticker)
                     title = request.first
-                    plan = request.second
-                    clock = StepClock(request.second)
+                    core = request.second
+                    shownKey = null
                 }
                 // Always go foreground after startForegroundService, even to bail out.
-                goForeground()
-                if (clock == null) closeTimer() else resume()
+                if (!goForeground() || core == null) {
+                    closeTimer()
+                } else {
+                    debugLog("start")
+                    resume()
+                }
             }
-            ACTION_TOGGLE -> clock?.let { if (it.isRunning) pause() else resume() } ?: stopSelf()
-            ACTION_RESET -> clock?.let { pause(); it.reset(); render() } ?: stopSelf()
+            ACTION_TOGGLE -> core?.let { if (it.isRunning) pause() else resume() } ?: stopSelf()
+            ACTION_RESET -> core?.let { pause(); it.reset(); render() } ?: stopSelf()
             ACTION_CLOSE -> closeTimer()
-            else -> if (clock == null) stopSelf()
+            else -> if (core == null) stopSelf()
         }
         return START_NOT_STICKY
     }
@@ -141,32 +153,47 @@ class TimerService : Service() {
 
     private fun now() = SystemClock.elapsedRealtime()
 
-    private fun demoRequest(intent: Intent): Pair<String, TimerPlan>? {
-        val debuggable = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
-        return if (debuggable && intent.getBooleanExtra(EXTRA_DEMO, false)) "Demo: 4 × 30 sec" to setsPlan(4, 30) else null
+    private fun demoRequest(intent: Intent): Pair<String, TimerCore>? {
+        val demo = debuggable && runCatching { intent.getBooleanExtra(EXTRA_DEMO, false) }.getOrDefault(false)
+        val plan = if (demo) DosePlanner.plan("calfh", "4 × 30 sec") else null
+        return plan?.let { "Demo: 4 × 30 sec" to TimerCore.of(it) }
+    }
+
+    private fun play(cues: List<TimerCue>) {
+        cues.forEach {
+            debugLog(it.toString())
+            beeper.play(it)
+        }
+    }
+
+    /** Debug builds only: timestamps for checking cue timing on a device (`adb logcat -s ElasticTimer`). */
+    private fun debugLog(what: String) {
+        if (debuggable) Log.d(TAG, "$what elapsedRealtime=${now()}")
     }
 
     private fun resume() {
-        val c = clock ?: return
-        c.start(now()).forEach(beeper::play)
-        if (c.isRunning) acquireWakeLock(c.totalMs - c.elapsedMs(now()))
+        val c = core ?: return
+        play(c.start(now()))
+        if (c.isRunning) acquireWakeLock(c.snapshot(now()).let { it.totalMs - it.elapsedMs })
         handler.removeCallbacks(ticker)
-        handler.post(ticker)
+        // Publish now, so a TOGGLE sent right after START finds the timer open.
+        render()
+        c.msUntilNextCue(now())?.let { handler.postDelayed(ticker, it + TICK_SLACK_MS) }
     }
 
     private fun pause() {
-        val c = clock ?: return
+        val c = core ?: return
         handler.removeCallbacks(ticker)
-        c.stop(now()).forEach(beeper::play)
+        play(c.stop(now()))
         releaseWakeLock()
         render()
     }
 
     private fun closeTimer() {
+        debugLog("close")
         handler.removeCallbacks(ticker)
         releaseWakeLock()
-        clock = null
-        plan = null
+        core = null
         TimerHub.publish(null)
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -184,56 +211,63 @@ class TimerService : Service() {
         wakeLock?.takeIf { it.isHeld }?.release()
     }
 
-    private fun goForeground() {
-        val n = buildNotification()
-        if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(NOTIFICATION_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        } else {
-            startForeground(NOTIFICATION_ID, n)
-        }
+    /** False if the system refused (e.g. ForegroundServiceStartNotAllowedException); the caller closes. */
+    private fun goForeground(): Boolean = try {
+        ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        true
+    } catch (e: IllegalStateException) {
+        Log.w(TAG, "foreground start refused", e)
+        false
+    } catch (e: SecurityException) {
+        Log.w(TAG, "foreground start refused", e)
+        false
     }
 
-    /** Publishes state every tick; re-posts the notification only when its text changes (~1 Hz). */
+    /** Publishes and re-posts the notification only when the step, whole second or run state changes. */
     private fun render() {
-        val c = clock ?: return
-        val p = plan ?: return
+        val c = core ?: return
         val s = c.snapshot(now())
-        TimerHub.publish(TimerState(title, p, s))
-        val key = listOf(s.stepIndex, s.stepSecondsLeft, s.countedSeconds.takeIf { p is TimerPlan.CountUp }, s.running, s.finished)
+        val key = listOf(s.stepIndex, s.stepSecondsLeft, s.countedSeconds.takeIf { s.countUp }, s.running, s.finished)
         if (key == shownKey) return
         shownKey = key
+        TimerHub.publish(TimerState(title, s))
         getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification())
     }
 
     private fun buildNotification(): Notification {
-        val c = clock
-        val s = c?.snapshot(now())
-        val text = when {
-            s == null -> ""
-            plan is TimerPlan.CountUp ->
-                if (s.finished) getString(R.string.timer_times_up) else stopped(getString(R.string.timer_counted, s.countedSeconds), s)
-            s.finished -> getString(R.string.timer_done)
-            else -> stopped(getString(R.string.timer_step_left, s.stepLabel.orEmpty(), clockText(s.stepSecondsLeft)), s)
-        }
+        val s = core?.snapshot(now())
+        val text = statusText(s)
         val toggleLabel = when {
             s?.running == true -> R.string.timer_action_stop
             s?.finished == true -> R.string.timer_action_again
             else -> R.string.timer_action_start
         }
-        return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_timer)
+        // The lock screen gets a generic title: the step label and time left only, no exercise name.
+        val public = base(text).setContentTitle(getString(R.string.timer_channel_name)).build()
+        return base(text)
             .setContentTitle(title)
-            .setContentText(text)
-            .setCategory(NotificationCompat.CATEGORY_STOPWATCH)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setSilent(true)
-            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(public)
             .setContentIntent(openAppIntent())
             .addAction(0, getString(toggleLabel), servicePending(ACTION_TOGGLE, 1))
             .addAction(0, getString(R.string.timer_action_close), servicePending(ACTION_CLOSE, 2))
             .build()
+    }
+
+    private fun base(text: String) = NotificationCompat.Builder(this, CHANNEL_ID)
+        .setSmallIcon(R.drawable.ic_timer)
+        .setContentText(text)
+        .setCategory(NotificationCompat.CATEGORY_STOPWATCH)
+        .setOngoing(true)
+        .setOnlyAlertOnce(true)
+        .setSilent(true)
+        .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+
+    private fun statusText(s: TimerSnapshot?): String = when {
+        s == null -> ""
+        s.countUp -> if (s.finished) getString(R.string.timer_times_up) else stopped(getString(R.string.timer_counted, s.countedSeconds), s)
+        s.finished -> getString(R.string.timer_done)
+        else -> stopped(getString(R.string.timer_step_left, s.stepLabel.orEmpty(), clockText(s.stepSecondsLeft)), s)
     }
 
     private fun stopped(text: String, s: TimerSnapshot) =

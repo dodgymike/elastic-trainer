@@ -8,12 +8,22 @@ import com.elasticninja.trainer.timer.TimerCue.StepChange
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StepClockTest {
 
-    private val fourBy30 = setsPlan(sets = 4, workSeconds = 30)
+    /** The designer's "4 × 30 sec" layout, written out (DosePlanner is tested separately). */
+    private val fourBy30 = TimerPlan.Steps(
+        listOf(
+            Step("Get ready", 5, false),
+            Step("Set 1 of 4", 30, true), Step("Rest", 20, false),
+            Step("Set 2 of 4", 30, true), Step("Rest", 20, false),
+            Step("Set 3 of 4", 30, true), Step("Rest", 20, false),
+            Step("Set 4 of 4", 30, true),
+        ),
+    )
     private val none = emptyList<TimerCue>()
 
     /** Ticks every [stepMs] from [fromMs] to [toMs] inclusive and collects every cue. */
@@ -25,20 +35,6 @@ class StepClockTest {
             t += stepMs
         }
         return out
-    }
-
-    @Test fun setsPlanMatchesTheDesignerLayout() {
-        assertEquals(
-            listOf(
-                Step("Get ready", 5, false),
-                Step("Set 1 of 4", 30, true), Step("Rest", 20, false),
-                Step("Set 2 of 4", 30, true), Step("Rest", 20, false),
-                Step("Set 3 of 4", 30, true), Step("Rest", 20, false),
-                Step("Set 4 of 4", 30, true),
-            ),
-            fourBy30.steps,
-        )
-        assertEquals(listOf(Step("Go", 45, true)), setsPlan(1, 45).steps)
     }
 
     @Test fun fourBy30FinishesAtExactly185Seconds() {
@@ -222,5 +218,166 @@ class StepClockTest {
         assertEquals(1, s.stepIndex)
         assertEquals(4, s.stepSecondsLeft)
         assertEquals(listOf(Beep(1, 3)), c.tick(1_000))
+    }
+
+    @Test fun pauseAndResumeInsideTheLastThreeSecondsBeepsEachSecondOnce() {
+        val c = StepClock(fourBy30)
+        c.start(0)
+        c.run(0, 32_000) // Set 1 ends at 35 s; Beep(1, 3) fired at 32 s
+        assertEquals(none, c.stop(32_500))
+        assertEquals(none, c.start(100_000))
+        assertEquals(none, c.tick(100_100))
+        assertEquals(listOf(Beep(1, 2)), c.tick(100_500))
+        assertEquals(none, c.tick(100_900))
+        assertEquals(listOf(Beep(1, 1)), c.tick(101_500))
+        assertEquals(listOf(StepChange(2, false)), c.tick(102_500))
+    }
+
+    @Test fun backwardsReadingAfterAStepChangeFiresNothing() {
+        val c = StepClock(fourBy30)
+        c.start(0)
+        c.run(0, 4_800)
+        assertEquals(listOf(StepChange(1, true)), c.tick(5_000))
+        assertEquals(none, c.tick(4_000))
+        assertEquals(none, c.tick(4_500))
+        assertEquals(none, c.tick(5_100))
+        assertEquals(listOf(Beep(1, 3)), c.tick(32_000))
+    }
+
+    @Test fun resumeReadingEarlierThanTheStopReadingKeepsTheElapsedTime() {
+        val c = StepClock(fourBy30)
+        c.start(0)
+        c.run(0, 10_000)
+        c.stop(10_000)
+        assertEquals(none, c.start(9_000)) // clock read earlier than at stop
+        assertEquals(10_000L, c.elapsedMs(9_000))
+        assertEquals(10_500L, c.elapsedMs(9_500))
+        assertEquals(listOf(Beep(1, 3)), c.tick(9_000 + 22_000))
+    }
+
+    @Test fun lateTickIntoTheLastThreeSecondsOfANewStepFiresOnlyTheStepChange() {
+        val c = StepClock(fourBy30)
+        c.start(0)
+        c.tick(10_000) // Set 1
+        // Lands in Rest (35..55 s) with 2 s left: the step change wins, no beep for that second.
+        assertEquals(listOf(StepChange(2, false)), c.tick(53_500))
+        assertEquals(none, c.tick(53_900))
+        assertEquals(listOf(Beep(2, 1)), c.tick(54_000))
+        assertEquals(listOf(StepChange(3, true)), c.tick(55_000))
+    }
+
+    @Test fun startWhileRunningIsANoOp() {
+        val c = StepClock(fourBy30)
+        c.start(0)
+        assertEquals(none, c.start(10_000))
+        assertEquals(10_000L, c.elapsedMs(10_000)) // not restarted at 10 s
+        assertEquals(listOf(Finished), c.tick(185_000))
+    }
+
+    @Test fun resetWhileRunningStopsAndRewinds() {
+        val c = StepClock(fourBy30)
+        c.start(0)
+        c.run(0, 40_000)
+        c.reset()
+        assertFalse(c.isRunning)
+        assertEquals(0L, c.elapsedMs(50_000))
+        assertEquals(none, c.tick(50_000))
+        assertNull(c.msUntilNextCue(50_000))
+    }
+
+    @Test fun twoAndThreeSecondStepsBeepOnlyTheSecondsAfterTheirStart() {
+        val c = StepClock(TimerPlan.Steps(listOf(Step("A", 2, true), Step("B", 3, false), Step("C", 5, true))))
+        c.start(0)
+        val cues = c.run(0, 11_000, stepMs = 100)
+        assertEquals(
+            listOf(
+                1_000L to Beep(0, 1),
+                2_000L to StepChange(1, false), 3_000L to Beep(1, 2), 4_000L to Beep(1, 1),
+                5_000L to StepChange(2, true), 7_000L to Beep(2, 3), 8_000L to Beep(2, 2), 9_000L to Beep(2, 1),
+                10_000L to Finished,
+            ),
+            cues,
+        )
+    }
+
+    @Test fun singleGoPlanBeepsThenFinishes() {
+        val c = StepClock(TimerPlan.Steps(listOf(Step("Go", 45, true))))
+        assertEquals(none, c.start(0))
+        assertEquals("Go", c.snapshot(0).stepLabel)
+        val cues = c.run(0, 50_000).map { it.second }
+        assertEquals(listOf(Beep(0, 3), Beep(0, 2), Beep(0, 1), Finished), cues)
+    }
+
+    @Test fun countUpPauseResumeAndAgain() {
+        val c = StepClock(TimerPlan.CountUp(maxSeconds = 60))
+        c.start(0)
+        c.stop(20_000)
+        assertEquals(20, c.snapshot(30_000).countedSeconds)
+        assertTrue(c.snapshot(30_000).countUp)
+        c.start(30_000)
+        assertEquals(25, c.snapshot(35_000).countedSeconds)
+        assertEquals(none, c.tick(69_999))
+        assertEquals(listOf(Finished), c.tick(70_000))
+        // Again: starts from zero.
+        assertEquals(none, c.start(80_000))
+        assertEquals(0, c.snapshot(80_000).countedSeconds)
+        assertEquals(listOf(Finished), c.tick(140_000))
+    }
+
+    @Test fun negativeStepLengthsAreClampedToZero() {
+        val c = StepClock(TimerPlan.Steps(listOf(Step("Bad", -10, false), Step("Go", 4, true))))
+        assertEquals(4_000L, c.totalMs)
+        c.start(0)
+        assertEquals(1, c.snapshot(0).stepIndex)
+        assertEquals(listOf(Finished), c.tick(4_000))
+    }
+
+    @Test fun snapshotAfterTheEndWithoutATickShowsFinished() {
+        val c = StepClock(fourBy30)
+        c.start(0)
+        val s = c.snapshot(400_000)
+        assertTrue(s.finished)
+        assertFalse(s.running)
+        assertEquals(7, s.stepIndex)
+        assertEquals(0, s.stepSecondsLeft)
+        assertEquals(0, s.totalSecondsLeft)
+        assertEquals(185_000L, s.elapsedMs)
+        assertEquals(listOf(Finished), c.tick(400_000)) // the cue still fires once on the next tick
+    }
+
+    @Test fun msUntilNextCueIsTheNextWholeSecondOfRunTime() {
+        val c = StepClock(fourBy30)
+        assertNull(c.msUntilNextCue(0))
+        c.start(1_000)
+        assertEquals(1_000L, c.msUntilNextCue(1_000))
+        assertEquals(1L, c.msUntilNextCue(1_999))
+        assertEquals(700L, c.msUntilNextCue(2_300))
+        c.stop(2_300)
+        assertNull(c.msUntilNextCue(9_000))
+        c.start(10_000) // run time 1.3 s
+        assertEquals(700L, c.msUntilNextCue(10_000))
+        assertEquals(0L, c.msUntilNextCue(500_000))
+    }
+
+    @Test fun ticksScheduledByMsUntilNextCueMissNothing() {
+        val c = StepClock(fourBy30)
+        var t = 0L
+        val cues = c.start(t).toMutableList()
+        var wakeUps = 0
+        while (c.isRunning) {
+            t += c.msUntilNextCue(t)!!
+            cues += c.tick(t)
+            wakeUps++
+        }
+        assertEquals(185_000L, t)
+        assertEquals(185, wakeUps)
+        assertEquals(7 + 24 + 1, cues.size)
+    }
+
+    @Test fun repPlansAreRejectedBecauseSessionEngineRunsThem() {
+        val e = assertThrows(IllegalArgumentException::class.java) {
+            StepClock(TimerPlan.Reps(sets = 3, reps = 10, perSide = false))
+        }
+        assertEquals("rep plans run on SessionEngine", e.message)
     }
 }
