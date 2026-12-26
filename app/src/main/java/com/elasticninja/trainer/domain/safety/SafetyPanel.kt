@@ -6,7 +6,7 @@ import com.elasticninja.trainer.data.PainCopy
 
 data class SafetyRule(val heading: String, val body: String)
 
-/** What the safety panel shows; [notLogged] is the line for a day with no pain scores. */
+/** What the safety panel shows; [notLogged] is the score picker's empty-option placeholder. */
 data class SafetyPanel(
     val title: String,
     val rules: List<SafetyRule>,
@@ -25,12 +25,15 @@ data class SafetyPanel(
         )
 
         /** Generic wording from string resources; never the generated copy. */
-        fun fallback(res: Resources) = SafetyPanel(
-            title = res.getString(R.string.safety_fallback_title),
-            rules = listOf(SafetyRule(res.getString(R.string.safety_fallback_rule_heading), res.getString(R.string.safety_fallback_rule_text))),
-            urgent = SafetyRule(res.getString(R.string.safety_fallback_urgent_heading), res.getString(R.string.safety_fallback_urgent_text)),
-            notTreatment = res.getString(R.string.safety_fallback_not_treatment),
-            notLogged = res.getString(R.string.safety_fallback_not_logged),
+        fun fallback(res: Resources) = fallback { res.getString(it) }
+
+        /** [str] resolves a string resource id; lets tests stub Resources. */
+        fun fallback(str: (Int) -> String) = SafetyPanel(
+            title = str(R.string.safety_fallback_title),
+            rules = listOf(SafetyRule(str(R.string.safety_fallback_rule_heading), str(R.string.safety_fallback_rule_text))),
+            urgent = SafetyRule(str(R.string.safety_fallback_urgent_heading), str(R.string.safety_fallback_urgent_text)),
+            notTreatment = str(R.string.safety_fallback_not_treatment),
+            notLogged = str(R.string.safety_fallback_not_logged),
             isFallback = true,
         )
     }

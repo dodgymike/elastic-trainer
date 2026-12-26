@@ -8,4 +8,5 @@
     <string name="safety_fallback_urgent_text">If you feel seriously unwell, stop and get urgent medical help.</string>
     <string name="safety_fallback_not_treatment">This app is not medical advice or treatment.</string>
     <string name="safety_fallback_not_logged">Not logged</string>
+    <string name="safety_generic_stop">High score logged. Stop and rest; seek professional advice if it persists.</string>
 </resources>
