@@ -33,6 +33,8 @@
   _Proof: ./gradlew testDebugUnitTest_
 - [x] ET-12 · Emulator scripts plus a verification run with screenshots of both views (mid-session and finished) — verify, P1
   _Proof: scripts/emulator.sh && scripts/install-run.sh_
+- [~] ET-18 · Progress view + theme polish (split from ET-17): countdown no longer wraps, active minutes rounded up, current-week titles not grey, on-palette secondary buttons, two-line start button — ui, P2, in progress
+- [ ] ET-19 · Data durability leftovers: reconcile bundle/user after a crash between import moves, fsync the directory after a rename, re-show a repeated save error — data, P3
 - [x] ET-13 · Engine fixes: per-side exercises timed for both sides, one shared session-duration estimate for progress and runner, NaN guard, pace change during rest applies to the next exercise, HOLD reps not counted as reps — engine, P1
   _Proof: ./gradlew testDebugUnitTest_
 - [x] ET-16 · Spec scripts: refuse -v/--trace in spec-cloud.sh, restrict host to https *.elasticninja.com, recover from a corrupt token cache — scripts, P1
@@ -41,7 +43,7 @@
   _Proof: ./gradlew testDebugUnitTest_
 - [x] ET-15 · UI hardening: auto-pause on ON_STOP (no catch-up burst), bounded import read, dataExtractionRules excluding app data, writeError snackbar, perSide labels — ui, P1
   _Proof: ./gradlew testDebugUnitTest_
-- [ ] ET-17 · UI polish from the emulator run + ui-reviewer: exercise counter counts per-side halves, skipped-session headline, countdown wrapping, <1 active min — ui, P2
+- [~] ET-17 · UI polish from the emulator run + ui-reviewer: exercise counter counts per-side halves, skipped-session headline, countdown wrapping, <1 active min — ui, P2, in progress
 
 ### EPIC BACKEND — Backend: upload results (later)
 
