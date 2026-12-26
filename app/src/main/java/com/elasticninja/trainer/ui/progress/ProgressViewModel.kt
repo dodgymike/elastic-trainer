@@ -22,6 +22,9 @@ class ProgressViewModel(
         .map { d -> d?.let { ProgressUiState(it, ProgressSummary.from(it, todayEpochDay())) } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    /** Last persistence failure from the repository, shown as a snackbar. */
+    val writeError: StateFlow<String?> = repository.writeError
+
     fun setEventDate(epochDay: Long) {
         viewModelScope.launch { repository.setEventDate(epochDay) }
     }

@@ -3,6 +3,7 @@ package com.elasticninja.trainer.ui.progress
 import com.elasticninja.trainer.data.ImportResult
 import java.io.IOException
 import java.io.InputStream
+import java.io.Reader
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -43,19 +44,31 @@ object ProgressText {
 
     private fun plural(n: Int, word: String) = if (n == 1) "1 $word" else "$n ${word}s"
 
-    /** Reads UTF-8 text, refusing anything over [limit] bytes without reading it all into memory. */
+    /** Refuses a file whose provider-reported size (OpenableColumns.SIZE) is over [limit]; null = unknown. */
+    @Throws(TooLargeException::class)
+    fun checkDeclaredSize(size: Long?, limit: Int = MAX_IMPORT_BYTES) {
+        if (size != null && size > limit) throw TooLargeException(limit)
+    }
+
+    /** Reads UTF-8 text, refusing anything over [limit] chars without reading it all into memory. */
     @Throws(IOException::class)
-    fun readCapped(input: InputStream, limit: Int = MAX_IMPORT_BYTES): String {
-        val buf = ByteArray(limit + 1)
+    fun readCapped(input: InputStream, limit: Int = MAX_IMPORT_BYTES): String =
+        readCapped(input.reader(Charsets.UTF_8), limit)
+
+    /** Reads at most [limit] + 1 chars; one more than [limit] means the file is too large. */
+    @Throws(IOException::class)
+    fun readCapped(reader: Reader, limit: Int = MAX_IMPORT_BYTES): String {
+        val buf = CharArray(limit + 1)
         var total = 0
-        while (total <= limit) {
-            val n = input.read(buf, total, buf.size - total)
+        while (total < buf.size) {
+            val n = reader.read(buf, total, buf.size - total)
             if (n < 0) break
             total += n
         }
         if (total > limit) throw TooLargeException(limit)
-        return String(buf, 0, total, Charsets.UTF_8).removePrefix("\uFEFF")
+        return String(buf, 0, total).removePrefix("\uFEFF")
     }
 
-    class TooLargeException(limit: Int) : IOException("File is larger than ${limit / 1_000_000} MB")
+    class TooLargeException(limit: Int) :
+        IOException(if (limit >= 1_000_000) "File is larger than ${limit / 1_000_000} MB" else "File is too large")
 }

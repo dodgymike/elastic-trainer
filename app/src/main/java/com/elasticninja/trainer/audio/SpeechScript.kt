@@ -29,18 +29,24 @@ object SpeechScript {
         Phase.DONE -> null // Finished carries the closing line.
     }
 
+    /** "Left side" / "Right side" for a split per-side item; null when the item has no side. */
+    fun sideLabel(side: String?): String? = side?.trim()?.takeIf { it.isNotEmpty() }
+        ?.let { it.lowercase().replaceFirstChar(Char::titlecase) + " side" }
+
     internal fun workLine(item: PlanItem, setNumber: Int): String {
         val target = target(item)
+        val name = sideLabel(item.side)?.let { "${item.exercise.name}. $it" } ?: item.exercise.name
         return when {
-            setNumber <= 1 && item.sets <= 1 -> "${item.exercise.name}. $target"
-            setNumber <= 1 -> "${item.exercise.name}. Set 1 of ${item.sets}. $target"
+            setNumber <= 1 && item.sets <= 1 -> "$name. $target"
+            setNumber <= 1 -> "$name. Set 1 of ${item.sets}. $target"
             setNumber >= item.sets -> "Last set. $target"
             else -> "Set $setNumber of ${item.sets}. $target"
         }
     }
 
     private fun target(item: PlanItem): String {
-        val side = if (item.exercise.perSide) " each side" else ""
+        // A split item is already one side, so "each side" only applies to unsplit perSide items.
+        val side = if (item.exercise.perSide && item.side == null) " each side" else ""
         return when (item.exercise.kind) {
             ExerciseKind.REPS -> "${item.reps} ${if (item.reps == 1) "rep" else "reps"}$side."
             ExerciseKind.HOLD -> "Hold for ${seconds(item.holdSeconds)}$side."

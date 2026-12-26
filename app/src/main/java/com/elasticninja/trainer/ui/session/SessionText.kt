@@ -1,5 +1,9 @@
 package com.elasticninja.trainer.ui.session
 
+import com.elasticninja.trainer.audio.SpeechScript
+import com.elasticninja.trainer.engine.EngineState
+import com.elasticninja.trainer.engine.Phase
+import com.elasticninja.trainer.engine.PlanItem
 import com.elasticninja.trainer.model.ExerciseLog
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -60,4 +64,41 @@ object SessionText {
         exercisesTotal = planSize,
         reps = logs.sumOf { it.repsCompleted },
     )
+
+    /** "Side plank · Left side" for a split per-side item, else just the name. */
+    fun exerciseLabel(item: PlanItem): String =
+        SpeechScript.sideLabel(item.side)?.let { "${item.exercise.name} · $it" } ?: item.exercise.name
+
+    /** "Set 2 of 3", plus " · each side" only for a perSide exercise that was not split. */
+    fun setLine(item: PlanItem, setNumber: Int, totalSets: Int): String {
+        val each = if (item.exercise.perSide && item.side == null) " · each side" else ""
+        return "Set $setNumber of $totalSets$each"
+    }
+
+    data class UpNext(val item: PlanItem, val heading: String, val setNumber: Int)
+
+    /** What comes after this REST. During REST, item/setNumber are the set that just finished. */
+    fun upNext(s: EngineState): UpNext? {
+        if (s.phase != Phase.REST) return null
+        val item = s.item ?: return null
+        if (s.setNumber < s.totalSets) return UpNext(item, "Up next: ${exerciseLabel(item)}", s.setNumber + 1)
+        val next = s.nextItem ?: return null
+        val switch = item.side != null && next.side != null && next.side != item.side &&
+            next.exercise.id == item.exercise.id
+        return UpNext(next, (if (switch) "Switch sides: " else "Up next: ") + exerciseLabel(next), 1)
+    }
+
+    /** The item the rep-pace stepper changes; [upcoming] when it is the next item, not the current one. */
+    data class PaceTarget(val item: PlanItem, val upcoming: Boolean)
+
+    /** In the REST before a different item, pace applies to that next item (the engine does the same). */
+    fun paceTarget(s: EngineState): PaceTarget? {
+        val item = s.item ?: return null
+        val next = s.nextItem
+        return if (s.phase == Phase.REST && s.setNumber >= s.totalSets && next != null) PaceTarget(next, upcoming = true)
+        else PaceTarget(item, upcoming = false)
+    }
+
+    /** Small line under "Rep pace" naming the exercise it affects, when that is not the current one. */
+    fun paceFor(target: PaceTarget): String? = if (target.upcoming) "For ${exerciseLabel(target.item)}" else null
 }

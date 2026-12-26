@@ -1,6 +1,8 @@
 package com.elasticninja.trainer.ui.progress
 
+import android.content.ContentResolver
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -63,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.elasticninja.trainer.data.SessionProgress
 import com.elasticninja.trainer.data.WeekProgress
+import com.elasticninja.trainer.ui.SaveErrorEffect
 import com.elasticninja.trainer.ui.theme.TrainerColors
 import com.elasticninja.trainer.ui.theme.TrainerType
 import kotlinx.coroutines.Dispatchers
@@ -70,6 +73,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val DAY_MS = 86_400_000L
+
+/** The provider's OpenableColumns.SIZE, or null when it does not report one. */
+private fun ContentResolver.declaredSize(uri: Uri): Long? = runCatching {
+    query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
+        val col = c.getColumnIndex(OpenableColumns.SIZE)
+        if (col >= 0 && c.moveToFirst() && !c.isNull(col)) c.getLong(col) else null
+    }
+}.getOrNull()
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -80,12 +91,14 @@ fun ProgressScreen(viewModel: ProgressViewModel, onOpenSession: (String) -> Unit
     val context = LocalContext.current
     var menuOpen by remember { mutableStateOf(false) }
     var pickingDate by rememberSaveable { mutableStateOf(false) }
+    SaveErrorEffect(viewModel.writeError, snackbar)
 
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             val message = try {
                 val text = withContext(Dispatchers.IO) {
+                    ProgressText.checkDeclaredSize(context.contentResolver.declaredSize(uri))
                     context.contentResolver.openInputStream(uri)?.use { ProgressText.readCapped(it) }
                         ?: throw java.io.IOException("Could not open the file")
                 }
