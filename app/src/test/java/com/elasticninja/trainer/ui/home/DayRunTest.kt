@@ -76,6 +76,20 @@ class DayRunTest {
         assertEquals(((total + 59_999) / 60_000).toInt(), DayRun.minutes(programme, day, Mode.HOME, emptyMap()))
     }
 
+    @Test fun theButtonsCountAndMinutesComeFromTheRunItWouldStart() {
+        val r = DayRun.build(programme, day, Mode.HOME, emptyMap())!!
+        val e = DayRun.estimate(programme, day, Mode.HOME, emptyMap())!!
+        assertEquals(r.items.size, e.count)
+        assertEquals(DayRun.minutes(programme, day, Mode.HOME, emptyMap()), e.minutes)
+        assertNull(DayRun.estimate(programme, day.copy(items = listOf(Item("cc", "1"))), Mode.HOME, emptyMap()))
+    }
+
+    @Test fun theEndingSaysAllSomeOrNone() {
+        assertEquals(DayRunEnding.ALL, DayRunPanelModel.ending(3, 3))
+        assertEquals(DayRunEnding.SOME, DayRunPanelModel.ending(3, 1))
+        assertEquals(DayRunEnding.NONE, DayRunPanelModel.ending(3, 0))
+    }
+
     @Test fun theGetReadyShowsTheNextExerciseAndTheSessionTime() {
         val core = chain(5, 3)
         val before = ui(core, 0)

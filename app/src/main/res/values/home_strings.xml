@@ -34,8 +34,6 @@
     <string name="home_settings_open">Open</string>
     <string name="home_settings_closed">Closed</string>
     <string name="home_coming_soon">Coming soon: %1$s</string>
-    <string name="home_slot_trail_map">trail map</string>
-    <string name="home_slot_scores">scores, achievements and safety</string>
     <string name="home_slot_settings">settings</string>
     <string name="home_timer_region">Exercise timer</string>
     <string name="home_timer_close">End timer</string>

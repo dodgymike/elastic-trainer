@@ -69,11 +69,19 @@ object DayRun {
     }
 
     /** The whole run's estimate in whole minutes (rounded up), the same estimate the panel starts from; 0 when none. */
-    fun minutes(programme: Programme, day: Day, mode: Mode, overrides: Map<String, TimingOverride>): Int {
-        val ms = build(programme, day, mode, overrides)?.core()?.snapshot(0)?.chain?.leftMs ?: return 0
-        return ((ms + 59_999) / 60_000).toInt()
+    fun minutes(programme: Programme, day: Day, mode: Mode, overrides: Map<String, TimingOverride>): Int =
+        estimate(programme, day, mode, overrides)?.minutes ?: 0
+
+    /** The button's figures, both from the one run it would start (D23); null when there is nothing to run. */
+    fun estimate(programme: Programme, day: Day, mode: Mode, overrides: Map<String, TimingOverride>): DayRunEstimate? {
+        val run = build(programme, day, mode, overrides) ?: return null
+        val ms = run.core().snapshot(0).chain?.leftMs ?: 0
+        return DayRunEstimate(count = run.items.size, minutes = ((ms + 59_999) / 60_000).toInt())
     }
 }
+
+/** "Run whole day · [count] exercises · [minutes] min". */
+data class DayRunEstimate(val count: Int, val minutes: Int)
 
 /** What the day-run panel shows: the next exercise's get-ready, an exercise, or the summary at the end. */
 enum class DayRunPhase { READY, EXERCISE, DONE }
@@ -131,11 +139,7 @@ object DayRunPanelModel {
         val paused = !s.running && !s.finished && c.elapsedMs > 0
         val number = (c.index + 1).coerceAtMost(c.count)
         val ticked = c.finishedPositions.size
-        val ending = if (phase != DayRunPhase.DONE) null else when (ticked) {
-            c.count -> DayRunEnding.ALL
-            0 -> DayRunEnding.NONE
-            else -> DayRunEnding.SOME
-        }
+        val ending = if (phase != DayRunPhase.DONE) null else ending(c.count, ticked)
         val exercise = phase == DayRunPhase.EXERCISE
         return DayRunUi(
             phase = phase,
@@ -168,6 +172,13 @@ object DayRunPanelModel {
             announce = DayRunAnnounce(phase.takeIf { it == DayRunPhase.DONE } ?: DayRunPhase.EXERCISE, number, c.count,
                 if (phase == DayRunPhase.DONE) "" else c.name, if (phase == DayRunPhase.DONE) ticked else 0),
         )
+    }
+
+    /** How a run of [count] exercises ended with [ticked] of them ticked. */
+    fun ending(count: Int, ticked: Int): DayRunEnding = when (ticked) {
+        count -> DayRunEnding.ALL
+        0 -> DayRunEnding.NONE
+        else -> DayRunEnding.SOME
     }
 
     /** One line for large fonts and landscape: "Session: 0:20 done · about 12:48 to go" uses these two clocks. */
