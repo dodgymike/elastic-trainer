@@ -65,8 +65,8 @@ means "signed out".
 ## 4. Uploading results: `POST /v1/results`
 
 Nothing is uploaded unless the user turns on "Upload my results" in Settings (off by default; signing in
-alone uploads nothing). Only the app's keep-list fields leave the phone (`ResultExport.UPLOAD_FIELDS` plus `resultId`,
-approved 2026-12-26, and `EXERCISE_UPLOAD_FIELDS`).
+alone uploads nothing). Only `ResultExport.UPLOAD_FIELDS` (which includes `resultId`, approved 2026-12-26, D28)
+and `EXERCISE_UPLOAD_FIELDS` leave the phone.
 
 ```json
 {
@@ -93,12 +93,20 @@ approved 2026-12-26, and `EXERCISE_UPLOAD_FIELDS`).
 - Idempotent on (user, `resultId`). The first upload wins; a later one with the same `resultId` is
   reported as `duplicate` even if its content differs. `sessionId` is not unique.
 - Response 200: `{ "accepted": [resultId…], "duplicate": [resultId…], "rejected": [{ "resultId", "reason" }] }`.
-  The app removes accepted and duplicate results from its outbox and keeps rejected ones.
-- Whole request 400: malformed JSON, an unknown or repeated field, or more than 50 results.
-  413: a body over 256 KB. A bad value inside one result rejects only that result. Field names are
-  case-sensitive.
-- Values: ids ≤ 64 chars `[A-Za-z0-9._:-]`; numbers non-negative; `activeSeconds` ≤ 24 h;
-  started ≤ finished, not more than a day in the future; ≤ 100 exercises per result.
+  The app removes accepted and duplicate results from its outbox and keeps rejected ones. If a client
+  reuses a `resultId` in one request, the id can appear in more than one list; accepted or duplicate takes
+  precedence over rejected. If the `resultId` itself is missing or invalid, the entry is rejected with
+  `resultId: ""`.
+- Whole request 400 (`error`: `malformed_json`, `unknown_field`, `repeated_field`, `too_many_results`,
+  `invalid_request`): malformed JSON, an unknown or repeated field, or more than 50 results. The body must be
+  an object with `results`. 413: a body over 256 KB. A bad value inside one result rejects only that result.
+  Field names are case-sensitive.
+- Values: ids ≤ 64 chars `[A-Za-z0-9._:-]`; plain whole numbers (no `1.0` or `1e3`), non-negative;
+  `setsCompleted` ≤ 1,000; `repsCompleted` ≤ 100,000; `workSeconds` and `activeSeconds` ≤ 86,400;
+  started ≤ finished, finished at most 24 h ahead of the server; ≤ 100 exercises per result.
+- Rejection reasons: `invalid_result`, `invalid_result_id`, `invalid_session_id`, `invalid_programme_id`,
+  `invalid_started_at`, `invalid_finished_at`, `invalid_active_seconds`, `invalid_completed`,
+  `invalid_exercises`, `too_many_exercises`, `invalid_exercise`, `finished_before_started`, `in_future`.
 - `GET /v1/results` is not in v1. When added it pages by server receive time.
 
 ## 5. The app's outbox
