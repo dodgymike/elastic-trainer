@@ -12,10 +12,13 @@ One Gradle module, `app/`, package `com.elasticninja.trainer`. Kotlin, Jetpack C
 | `engine` | `SessionEngine`, a pure state machine with injected time (D4), plus `StepCompiler`, `SessionPlanner` and `DosePlanner`, which turn doses into steps. |
 | `timer` | The workout timer: `TimerService` (foreground service), `TimerCore` and its cores, `Beeper`, `FocusPlan`, notification text (D10, D12). |
 | `audio` | `Speaker` (Android Text-to-Speech for counting reps and announcing steps), `FocusHolder` (shared audio focus), `SpeechScript`. |
-| `ui/home` | The v2 home: trail map, week tabs, day cards, timer panel, whole-day panel, settings. `HomeViewModel` owns the state. |
+| `ui/home` | The v2 home, four tabs (`HomeTab`: Progress, Exercises, How it went, Settings; D24). Trail map, week tabs, day cards, timer panel, whole-day panel, settings. `HomeViewModel` owns the state. |
+| `ui/home` `ExercisePager` | Pure page logic for the swipe between exercises on Exercises (D25): page order, done/left/minutes counts, the page to open and `advanceAfterTimer`. The tab shows it with a `HorizontalPager`. |
+| `ui/home` `TimerItemRef`, `timerItem` | `HomeViewModel.timerItem(tag)` maps a running timer's tag to the day item (and its position) it belongs to, so the pager follows a timer and the figure shows the right exercise (D25, D26). |
 | `ui/session` (v1) | The original session runner, kept for the 5-week plan (D20). |
 | `ui/progress` (v1) | The original progress screen for the 5-week plan. |
 | `ui/components`, `ui/theme` | Trail map, exercise diagrams, pain log, scores, achievements, safety section; colours and contrast helpers. |
+| `ui/components` figures | `FigureMotion` (pure timing for the moving figure, freeze rules), `DiagramMorph` (blends two drawn poses) and `MovingFigure` (the composable; tap freezes it, animations-off shows frames still) (D26). |
 
 ## Storage layout
 
@@ -68,6 +71,20 @@ Cloud backup and device transfer include `user.json`, `bundle.json` and `program
 `res/xml/backup_rules.xml` (API 30 and below) carry the rules and `BackupRulesTest` pins them. The upload
 keep-list is separate: only `ResultExport.UPLOAD_FIELDS` may ever leave the device (D5).
 
+## Release build
+
+`buildTypes.release` turns on R8 (`isMinifyEnabled`, `isShrinkResources`, `app/proguard-rules.pro`) and takes its
+signing from a local `keystore.properties` (gitignored; the keystore lives outside the repo), or the debug key with
+`-Prelease.debugSign=true`; otherwise the APK is unsigned. Debug is fixed at versionCode 1; release uses
+`-PversionCode` or the git commit count. `scripts/release.sh [page]` builds it. Switching signing keys deletes the
+app's data. See `docs/release.md` and D27.
+
+## Upcoming: monorepo and backend
+
+The repo is planned to split into `android/` (this app) and `backend/` (the service), with shared `docs/` and
+`scripts/` (ET-57). Until that move the paths here are `app/` and the root. The app has no INTERNET permission
+and uploads nothing today; the contract is `docs/backend-api.md`.
+
 ## Decision index
 
 | Topic | Entries |
@@ -79,3 +96,8 @@ keep-list is separate: only `ResultExport.UPLOAD_FIELDS` may ever leave the devi
 | Designer handover and programmes | D9, D14, D21 |
 | Timer service and cores | D10, D12, D13, D20, D22 |
 | Home screen pieces | D15, D17, D18, D19, D21 |
+| Accessibility pass | D23 |
+| Four tabs and navigation | D24 |
+| Swipe between exercises | D25 |
+| Moving figures | D26 |
+| Release build | D27 |

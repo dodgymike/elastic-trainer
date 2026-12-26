@@ -33,8 +33,8 @@ system-images/android-35/google_apis/arm64-v8a` (the new `android` CLI; sdkmanag
 - `engine/` — `SessionEngine`: a PURE state machine (no Android imports) with injected time, plus step compilers.
 - `timer/` — foreground `TimerService` driving `StepClock`, `EngineCore` and `DayChain`; `TimerHub` and `RecordGate`.
 - `audio/` — `Speaker` (Text-to-Speech reps) and shared audio focus.
-- `ui/` — Compose: `home/` (trail map, day cards, timers, settings), plus the v1 `progress/` and `session/`
-  screens kept for the 5-week plan.
+- `ui/` — Compose: `home/` (four tabs: Progress, Exercises with a swipe pager, How it went, Settings; day cards, timers),
+  `components/` (trail map, animated figures), plus the v1 `progress/` and `session/` screens kept for the 5-week plan.
 
 Full detail: `docs/architecture.md`; import format: `docs/import-format.md`.
 
