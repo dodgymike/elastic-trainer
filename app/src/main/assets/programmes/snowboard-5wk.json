@@ -2,6 +2,24 @@
  "schemaVersion": 1,
  "exercises": [
   {
+   "id": "warmup",
+   "name": "Dynamic warm-up",
+   "howTo": "March on the spot, then add leg swings, arm circles and a few easy squats. Keep moving the whole time and build up gradually. Stop if anything hurts.",
+   "cues": [
+    "Start gently",
+    "Loosen hips and shoulders",
+    "Breathe steadily"
+   ],
+   "kind": "HOLD",
+   "muscleGroup": "Full body",
+   "perSide": false,
+   "defaultSets": 1,
+   "defaultReps": 10,
+   "defaultHoldSeconds": 210,
+   "defaultRepSeconds": 3.0,
+   "defaultRestSeconds": 0
+  },
+  {
    "id": "squat",
    "name": "Bodyweight squat",
    "howTo": "Stand with feet shoulder-width apart. Sit your hips back and down as if into a chair, then stand up tall.",
@@ -294,7 +312,7 @@
   "id": "snowboard-5wk",
   "name": "Snowboard week: 5-week prep",
   "event": "Snowboard week",
-  "description": "Five weeks, three sessions a week, to get your legs, balance and core ready for a week of intense snowboarding.",
+  "description": "Five weeks, three sessions a week with rest days between, to get your legs, balance and core ready for a week of intense snowboarding.",
   "weeks": 5,
   "sessions": [
    {
@@ -304,6 +322,11 @@
     "title": "Base strength A",
     "focus": "Learn the movements",
     "items": [
+     {
+      "exerciseId": "warmup",
+      "sets": 1,
+      "holdSeconds": 210
+     },
      {
       "exerciseId": "squat",
       "sets": 4,
@@ -339,10 +362,15 @@
    {
     "id": "w1d2",
     "week": 1,
-    "day": 2,
+    "day": 3,
     "title": "Balance and core",
     "focus": "Control and stability",
     "items": [
+     {
+      "exerciseId": "warmup",
+      "sets": 1,
+      "holdSeconds": 210
+     },
      {
       "exerciseId": "lateral-lunge",
       "sets": 4,
@@ -378,10 +406,15 @@
    {
     "id": "w1d3",
     "week": 1,
-    "day": 3,
+    "day": 5,
     "title": "Base strength B",
     "focus": "Legs and trunk",
     "items": [
+     {
+      "exerciseId": "warmup",
+      "sets": 1,
+      "holdSeconds": 210
+     },
      {
       "exerciseId": "squat",
       "sets": 4,
@@ -422,6 +455,11 @@
     "focus": "Build leg endurance",
     "items": [
      {
+      "exerciseId": "warmup",
+      "sets": 1,
+      "holdSeconds": 210
+     },
+     {
       "exerciseId": "squat",
       "sets": 5,
       "reps": 15
@@ -456,10 +494,15 @@
    {
     "id": "w2d2",
     "week": 2,
-    "day": 2,
+    "day": 3,
     "title": "Lateral power",
     "focus": "Side-to-side strength",
     "items": [
+     {
+      "exerciseId": "warmup",
+      "sets": 1,
+      "holdSeconds": 210
+     },
      {
       "exerciseId": "cossack-squat",
       "sets": 4,
@@ -495,10 +538,15 @@
    {
     "id": "w2d3",
     "week": 2,
-    "day": 3,
+    "day": 5,
     "title": "Volume B",
     "focus": "Endurance and core",
     "items": [
+     {
+      "exerciseId": "warmup",
+      "sets": 1,
+      "holdSeconds": 210
+     },
      {
       "exerciseId": "squat",
       "sets": 5,
@@ -539,8 +587,13 @@
     "focus": "More work, same control",
     "items": [
      {
+      "exerciseId": "warmup",
+      "sets": 1,
+      "holdSeconds": 210
+     },
+     {
       "exerciseId": "squat",
-      "sets": 5,
+      "sets": 4,
       "reps": 18
      },
      {
@@ -550,7 +603,7 @@
      },
      {
       "exerciseId": "wall-sit",
-      "sets": 5,
+      "sets": 4,
       "holdSeconds": 45
      },
      {
@@ -573,23 +626,28 @@
    {
     "id": "w3d2",
     "week": 3,
-    "day": 2,
+    "day": 3,
     "title": "Lateral power+",
     "focus": "Build explosive sides",
     "items": [
      {
+      "exerciseId": "warmup",
+      "sets": 1,
+      "holdSeconds": 210
+     },
+     {
       "exerciseId": "skater-hop",
-      "sets": 5,
+      "sets": 4,
       "reps": 12
      },
      {
       "exerciseId": "lateral-lunge",
-      "sets": 4,
+      "sets": 3,
       "reps": 12
      },
      {
       "exerciseId": "sl-rdl",
-      "sets": 4,
+      "sets": 3,
       "reps": 10
      },
      {
@@ -612,10 +670,15 @@
    {
     "id": "w3d3",
     "week": 3,
-    "day": 3,
+    "day": 5,
     "title": "Volume B+",
     "focus": "Endurance and core",
     "items": [
+     {
+      "exerciseId": "warmup",
+      "sets": 1,
+      "holdSeconds": 210
+     },
      {
       "exerciseId": "squat",
       "sets": 5,
@@ -656,18 +719,23 @@
     "focus": "Plyometrics",
     "items": [
      {
+      "exerciseId": "warmup",
+      "sets": 1,
+      "holdSeconds": 210
+     },
+     {
       "exerciseId": "jump-squat",
-      "sets": 5,
+      "sets": 4,
       "reps": 10
      },
      {
       "exerciseId": "tuck-jump",
-      "sets": 4,
+      "sets": 3,
       "reps": 6
      },
      {
       "exerciseId": "skater-hop",
-      "sets": 5,
+      "sets": 3,
       "reps": 14
      },
      {
@@ -690,23 +758,28 @@
    {
     "id": "w4d2",
     "week": 4,
-    "day": 2,
+    "day": 3,
     "title": "Peak strength",
     "focus": "Heavy bodyweight work",
     "items": [
      {
+      "exerciseId": "warmup",
+      "sets": 1,
+      "holdSeconds": 210
+     },
+     {
       "exerciseId": "squat",
-      "sets": 5,
+      "sets": 4,
       "reps": 20
      },
      {
       "exerciseId": "sl-rdl",
-      "sets": 4,
+      "sets": 3,
       "reps": 10
      },
      {
       "exerciseId": "wall-sit",
-      "sets": 5,
+      "sets": 3,
       "holdSeconds": 60
      },
      {
@@ -729,13 +802,18 @@
    {
     "id": "w4d3",
     "week": 4,
-    "day": 3,
+    "day": 5,
     "title": "Peak mix",
     "focus": "Power and endurance",
     "items": [
      {
+      "exerciseId": "warmup",
+      "sets": 1,
+      "holdSeconds": 210
+     },
+     {
       "exerciseId": "tuck-jump",
-      "sets": 5,
+      "sets": 4,
       "reps": 6
      },
      {
@@ -746,7 +824,7 @@
      {
       "exerciseId": "skater-hop",
       "sets": 4,
-      "reps": 14
+      "reps": 12
      },
      {
       "exerciseId": "glute-bridge",
@@ -772,6 +850,11 @@
     "title": "Taper A",
     "focus": "Stay sharp, less volume",
     "items": [
+     {
+      "exerciseId": "warmup",
+      "sets": 1,
+      "holdSeconds": 210
+     },
      {
       "exerciseId": "squat",
       "sets": 3,
@@ -807,10 +890,15 @@
    {
     "id": "w5d2",
     "week": 5,
-    "day": 2,
+    "day": 3,
     "title": "Taper B",
     "focus": "Light activation",
     "items": [
+     {
+      "exerciseId": "warmup",
+      "sets": 1,
+      "holdSeconds": 210
+     },
      {
       "exerciseId": "skater-hop",
       "sets": 3,
@@ -841,10 +929,15 @@
    {
     "id": "w5d3",
     "week": 5,
-    "day": 3,
+    "day": 5,
     "title": "Taper C",
     "focus": "Fresh legs for the slopes",
     "items": [
+     {
+      "exerciseId": "warmup",
+      "sets": 1,
+      "holdSeconds": 210
+     },
      {
       "exerciseId": "squat",
       "sets": 3,
