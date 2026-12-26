@@ -77,7 +77,12 @@ class AppContainer(context: Context) {
         return timerResults.clearing(System.currentTimeMillis()) { clearAllProgress(programmeStore, repository, confirm = true) }
     }
 
-    private val timerResults = TimerResults(repository, { Log.w("TimerResults", it) }, ::selectedProgrammeId)
+    private val timerResults = TimerResults(
+        repository,
+        { Log.w("TimerResults", it) },
+        knownProgramme = { catalog().entry(it) != null },
+        selectedProgrammeId = ::selectedProgrammeId,
+    )
     private val collecting = AtomicBoolean(false)
 
     fun ensureLoaded() {

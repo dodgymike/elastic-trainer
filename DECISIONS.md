@@ -154,6 +154,10 @@ Numbered, dated, append-only.
     makes the journal stale, and it is deleted.
     The journal cap is one byte limit, `BundleValidator.MAX_CHARS * 3` + 1 MB for the user state, checked on
     the UTF-8 bytes at write and at replay.
+  - Amended (ET-51, 2026-12-26): a timer run carries the programme id selected when it started
+    (`CompletedRun.programmeId`, passed to `TimerService.start`) and is filed under it even if the selection
+    changed before the save. An empty or no-longer-catalogued id falls back to the current selection (logged
+    without data). The id is not an upload field; `ResultExport.UPLOAD_FIELDS` is unchanged.
 - **D18 (2026-12-26) Exercise diagrams: side by side, steady size, darker greys (ET-38).**
   `ui/components/ExerciseDiagram` draws the pose asset like the designer page's SVG, with these choices:
   - `animate` defaults to false because the page draws the frames side by side and never animates them.
