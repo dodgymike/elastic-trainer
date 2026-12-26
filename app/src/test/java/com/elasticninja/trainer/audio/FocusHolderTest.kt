@@ -81,4 +81,13 @@ class FocusHolderTest {
         holder.release()
         assertEquals(1, gate.abandons)
     }
+
+    @Test fun aStaleScheduledReleaseDoesNothingEvenIfCancelFailed() {
+        val gate = FakeGate()
+        val tasks = mutableListOf<() -> Unit>()
+        val f = LingeringFocus(FocusHolder(gate), { _, task -> tasks += task; {} }) // cancel is a no-op
+        f.hold(); f.releaseSoon(); f.hold()
+        tasks.forEach { it() }
+        assertEquals(0, gate.abandons)
+    }
 }

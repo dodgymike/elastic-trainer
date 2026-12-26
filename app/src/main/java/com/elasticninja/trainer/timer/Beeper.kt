@@ -4,7 +4,6 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
-import com.elasticninja.trainer.audio.FocusHolder
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -12,14 +11,15 @@ import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import com.elasticninja.trainer.audio.FocusHolder
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.sin
 
 /**
- * Plays the designer's timer tones (sine + fast decay) and vibrations. Each tone takes transient
- * may-duck focus, so music dips instead of stopping, and gives it back when the tone ends.
+ * Plays the designer's timer tones (sine + fast decay) and vibrations. Each tone takes a count on the
+ * shared may-duck [FocusHolder] (one request across tones and speech) and gives it back when the tone ends.
  */
 class Beeper(context: Context, private val focus: FocusHolder = FocusHolder.shared(context)) {
     private val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= 31) {

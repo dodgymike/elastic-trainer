@@ -6,6 +6,7 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 
 /** The platform side of one focus request; faked in tests. */
 interface FocusGate {
@@ -28,7 +29,10 @@ class FocusHolder(private val gate: FocusGate) {
     }
 
     @Synchronized fun release() {
-        if (count == 0) return
+        if (count == 0) {
+            Log.w("FocusHolder", "release at count 0 ignored")
+            return
+        }
         if (--count == 0) gate.abandon()
     }
 

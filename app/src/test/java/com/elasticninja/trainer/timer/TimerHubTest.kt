@@ -79,7 +79,7 @@ class TimerHubTest {
             e.start(0); e.tick(1_000)
             TimerHub.reportIfFinished(e, 0, it.toLong())!!.runId
         }
-        assertEquals(ids.takeLast(50), TimerHub.pendingResults.value.map { it.runId })
+        assertEquals(ids.takeLast(TimerHub.MAX_PENDING_RESULTS), TimerHub.pendingResults.value.map { it.runId })
     }
 
     @Test fun onlyPersistableRestEditsArePendingAndTheLatestWins() {
