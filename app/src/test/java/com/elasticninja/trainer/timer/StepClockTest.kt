@@ -424,7 +424,7 @@ class StepClockTest {
         assertTrue(c.snapshot(80_000).running)
     }
 
-    @Test fun startAndSnapshotPastTheLimitSettleToo() {
+    @Test fun snapshotPastTheLimitShowsFinishedAndStartSettlesIt() {
         val c = countUp60()
         c.start(0)
         assertTrue(c.snapshot(90_000).finished)
@@ -480,5 +480,40 @@ class StepClockTest {
         assertEquals("tw", StepClock(TimerPlan.CountUp(120, "tw")).snapshot(0).testKey)
         assertNull(countUp60().snapshot(0).testKey)
         assertNull(StepClock(fourBy30).snapshot(0).testKey)
+    }
+
+    @Test fun unsettledPastLimitSnapshotCanSaveTheCap() {
+        val c = countUp60()
+        c.start(0)
+        val s = c.snapshot(75_000)
+        assertTrue(s.canSave)
+        assertEquals(60, c.saveValue(75_000))
+    }
+
+    @Test fun saveValueIsNullAfterAgain() {
+        val c = countUp60()
+        c.start(0)
+        c.tick(60_000)
+        c.start(70_000)
+        assertNull(c.saveValue(70_000))
+        assertNull(c.saveValue(75_000)) // running again
+    }
+
+    @Test fun resetClearsCanSave() {
+        val c = countUp60()
+        c.start(0)
+        c.stop(5_000)
+        assertTrue(c.snapshot(5_000).canSave)
+        c.reset()
+        assertFalse(c.snapshot(5_000).canSave)
+        assertNull(c.saveValue(5_000))
+    }
+
+    @Test fun startWhileRunningPastTheLimitSettlesAStepsPlan() {
+        val c = StepClock(TimerPlan.Steps(listOf(Step("Go", 4, true))))
+        c.start(0)
+        assertEquals(listOf(Finished), c.start(9_000))
+        assertTrue(c.isFinished)
+        assertEquals(none, c.tick(10_000))
     }
 }

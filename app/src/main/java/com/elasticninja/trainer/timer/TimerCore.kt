@@ -10,7 +10,7 @@ interface TimerCore {
     val isRunning: Boolean
     val isFinished: Boolean
 
-    /** Starts or resumes; after the end it starts again from zero. No-op while running. */
+    /** Starts or resumes; after the end it starts again from zero. No-op while running, except past the limit, where it settles Finished. */
     fun start(nowMs: Long): List<TimerCue>
     /** Pauses, returning any cue that was due at [nowMs]. */
     fun stop(nowMs: Long): List<TimerCue>

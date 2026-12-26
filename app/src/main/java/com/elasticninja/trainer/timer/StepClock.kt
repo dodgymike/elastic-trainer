@@ -43,7 +43,7 @@ class StepClock(val plan: TimerPlan) : TimerCore {
     }
     val totalMs: Long = when (plan) {
         is TimerPlan.Steps -> stepEndsMs.lastOrNull() ?: 0L
-        is TimerPlan.CountUp -> plan.maxSeconds.coerceAtLeast(0) * 1000L
+        is TimerPlan.CountUp -> plan.maxSeconds * 1000L
         is TimerPlan.Reps -> throw IllegalArgumentException("rep plans run on SessionEngine")
     }
 
