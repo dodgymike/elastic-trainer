@@ -8,3 +8,5 @@ Append-only. One line per gate decision or skipped step, with a justification.
 - 2026-12-26 security (opus): PASS, lows filed and fixed (ET-14/15/16).
 - 2026-12-26 test-engineer step for ET-12 run by the orchestrator directly: the emulator is a single shared device, so parallel agents were told not to use it.
 - 2026-12-26 disk: the emulator needs ~7.4 GB; peers deleted nothing of the user's; rds-research cleared its own scratch (3 GB); the user approved clearing the npm, uv and pip caches.
+- 2026-12-26 ET-26: ui-reviewer CHANGES-REQUESTED (2 P1: dialog button contrast, paused state unreadable on light; 10 P2). All 12 fixed in 770cb87. Re-check done by the orchestrator against screenshots 32-34 and ContrastTest instead of a second ui-reviewer run: the P1s were mechanical contrast fixes, measured by the test. Merged fb7061f, 166 of 166.
+- 2026-12-26 ET-27 (docs only): reviewer/security/test gates skipped. No code; the orchestrator checked the diff for accuracy against the owner answers and for 0 health terms.

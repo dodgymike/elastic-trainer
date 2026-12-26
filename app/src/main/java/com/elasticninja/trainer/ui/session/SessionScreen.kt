@@ -191,29 +191,30 @@ private fun Runner(
 private fun ColumnScope.Primary(ui: RunnerUi, bigSize: Dp, showHeading: Boolean) {
     val s = ui.engine
     val item = s.item
-    val dim = if (s.paused) 0.4f else 1f
+    val dim = 1f
+    val paused = s.paused
     SessionText.phaseLabel(s.phase, s.paused)?.let {
-        PhaseLabel(it, if (s.phase == Phase.REST && !s.paused) TrainerColors.Ice else TrainerColors.Accent)
+        PhaseLabel(it, if (s.phase == Phase.REST && !s.paused) TrainerColors.Rest else TrainerColors.Accent)
     }
     when (s.phase) {
         Phase.READY -> {
             if (showHeading) Heading(s)
-            BigNumber(AnnotatedString("${SessionText.secondsLeft(s.phaseRemainingMs)}"), TrainerColors.Accent, "Starting in ${SessionText.secondsLeft(s.phaseRemainingMs)}", bigSize, dim)
+            BigNumber(AnnotatedString("${SessionText.secondsLeft(s.phaseRemainingMs)}"), if (paused) TrainerColors.TextMuted else TrainerColors.Accent, "Starting in ${SessionText.secondsLeft(s.phaseRemainingMs)}", bigSize, dim)
         }
         Phase.WORK -> {
             if (showHeading) Heading(s)
             if (item?.exercise?.kind == ExerciseKind.HOLD) {
-                BigNumber(AnnotatedString(SessionText.countdown(s.phaseRemainingMs)), TrainerColors.Text, "Hold, time left ${SessionText.countdown(s.phaseRemainingMs)}", bigSize, dim)
-                Bar(fraction(s.phaseElapsedMs, s.phaseDurationMs), TrainerColors.Accent, dim)
+                BigNumber(AnnotatedString(SessionText.countdown(s.phaseRemainingMs)), if (paused) TrainerColors.TextMuted else TrainerColors.Text, "Hold, time left ${SessionText.countdown(s.phaseRemainingMs)}", bigSize, dim)
+                Bar(fraction(s.phaseElapsedMs, s.phaseDurationMs), if (paused) TrainerColors.TextMuted else TrainerColors.Accent, dim)
             } else {
-                RepCounter(s.currentRep, s.targetReps, bigSize, dim)
-                Bar(fraction(s.currentRep.toLong(), s.targetReps.toLong()), TrainerColors.Accent, dim)
-                PulseBar(ui.repFraction, dim)
+                RepCounter(s.currentRep, s.targetReps, bigSize, dim, paused)
+                Bar(fraction(s.currentRep.toLong(), s.targetReps.toLong()), if (paused) TrainerColors.TextMuted else TrainerColors.Accent, dim)
+                PulseBar(ui.repFraction, dim, paused)
             }
         }
         Phase.REST -> {
-            BigNumber(AnnotatedString(SessionText.countdown(s.phaseRemainingMs)), TrainerColors.Ice, "Rest, time left ${SessionText.countdown(s.phaseRemainingMs)}", bigSize, dim)
-            Bar(fraction(s.phaseElapsedMs, s.phaseDurationMs), TrainerColors.Ice, dim)
+            BigNumber(AnnotatedString(SessionText.countdown(s.phaseRemainingMs)), if (paused) TrainerColors.TextMuted else TrainerColors.Rest, "Rest, time left ${SessionText.countdown(s.phaseRemainingMs)}", bigSize, dim)
+            Bar(fraction(s.phaseElapsedMs, s.phaseDurationMs), if (paused) TrainerColors.TextMuted else TrainerColors.Rest, dim)
             if (showHeading) {
                 Spacer(Modifier.height(16.dp))
                 Heading(s)
@@ -232,7 +233,7 @@ private fun Heading(s: EngineState) {
             Column {
                 Text(next.heading, style = MaterialTheme.typography.headlineMedium)
                 val line = SessionText.setLine(next.item, next.setNumber, next.item.sets)
-                if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.titleLarge, color = TrainerColors.Ice)
+                if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.titleLarge, color = TrainerColors.Rest)
             }
         }
         Phase.DONE -> Unit
@@ -317,7 +318,7 @@ private fun ExerciseTitle(item: PlanItem, setNumber: Int, totalSets: Int) {
  * text would still be wider than the screen. ([size] is the height-ish em size before shrinking.)
  */
 @Composable
-private fun BigNumber(text: AnnotatedString, color: Color, description: String, size: Dp, alpha: Float) {
+private fun BigNumber(text: AnnotatedString, color: Color, description: String, size: Dp, alpha: Float, paused: Boolean = false) {
     BoxWithConstraints(Modifier.fillMaxWidth().alpha(alpha), contentAlignment = Alignment.Center) {
         val base = with(LocalDensity.current) { size.toSp() }
         val measurer = rememberTextMeasurer()
@@ -333,13 +334,13 @@ private fun BigNumber(text: AnnotatedString, color: Color, description: String, 
 }
 
 @Composable
-private fun RepCounter(rep: Int, target: Int, size: Dp, alpha: Float) {
+private fun RepCounter(rep: Int, target: Int, size: Dp, alpha: Float, paused: Boolean = false) {
     val text = buildAnnotatedString {
         append("$rep")
         // em, so the "/ 10" shrinks with the numeral (56 of 120).
         withStyle(SpanStyle(fontSize = 0.47.em, color = MaterialTheme.colorScheme.onSurfaceVariant)) { append(" / $target") }
     }
-    BigNumber(text, Color.Unspecified, "Rep $rep of $target", size, alpha)
+    BigNumber(text, if (paused) TrainerColors.TextMuted else Color.Unspecified, "Rep $rep of $target", size, alpha)
 }
 
 @Composable
@@ -355,11 +356,11 @@ private fun Bar(fraction: Float, color: Color, alpha: Float) {
 
 /** Thin bar under the set bar: progress through the current rep. */
 @Composable
-private fun PulseBar(fraction: Float, alpha: Float) {
+private fun PulseBar(fraction: Float, alpha: Float, paused: Boolean = false) {
     LinearProgressIndicator(
         progress = { fraction },
         modifier = Modifier.fillMaxWidth().padding(top = 6.dp).height(4.dp).alpha(alpha),
-        color = TrainerColors.Accent.copy(alpha = 0.6f),
+        color = if (paused) TrainerColors.TextMuted else TrainerColors.Accent,
         trackColor = TrainerColors.Track,
         drawStopIndicator = {},
     )

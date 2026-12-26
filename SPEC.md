@@ -50,3 +50,63 @@
 - [ ] ET-20 · Upload results to the backend, sending only the keep-list fields — backend, P3
 - [ ] ET-21 · Backend auth and an offline retry queue for unsent sessions — backend, P3
 
+### EPIC REDESIGN — Redesign from the designer handover
+
+- [ ] ET-41 · UI: pain log and advice banner — ui, P1
+  Depends on: ET-24, ET-37.
+- [ ] ET-36 · Privacy: backup includes progress by owner choice; upload keep-list excludes health data — data, P1
+  Backup rules updated (D11); a test that pain scores, notes, weights, name and custom achievements never appear in the upload export. Depends on: ET-34.
+- [ ] ET-38 · UI: exercise diagrams on Compose Canvas — ui, P1
+  Depends on: ET-22, ET-37.
+- [ ] ET-35 · Timer: controller running exercises on TimerPlan with rep voice — audio, P1
+  A finished run ticks the exercise (rep runs too, 20 s default rest, adjustable); records SessionResult. Depends on: ET-23, ET-25, ET-29, ET-30.
+- [ ] ET-28 · Model: programme model v2 and loader — model, P1
+  A parity test against the generated programme for all 28 days; gym falls back to home; doses parsed via DosePlanner. Depends on: ET-22, ET-23.
+- [ ] ET-39 · UI: trail map — ui, P2
+  Depends on: ET-22, ET-37.
+- [~] ET-22 · Data: extract the 28-day programme from the designer page — data, P1, in progress
+  Acceptance: scripts/extract-handover.mjs evaluates only the data slice in a Node vm; output is assets/programmes/first-chair-28d.json plus assets/diagrams/first-chair-poses.json; a JVM test checks 4 weeks x 7 days, every exercise key resolves, and the doses match.
+- [ ] ET-48 · Session: Run whole day chains the cards hands-free with overall timing — session, P2
+  Depends on: ET-42.
+- [ ] ET-33 · Domain: test scores and achievements — domain, P2
+  Change column, test columns weeks 1/2/4, 6 auto + 6 own + custom. Depends on: ET-31.
+- [~] ET-25 · Timer: keep timing and beeping with the screen locked — engine, P1, in progress
+  Acceptance: foreground service of the correct type with a notification showing time left and Stop; time worked out from the wall clock; beeps duck music; vibration at the end; unit tests on the step clock; emulator check with the screen off.
+- [ ] ET-44 · UI: settings: name, start date, programme choice with caution, keep screen on, import, clear all — ui, P1
+  Depends on: ET-34, ET-37.
+- [ ] ET-34 · Data: storage, programme catalog and selection, migration from v1 — data, P1
+  Progress per programme; 28-day default; 5-week flagged with a caution; v1 import via adapter; builds without the handover fall back to the 5-week plan. Depends on: ET-28, ET-31, ET-19 (fold in).
+- [x] ET-27 · Docs: record D9 (programme options, handover kept local, generated content) and D11 owner choices — docs, P1
+  Covers: the design adopted; 28-day default plus 5-week selectable with a caution; both timer styles; per-card timers plus Run whole day; fresh start; Google backup INCLUDED (owner choice); keep-screen-on toggle default on; the public repo means owner-specific content is generated at build time from the local handover; keep-list unchanged. Depends on: none.
+  _Proof: git show 506a1d1_
+- [ ] ET-47 · Verify: handover done-means checklist on emulator and Pixel 9 Pro — verify, P1
+  Needs the owner. Depends on: ET-46.
+- [ ] ET-46 · Docs: README, import format, architecture — docs, P2
+  Depends on: ET-45.
+- [x] ET-23 · Engine: turn a dose into timer steps — engine, P1
+  Acceptance: engine/DosePlanner.kt is a port of the page's plan(); a unit test for every distinct timed dose in the programme; rest and pack give no timer; tests count up.
+  _Proof: ./gradlew testDebugUnitTest --tests '*DosePlannerTest*'_
+- [ ] ET-37 · UI: app shell, home screen, view model and component stubs — ui, P1
+  Depends on: ET-26, ET-31, ET-33, ET-34, ET-35.
+- [ ] ET-30 · Engine: count-up stopwatch for timed tests — engine, P1
+  Clock-based; limits 120/60/120; Time's up, Again, Save N sec. Depends on: ET-23.
+- [x] ET-26 · UI: light theme and week colours from the handover — ui, P2
+  Acceptance: the handover colour tokens, week 1-4 colours and shapes, at least 48 dp targets, and a screenshot.
+  _Proof: ./gradlew testDebugUnitTest; screenshots docs/screenshots/32-34_
+- [ ] ET-40 · UI: day card — ui, P1
+  Ticks, how-to sheet, easier option, weight box with Last time, Home/Gym switch, mark day done, Count reps button. Depends on: ET-37, ET-38.
+- [ ] ET-32 · Domain: safety copy rendered from generated copy — domain, P1
+  Depends on: ET-24.
+- [ ] ET-43 · UI: test scores, achievements and safety sections — ui, P2
+  Depends on: ET-32, ET-33, ET-37.
+- [~] ET-29 · Engine: compile TimerPlan onto SessionEngine, keeping rep counting — engine, P1, in progress
+  Step labels, isWork, skippable get-ready, trailing easy step, overrides keyed programme:exercise; replaying every timed dose matches. Depends on: ET-23.
+- [ ] ET-42 · UI: timer panel in both styles; retire the old session runner — ui, P1
+  Keep-screen-on toggle default on. Depends on: ET-25, ET-35, ET-37.
+- [ ] ET-31 · Domain: day progress rules — domain, P1
+  Ticks/done, mark day done, firstOpen, openStart, week tap, 28-day count, weekDone days 1-6, Ready to ride from, Last time. Depends on: ET-28.
+- [~] ET-24 · Data: pain advice word for word — data, P1, in progress
+  Acceptance: data/PainAdvice.kt is a port of painNote(), using the higher of today and the previous day; tests at 3, 4, 5 and 6 for both areas.
+- [ ] ET-45 · UI: accessibility pass — ui, P2
+  Depends on: ET-38, ET-39, ET-40, ET-41, ET-42, ET-43, ET-44.
+
