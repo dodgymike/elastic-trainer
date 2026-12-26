@@ -72,6 +72,16 @@ class TimerHubTest {
         assertTrue(TimerHub.pendingResults.value.isEmpty())
     }
 
+    @Test fun pendingResultsKeepOnlyTheLast50Runs() {
+        val ex = Exercise(id = "x", name = "X", howTo = "")
+        val ids = (1..TimerHub.MAX_PENDING_RESULTS + 5).map {
+            val e = EngineCore(StepCompiler.compile(ex, TimerPlan.Steps(listOf(Step("Go", 1, true))), "g"))
+            e.start(0); e.tick(1_000)
+            TimerHub.reportIfFinished(e, 0, it.toLong())!!.runId
+        }
+        assertEquals(ids.takeLast(TimerHub.MAX_PENDING_RESULTS), TimerHub.pendingResults.value.map { it.runId })
+    }
+
     @Test fun onlyPersistableRestEditsArePendingAndTheLatestWins() {
         TimerHub.restEdited(RestEdit("a", 30, persist = false))
         TimerHub.restEdited(null)
