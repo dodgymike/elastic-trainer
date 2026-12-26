@@ -4,22 +4,28 @@ An Android app that helps an ordinary person get ready for one sport or event in
 weeks. It ships with a 28-day programme (generated at build time from a local designer file that is
 not in this repo) and a 5-week programme, and you can load your own plan from a JSON file.
 
-| Home: trail map and week | Day card | Timer, counting reps |
+| Progress | Swipe between exercises | Animated figure |
 |---|---|---|
-| ![home](docs/screenshots/44-home.png) | ![day card](docs/screenshots/45-day-card.png) | ![timer](docs/screenshots/46-timer-reps.png) |
+| ![progress](docs/screenshots/50-tabs-progress.png) | ![swipe](docs/screenshots/51-swipe-head.png) | ![figure](docs/screenshots/52-figure-reps-a.png) |
 
-| Run whole day | Settings |
+| Run whole day | Large text and TalkBack bar |
 |---|---|
-| ![run whole day](docs/screenshots/48-run-day-button.png) | ![settings](docs/screenshots/47-settings.png) |
+| ![run whole day](docs/screenshots/52-figure-dayrun-work.png) | ![accessibility](docs/screenshots/53-a11y-bar-font13-360dp.png) |
 
 The screenshots use demo data, not a real programme.
 
 ## What it does
 
-- **Programme and progress in one view:** a trail map of every day, week tabs, and a card per day
-  with how-to text, exercise diagrams, an easier option and a weight or reps box with "last time".
+- **Four bottom tabs:** Progress (trail map, week tabs, start today), Exercises, How it went (log and
+  scores) and Settings.
+- **Swipe between exercises:** Exercises shows one exercise card per page, with an indicator of the place
+  ("Exercise 3 of 6"), how many are done and left, and about how many minutes to go. Previous and next
+  buttons work too, and a summary page follows the last exercise. Each card has how-to text, an easier
+  option and a weight or reps box with "last time".
+- **Animated figures:** the exercise figure moves while its timer runs. Tap it to freeze it, tap again to
+  go on. With "Remove animations" on, the frames show still.
 - **Per-exercise timers:** timed holds and rests use beeps and countdowns; rep exercises are counted
-  out loud. Pace (seconds per rep) and rest can be adjusted live and are remembered per exercise.
+  out loud (spoken reps). Rep pace (seconds per rep) and rest can be adjusted live and are remembered per exercise.
   The timer keeps running with the screen locked, in a foreground service with a notification.
 - **Run whole day:** chains the day's exercises hands-free, with a get-ready before each one,
   overall elapsed and remaining time, and a summary at the end.
@@ -45,7 +51,11 @@ designer's page in `design/handover/` (gitignored). Point the build at a page wi
 still succeeds, the 17 tests that need the real text are skipped, and the app falls back to the
 5-week plan. Without the property, the build looks for `design/handover/index.html`.
 
-Release build (R8, your own signing key): `scripts/release.sh <page>`; see [docs/release.md](docs/release.md).
+Release build (R8-shrunk, about a tenth the size of debug): `scripts/release.sh <page>`; see
+[docs/release.md](docs/release.md). **Warning:** the app can only be updated by a build signed with the
+same key. Switching to a build signed with your own key means uninstalling, which deletes the app's data
+(progress, settings, logs), and Android backup does not restore it across a key change. The doc explains how to
+keep a private copy and a same-key optimised build.
 
 ## Installing on a phone
 
@@ -61,6 +71,12 @@ timer so the lock-screen timer can show.
 
 Settings, then **Load a plan from a file**. The format and limits are in
 [docs/import-format.md](docs/import-format.md), with checked examples in [docs/examples/](docs/examples/).
+
+## Backend (in progress)
+
+A results backend is being specified in [docs/backend-api.md](docs/backend-api.md): sign in with Google,
+and upload only the fields on the keep-list. **Nothing is uploaded yet**, and the app has no INTERNET
+permission today. The repo is planned to become `android/` plus `backend/` (ET-57).
 
 ## Privacy
 
