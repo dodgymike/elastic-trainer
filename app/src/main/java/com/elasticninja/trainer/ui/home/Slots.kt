@@ -89,8 +89,14 @@ fun PainLogSlot(copy: PainCopy?, state: ProgressState, day: Day, onEdit: Progres
 
 /** ET-42: the timer panel over the screen while [timer] is open (from TimerHub.state). [keepScreenOn] is ET-44's toggle. */
 @Composable
-fun TimerPanelSlot(timer: TimerState?, modifier: Modifier = Modifier, keepScreenOn: Boolean = true, onSaveTest: (Int) -> Unit = {}) {
-    if (timer != null) TimerPanel(timer, keepScreenOn, onSaveTest, modifier)
+fun TimerPanelSlot(
+    timer: TimerState?,
+    modifier: Modifier = Modifier,
+    keepScreenOn: Boolean = true,
+    tickedOff: Boolean = false,
+    onSaveTest: (Int, (Boolean) -> Unit) -> Unit = { _, done -> done(false) },
+) {
+    if (timer != null) TimerPanel(timer, keepScreenOn, tickedOff, onSaveTest, modifier)
 }
 
 /**

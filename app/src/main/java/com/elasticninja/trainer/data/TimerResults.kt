@@ -3,6 +3,7 @@ package com.elasticninja.trainer.data
 import com.elasticninja.trainer.model.SessionResult
 import com.elasticninja.trainer.model.TimingOverride
 import com.elasticninja.trainer.timer.CompletedRun
+import com.elasticninja.trainer.timer.OverrideTarget
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.StateFlow
@@ -44,14 +45,18 @@ class TimerResults(
      * resolved before taking the lock, so a clear never waits on it.
      */
     suspend fun persist(run: CompletedRun): Boolean {
-        val programmeId = if (run.programmeId.isNotEmpty() && knownProgramme(run.programmeId)) {
-            run.programmeId
-        } else {
-            if (run.programmeId.isNotEmpty()) log("Timer run programme unknown; filed under the selection")
-            selectedProgrammeId()
-        }
+        val programmeId = resolve(run.programmeId, "Timer run programme unknown; filed under the selection")
         return saving.withLock { save(run, programmeId) }
     }
+
+    /** [wanted] when it is still catalogued, else the selection (logged without the id). */
+    private suspend fun resolve(wanted: String, unknown: String): String =
+        if (wanted.isNotEmpty() && knownProgramme(wanted)) {
+            wanted
+        } else {
+            if (wanted.isNotEmpty()) log(unknown)
+            selectedProgrammeId()
+        }
 
     private suspend fun save(run: CompletedRun, programmeId: String): Boolean {
         if (run.finishedAtEpochMs < clearedAtMs) return true
@@ -70,22 +75,22 @@ class TimerResults(
         )
     }
 
-    /** Saves a rest choice as the per-programme override; true once durable. */
-    suspend fun persistRest(exerciseId: String, restSeconds: Int): Boolean =
-        repository.saveOverride(selectedProgrammeId(), exerciseId, TimingOverride(restSeconds = restSeconds))
+    /** Saves a rest choice as the override of the run's programme ([programmeId], else the selection); true once durable. */
+    suspend fun persistRest(exerciseId: String, restSeconds: Int, programmeId: String = ""): Boolean =
+        repository.saveOverride(resolve(programmeId, OVERRIDE_UNKNOWN), exerciseId, TimingOverride(restSeconds = restSeconds))
 
-    /** Saves a rep-pace choice as the per-programme override; true once durable. */
-    suspend fun persistPace(exerciseId: String, repSeconds: Double): Boolean =
-        repository.saveOverride(selectedProgrammeId(), exerciseId, TimingOverride(repSeconds = repSeconds))
+    /** Saves a rep-pace choice the same way; true once durable. */
+    suspend fun persistPace(exerciseId: String, repSeconds: Double, programmeId: String = ""): Boolean =
+        repository.saveOverride(resolve(programmeId, OVERRIDE_UNKNOWN), exerciseId, TimingOverride(repSeconds = repSeconds))
 
     fun collect(
         scope: CoroutineScope,
         runs: StateFlow<List<CompletedRun>>,
         acknowledge: (String) -> Unit,
-        rests: StateFlow<Map<String, Int>>,
-        acknowledgeRest: (String, Int) -> Unit,
-        paces: StateFlow<Map<String, Double>>? = null,
-        acknowledgePace: (String, Double) -> Unit = { _, _ -> },
+        rests: StateFlow<Map<OverrideTarget, Int>>,
+        acknowledgeRest: (OverrideTarget, Int) -> Unit,
+        paces: StateFlow<Map<OverrideTarget, Double>>? = null,
+        acknowledgePace: (OverrideTarget, Double) -> Unit = { _, _ -> },
     ) {
         // collectLatest: an acknowledgement (or a new run) restarts the pass with the current pending list.
         scope.launch {
@@ -95,12 +100,12 @@ class TimerResults(
         }
         scope.launch {
             rests.collectLatest { map ->
-                retrying { map.entries.fold(true) { ok, (id, s) -> (persistRest(id, s).also { if (it) acknowledgeRest(id, s) }) && ok } }
+                retrying { map.entries.fold(true) { ok, (t, s) -> (persistRest(t.exerciseId, s, t.programmeId).also { if (it) acknowledgeRest(t, s) }) && ok } }
             }
         }
         if (paces != null) scope.launch {
             paces.collectLatest { map ->
-                retrying { map.entries.fold(true) { ok, (id, s) -> (persistPace(id, s).also { if (it) acknowledgePace(id, s) }) && ok } }
+                retrying { map.entries.fold(true) { ok, (t, s) -> (persistPace(t.exerciseId, s, t.programmeId).also { if (it) acknowledgePace(t, s) }) && ok } }
             }
         }
     }
@@ -125,6 +130,7 @@ class TimerResults(
 
     companion object {
         const val TIMER_SESSION = "timer"
+        private const val OVERRIDE_UNKNOWN = "Timer choice programme unknown; saved under the selection"
         const val FIRST_RETRY_MS = 5_000L
         const val MAX_RETRY_MS = 60_000L
     }

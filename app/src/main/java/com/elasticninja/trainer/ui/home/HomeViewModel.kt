@@ -69,6 +69,11 @@ interface HomeSource {
     val writeError: StateFlow<WriteError?>
     /** Saved rep pace and rest choices (keyed programme:exercise), for rep timers. */
     suspend fun timingOverrides(): Map<String, TimingOverride> = emptyMap()
+    /** Whether the lock-screen timer notice was already offered (kept in user.json). */
+    suspend fun timerNoticeAsked(): Boolean = true
+    suspend fun markTimerNoticeAsked(): Boolean = true
+    /** False for the debug preview: its timer runs and pace/rest edits must not reach real storage. */
+    val recordsTimerRuns: Boolean get() = true
 }
 
 /** Production source: the catalog's selection, [com.elasticninja.trainer.data.ProgrammeStore] and the copy asset. */
@@ -95,6 +100,8 @@ class ContainerHomeSource(private val container: AppContainer, context: Context)
     override val writeError: StateFlow<WriteError?> get() = container.programmeStore.writeError
     override suspend fun timingOverrides(): Map<String, TimingOverride> =
         container.repository.data.filterNotNull().first().user.overrides
+    override suspend fun timerNoticeAsked(): Boolean = container.repository.data.filterNotNull().first().user.timerNoticeAsked
+    override suspend fun markTimerNoticeAsked(): Boolean = container.repository.markTimerNoticeAsked()
 }
 
 sealed interface HomeState {
@@ -181,9 +188,40 @@ class HomeViewModel(
     /** The item the open timer was started for; finishing ticks it, as on the page. Main thread only. */
     private var activeTimer: TimerStartRequest? = null
 
+    private val _tickedTag = MutableStateFlow<String?>(null)
+    /** The tag of the timer run whose finish ticked its item, for "Done. Ticked off."; null otherwise. */
+    val tickedTimerTag: StateFlow<String?> = _tickedTag.asStateFlow()
+
+    private val _noticeAsked = MutableStateFlow(true)
+    /** False until the lock-screen timer notice has been offered once; true while unknown, so it never nags. */
+    val timerNoticeAsked: StateFlow<Boolean> = _noticeAsked.asStateFlow()
+
     init {
         reload()
         viewModelScope.launch { timerStates.collect(::onTimerState) }
+        viewModelScope.launch {
+            _noticeAsked.value = try {
+                withContext(io) { source.timerNoticeAsked() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                true
+            }
+        }
+    }
+
+    /** The notice was answered (or dismissed): remember it, also after process death. */
+    fun markTimerNoticeAsked() {
+        _noticeAsked.value = true
+        viewModelScope.launch {
+            try {
+                if (!withContext(io) { source.markTimerNoticeAsked() }) Log.w(TAG, "notice flag not saved")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "notice flag not saved: ${e.javaClass.simpleName}")
+            }
+        }
     }
 
     /**
@@ -202,30 +240,40 @@ class HomeViewModel(
                 Log.w(TAG, "overrides unavailable: ${e.javaClass.simpleName}")
                 emptyMap()
             }
-            val request = TimerStarts.build(u.programme, u.selectedDay, position, u.mode, overrides) ?: return@launch
+            val request = TimerStarts.build(u.programme, u.selectedDay, position, u.mode, overrides)
+                ?.copy(record = source.recordsTimerRuns) ?: return@launch
             activeTimer = request
             launch(request)
         }
     }
 
-    /** "Save N sec" on a stopped count-up: the score for that week and a tick on the item that was timed. */
-    fun saveTimerTest(seconds: Int) {
-        val a = activeTimer ?: return
-        val key = a.resultKey ?: return
-        val u = ui ?: return
-        if (u.programme.id != a.programmeId) return
-        val day = u.programme.days.firstOrNull { it.index == a.dayIndex } ?: return
+    /**
+     * "Save N seconds" on a stopped count-up: the week's score and a tick on the timed item. [onDone] gets true only
+     * once that is durably saved, so the panel closes only then.
+     */
+    fun saveTimerTest(seconds: Int, onDone: (Boolean) -> Unit) {
+        val a = activeTimer
+        val key = a?.resultKey
+        val u = ui
+        val day = u?.programme?.days?.firstOrNull { it.index == a?.dayIndex }
+        if (a == null || key == null || u == null || u.programme.id != a.programmeId || day == null) { onDone(false); return }
         edit { TestScores.recordTestScore(it, u.programme, day, key, seconds.toDouble(), a.position) }
+        viewModelScope.launch {
+            val ok = lock.withLock { flushAll() } && ui?.unsaved != true
+            onDone(ok)
+        }
     }
 
+    /** Ticks the started item when its own run (same tag) finishes, as on the page. */
     private fun onTimerState(t: TimerState?) {
         if (t == null) { activeTimer = null; return }
         val a = activeTimer ?: return
-        if (!t.snapshot.finished || t.snapshot.countUp) return
+        if (t.tag != a.tag || !t.snapshot.finished || t.snapshot.countUp) return
         val u = ui ?: return
         if (u.programme.id != a.programmeId) return
         val day = u.programme.days.firstOrNull { it.index == a.dayIndex } ?: return
         edit { DayProgress.setTick(it, day, a.position, true) }
+        _tickedTag.value = a.tag
     }
 
     /** Loads the selection again (e.g. after the programme changed), after saving any queued change. */

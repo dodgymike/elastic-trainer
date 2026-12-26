@@ -49,4 +49,6 @@ interface TrainerRepository {
      * [confirm]. True once durable. The default suits fakes with nothing to clear.
      */
     suspend fun clearProgress(confirm: Boolean): Boolean = false
+    /** Records that the lock-screen timer notice was offered (UserState.timerNoticeAsked). True once durable. */
+    suspend fun markTimerNoticeAsked(): Boolean = false
 }

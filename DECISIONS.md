@@ -204,20 +204,27 @@ Numbered, dated, append-only.
     so a held weight is not hidden behind the hand.
   - `contentDescription` is required but nullable (null = decorative, hidden from TalkBack); two-frame
     diagrams get "2 steps. " in front, and callers describe the start and end positions in plain words.
-- **D19 (2026-12-26) Timer panel in both styles; the v1 runner stays for the 5-week plan (ET-42).**
-  - Timed doses run the designer's timer on StepClock (beeps and countdowns, no voice; Start/Stop, Reset, Close, as
-    on the page). Rep doses run on EngineCore with the spoken count, Skip and live pace and rest steppers. The service
-    gained ADJUST_PACE (0.5 s steps within 1-10 s, the v1 runner's limits); each pace edit on a rep item is saved as
-    the exercise's keyed override through `TimerHub.pendingPaceOverrides` (save, then acknowledge, as for rest). The
-    rest stepper moves 5 s a press. Runs carry the selected programme id (D14, ET-51).
-  - Finishing a timer started from the home ticks that item, as on the page; a stopped count-up's Save writes the
-    week's score and ticks the timed item, then closes the timer. The view model remembers the item until the timer
-    closes; after a process restart the run is still saved but not ticked.
-  - The screen stays on (View.keepScreenOn) only while the timer runs and the toggle allows it. The panel takes the
-    toggle as a parameter; HomeScreen passes true (default on, D11) until ET-44 wires the setting. Notification
-    permission is asked once per home screen, on the first Start; the timer runs either way.
-  - TalkBack: only the step line is a live region (it changes on a step, pause or finish, never per second or rep);
-    the big number and the elapsed/left line are read on focus.
+- **D20 (2026-12-26) Timer panel in both styles; the v1 runner stays for the 5-week plan (ET-42).**
+  - Timed doses run the designer's timer on StepClock (beeps and countdowns, no voice). Rep doses run on EngineCore
+    with the spoken count, Skip and live pace and rest steppers; in a rep set the big figure is the rep, with the
+    step time on the small line. The service gained ADJUST_PACE (0.5 s steps within 1-10 s, the v1 runner's limits).
+    Pace and rest edits carry the run's programme id (`OverrideTarget`) through TimerHub and are saved under it,
+    falling back to the selection when it is no longer catalogued, like runs (D14, ET-51). Rest moves 5 s a press.
+  - Hard to lose: the close button asks "End this exercise?" once time has run (Keep going is the default), and a
+    stopped test asks to save first. Reset shows only when paused. Copy is Pause / Resume / Do it again.
+  - A run carries a tag from the request that started it (`TimerState.tag`); only that run's finish ticks the item,
+    as on the page, and the panel then says it was ticked off. A stopped count-up's Save writes the week's score and
+    ticks the item; the panel closes only after a durable save, otherwise it stays with an error. After a process
+    restart a finished run is still saved but not ticked.
+  - The screen stays on (View.keepScreenOn) while the timer runs and for up to 5 minutes while paused, when the
+    toggle allows it. The panel takes the toggle as a parameter; HomeScreen passes true (default on, D11) until
+    ET-44 wires the setting.
+  - Before the first Start (Android 13+, permission not granted) a sheet explains the lock-screen notification;
+    Allow asks for it, and the timer starts once that returns. `UserState.timerNoticeAsked` (default false) keeps it
+    from being asked again after a restart.
+  - TalkBack: only the step line (and a stepper's value after a press) is a live region; it changes on a step, pause
+    or finish, never per second or rep. Large fonts fold the steppers into one 48dp row that opens them.
+  - The debug preview starts timers with `record = false`: no result, pace or rest edit reaches storage.
   - The old runner (`ui/session`, its route and the Progress screen's Start) is kept. A user with v1 results stays on
     the 5-week plan (D14) and that plan still opens the v1 Progress screen, whose runner does whole sessions (several
     exercises, logs per side, an end summary) that the per-item panel does not. Retire it once the 5-week plan opens

@@ -8,13 +8,16 @@ import com.elasticninja.trainer.model.ExerciseLog
 import com.elasticninja.trainer.model.TimingOverride
 
 /** A live rest change. Only a real Rest between rep sets has [persist] true (saved as the exercise's rest). */
-data class RestEdit(val exerciseId: String, val restSeconds: Int, val persist: Boolean)
+data class RestEdit(val exerciseId: String, val restSeconds: Int, val persist: Boolean, val programmeId: String = "")
 
 /** The result of a rest change: the edit (null when there is no rest to change) and any cues it caused. */
 data class RestAdjustment(val edit: RestEdit?, val cues: List<TimerCue>)
 
 /** A live rep-pace change, saved as the exercise's pace override. */
-data class PaceEdit(val exerciseId: String, val repSeconds: Double)
+data class PaceEdit(val exerciseId: String, val repSeconds: Double, val programmeId: String = "")
+
+/** Where a saved pace or rest choice goes: the run's programme (empty = the selection) and the exercise. */
+data class OverrideTarget(val programmeId: String, val exerciseId: String)
 
 /** The result of a pace change: the edit (null when no rep item takes a pace) and any cues it caused. */
 data class PaceAdjustment(val edit: PaceEdit?, val cues: List<TimerCue>)

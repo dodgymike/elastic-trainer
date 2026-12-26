@@ -3,6 +3,7 @@ package com.elasticninja.trainer.data
 import com.elasticninja.trainer.model.ExerciseLog
 import com.elasticninja.trainer.model.TimingOverride
 import com.elasticninja.trainer.timer.CompletedRun
+import com.elasticninja.trainer.timer.OverrideTarget
 import com.elasticninja.trainer.timer.RunResult
 import java.io.File
 import kotlin.io.path.createTempDirectory
@@ -56,9 +57,9 @@ class TimerResultsTest {
     @Test fun collectorAcknowledgesOnlyAfterASave() = runTest {
         val sink = TimerResults(repo) { "d28" }
         val runs = MutableStateFlow(listOf(run))
-        val rests = MutableStateFlow(mapOf("squat" to 40))
+        val rests = MutableStateFlow(mapOf(OverrideTarget("", "squat") to 40))
         val acked = mutableListOf<String>()
-        val ackedRest = mutableListOf<Pair<String, Int>>()
+        val ackedRest = mutableListOf<Pair<OverrideTarget, Int>>()
         val scope = kotlinx.coroutines.CoroutineScope(UnconfinedTestDispatcher(testScheduler))
         sink.collect(scope, runs, { acked += it; runs.value = emptyList() }, rests, { id, s -> ackedRest += id to s; rests.value = emptyMap() })
         // Real time: the repository writes on Dispatchers.IO.
@@ -68,7 +69,7 @@ class TimerResultsTest {
             }
         }
         assertEquals(listOf("run-1"), acked)
-        assertEquals(listOf("squat" to 40), ackedRest)
+        assertEquals(listOf(OverrideTarget("", "squat") to 40), ackedRest)
         assertEquals(TimingOverride(null, 40), repo.data.value!!.user.overrides["d28:squat"])
         scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
     }
@@ -76,17 +77,26 @@ class TimerResultsTest {
     @Test fun paceChoiceIsSavedKeepingTheSavedRestAndAcknowledged() = runTest {
         val sink = TimerResults(repo) { "d28" }
         assertTrue(sink.persistRest("squat", 40))
-        val paces = MutableStateFlow(mapOf("squat" to 2.5))
-        val acked = mutableListOf<Pair<String, Double>>()
+        val paces = MutableStateFlow(mapOf(OverrideTarget("", "squat") to 2.5))
+        val acked = mutableListOf<Pair<OverrideTarget, Double>>()
         val scope = kotlinx.coroutines.CoroutineScope(UnconfinedTestDispatcher(testScheduler))
         sink.collect(scope, MutableStateFlow(emptyList()), {}, MutableStateFlow(emptyMap()), { _, _ -> },
             paces, { id, s -> acked += id to s; paces.value = emptyMap() })
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             kotlinx.coroutines.withTimeout(10_000) { while (acked.isEmpty()) kotlinx.coroutines.delay(5) }
         }
-        assertEquals(listOf("squat" to 2.5), acked)
+        assertEquals(listOf(OverrideTarget("", "squat") to 2.5), acked)
         assertEquals(TimingOverride(2.5, 40), repo.data.value!!.user.overrides["d28:squat"])
         scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+    }
+
+    @Test fun choicesAreSavedUnderTheRunsProgrammeElseTheSelection() = runTest {
+        val sink = TimerResults(repo, knownProgramme = { it == "A" }) { "B" }
+        assertTrue(sink.persistRest("squat", 40, programmeId = "A"))
+        assertTrue(sink.persistPace("squat", 2.5, programmeId = "gone"))
+        val o = repo.data.value!!.user.overrides
+        assertEquals(40, o["A:squat"]?.restSeconds)
+        assertEquals(2.5, o["B:squat"]?.repSeconds)
     }
 
     @Test fun failedSaveIsNotAcknowledged() = runTest {
@@ -122,12 +132,12 @@ class TimerResultsTest {
     @Test fun failedSavesRetryWithBackoffAndAcknowledgeOnlyOnceSaved() = runTest {
         val repo = FlakyRepo()
         val runs = MutableStateFlow(listOf(run))
-        val rests = MutableStateFlow(mapOf("squat" to 40))
+        val rests = MutableStateFlow(mapOf(OverrideTarget("", "squat") to 40))
         val acked = mutableListOf<String>()
         val ackedRest = mutableListOf<String>()
         TimerResults(repo) { "d28" }.collect(
             backgroundScope, runs, { acked += it; runs.value = runs.value.filterNot { r -> r.runId == it } },
-            rests, { id, _ -> ackedRest += id; rests.value = rests.value - id },
+            rests, { t, _ -> ackedRest += t.exerciseId; rests.value = rests.value - t },
         )
         testScheduler.runCurrent()
         assertEquals(listOf("run:run-1", "rest:squat"), repo.attempts.sorted().reversed())

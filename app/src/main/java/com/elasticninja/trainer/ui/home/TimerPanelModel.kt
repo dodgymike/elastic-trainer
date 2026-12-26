@@ -12,9 +12,10 @@ import com.elasticninja.trainer.timer.TimerCore
 import com.elasticninja.trainer.timer.TimerState
 import com.elasticninja.trainer.model.Exercise as TimerExercise
 import java.util.Locale
+import java.util.UUID
 
 /**
- * What tapping Start on a day item hands TimerService (D19): timed doses run the designer's beeps (StepClock, no
+ * What tapping Start on a day item hands TimerService (D20): timed doses run the designer's beeps (StepClock, no
  * voice); rep doses count out loud on EngineCore with the saved pace and rest. [programmeId] files the run.
  */
 data class TimerStartRequest(
@@ -28,6 +29,10 @@ data class TimerStartRequest(
     /** Only for rep doses (the voice needs the exercise); null runs the plan on StepClock. */
     val exercise: TimerExercise?,
     val overrides: Map<String, TimingOverride> = emptyMap(),
+    /** Identifies this run in TimerState.tag, so only its own finish ticks the item. */
+    val tag: String = UUID.randomUUID().toString(),
+    /** False keeps the run and its pace/rest edits out of storage (the debug preview). */
+    val record: Boolean = true,
 ) {
     val groupId: String get() = "day$dayIndex.item$position"
     fun core(): TimerCore = TimerCore.of(plan, exercise, overrides, programmeId, groupId)
@@ -56,14 +61,21 @@ object TimerStarts {
 /** The panel's two styles plus the count-up test timer. */
 enum class PanelStyle { STEPS, COUNT_UP, REPS }
 
-enum class PrimaryAction { STOP, START, AGAIN }
+/** The filled button: Pause while running, Resume when paused, Start at zero, Do it again at the end, Save for a test. */
+enum class PrimaryAction { PAUSE, RESUME, START, AGAIN, SAVE }
+
+/** What the close button asks first: nothing, "End this exercise?" (time so far is lost) or "Save N seconds first?". */
+enum class CloseAsk { NONE, END, SAVE_FIRST }
 
 /** The panel as plain values; strings are chosen by the composable. */
 data class TimerPanelUi(
     val title: String,
     val style: PanelStyle,
-    /** The big number: seconds left in the step, or seconds counted for a count-up. */
+    /** In a rep set the big figure is the rep ("3", with "of 10"); otherwise it is a time. */
+    val bigIsRep: Boolean,
+    /** Seconds left in the step, or seconds counted for a count-up; the big figure unless [bigIsRep]. */
     val bigSeconds: Int,
+    val stepSecondsLeft: Int,
     /** The core's step label ("Set 1 of 3", "Rest"); null for a count-up. */
     val stepLabel: String?,
     val kind: StepKind?,
@@ -72,6 +84,9 @@ data class TimerPanelUi(
     val paused: Boolean,
     val finished: Boolean,
     val primary: PrimaryAction,
+    /** A stopped test offers Resume next to Save. */
+    val showResume: Boolean,
+    val showReset: Boolean,
     val rep: Int,
     val targetReps: Int,
     val elapsedSeconds: Int,
@@ -82,13 +97,15 @@ data class TimerPanelUi(
     val repSeconds: Double,
     val showRest: Boolean,
     val restSeconds: Int,
-    /** "Save N sec" for a stopped count-up; null when there is nothing to save. */
+    /** "Save N seconds" for a stopped count-up; null when there is nothing to save. */
     val saveSeconds: Int?,
-    /** Changes only on a step change, pause/resume or finish: what TalkBack is told about (never per tick). */
-    val announceKey: String,
+    val closeAsk: CloseAsk,
 )
 
 object TimerPanelModel {
+    /** While paused the screen stays on this long, then it may sleep (the timer is not running anyway). */
+    const val PAUSED_SCREEN_ON_MS = 5 * 60_000L
+
     fun from(state: TimerState): TimerPanelUi {
         val s = state.snapshot
         val style = when {
@@ -96,42 +113,57 @@ object TimerPanelModel {
             s.itemCount > 0 && (s.paceAdjustable || s.targetReps > 0) -> PanelStyle.REPS
             else -> PanelStyle.STEPS
         }
-        val paused = !s.running && !s.finished && s.elapsedMs > 0
-        val elapsed = (s.elapsedMs.coerceAtLeast(0) / 1000).toInt()
-        val remaining = if (s.finished) 0 else s.totalSecondsLeft.coerceAtLeast(0)
+        val paused = isPaused(state)
         val live = !s.finished
+        val save = s.countedSeconds.takeIf { s.countUp && s.canSave }
         return TimerPanelUi(
             title = state.title,
             style = style,
+            bigIsRep = style == PanelStyle.REPS && s.stepKind == StepKind.WORK && s.targetReps > 0 && live,
             bigSeconds = if (s.countUp) s.countedSeconds else s.stepSecondsLeft,
+            stepSecondsLeft = s.stepSecondsLeft,
             stepLabel = if (s.countUp) null else s.stepLabel,
             kind = s.stepKind,
             running = s.running,
             paused = paused,
             finished = s.finished,
             primary = when {
-                s.running -> PrimaryAction.STOP
+                save != null -> PrimaryAction.SAVE
+                s.running -> PrimaryAction.PAUSE
                 s.finished -> PrimaryAction.AGAIN
+                paused -> PrimaryAction.RESUME
                 else -> PrimaryAction.START
             },
+            showResume = save != null && live,
+            showReset = paused && save == null,
             rep = s.rep,
             targetReps = s.targetReps,
-            elapsedSeconds = elapsed,
-            remainingSeconds = remaining,
+            elapsedSeconds = (s.elapsedMs.coerceAtLeast(0) / 1000).toInt(),
+            remainingSeconds = if (s.finished) 0 else s.totalSecondsLeft.coerceAtLeast(0),
             progress = if (s.totalMs > 0) (s.elapsedMs.toFloat() / s.totalMs).coerceIn(0f, 1f) else if (s.finished) 1f else 0f,
-            // Only the engine core skips; StepClock (the designer's timer) has Start/Stop, Reset and Close, as on the page.
+            // Only the engine core skips; StepClock (the designer's timer) has Pause/Resume, Reset and Close, as on the page.
             showSkip = s.itemCount > 0 && live,
             showPace = style == PanelStyle.REPS && s.paceAdjustable && live,
             repSeconds = s.repSeconds,
             showRest = style == PanelStyle.REPS && s.restAdjustable && live,
             restSeconds = s.restSeconds,
-            saveSeconds = s.countedSeconds.takeIf { s.countUp && s.canSave },
-            announceKey = "${s.stepIndex}/${if (s.finished) "done" else if (paused) "paused" else if (s.running) "run" else "idle"}",
+            saveSeconds = save,
+            closeAsk = when {
+                save != null -> CloseAsk.SAVE_FIRST
+                s.elapsedMs > 0 && live -> CloseAsk.END
+                else -> CloseAsk.NONE
+            },
         )
     }
 
-    /** Keep the screen on only while a timer counts and the user's toggle (default on) allows it. */
-    fun keepScreenOn(enabled: Boolean, timer: TimerState?): Boolean = enabled && timer?.snapshot?.running == true
+    private fun isPaused(state: TimerState): Boolean = state.snapshot.let { !it.running && !it.finished && it.elapsedMs > 0 }
+
+    /**
+     * The screen stays on while the timer runs, and while it is paused until [pausedLongEnough] (5 minutes), when the
+     * user's toggle (default on) allows it.
+     */
+    fun keepScreenOn(enabled: Boolean, timer: TimerState?, pausedLongEnough: Boolean = false): Boolean =
+        enabled && timer != null && (timer.snapshot.running || (isPaused(timer) && !pausedLongEnough))
 
     /** "m:ss", or "h:mm:ss" past an hour. */
     fun clock(seconds: Int): String {

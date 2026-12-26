@@ -98,6 +98,8 @@ data class UserState(
     val results: List<SessionResult> = emptyList(),
     /** Stamped by the import that wrote this state, so a leftover import journal is never applied twice. */
     val importId: String = "",
+    /** The lock-screen timer notice was offered once (ET-42), so it is not asked again after a restart. */
+    val timerNoticeAsked: Boolean = false,
 )
 
 /** Everything the UI needs, as one immutable snapshot. */

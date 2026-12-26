@@ -16,7 +16,6 @@ import com.elasticninja.trainer.timer.TimerCore
 import com.elasticninja.trainer.timer.TimerState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -84,57 +83,57 @@ class TimerPanelModelTest {
 
     // --- panel state ---
 
-    @Test fun runningStepsShowTheStepTimeAndNoSteppers() {
+    @Test fun runningStepsShowTheStepTimeAndPauseOnly() {
         val clock = StepClock(DosePlanner.plan("aa", "4 × 30 sec")!!)
         clock.start(0)
         val u = ui(clock, 2_200)
         assertEquals(PanelStyle.STEPS, u.style)
+        assertFalse(u.bigIsRep)
         assertEquals(3, u.bigSeconds) // 5 s get ready
         assertEquals(StepKind.GET_READY, u.kind)
         assertTrue(u.running); assertFalse(u.paused)
-        assertEquals(PrimaryAction.STOP, u.primary)
+        assertEquals(PrimaryAction.PAUSE, u.primary)
+        assertFalse(u.showReset); assertFalse(u.showResume)
         assertFalse(u.showSkip); assertFalse(u.showPace); assertFalse(u.showRest)
         assertNull(u.saveSeconds)
+        assertEquals(CloseAsk.END, u.closeAsk)
         assertEquals(2, u.elapsedSeconds)
         assertEquals(clock.snapshot(2_200).totalSecondsLeft, u.remainingSeconds)
         assertTrue(u.progress > 0f && u.progress < 0.1f)
     }
 
-    @Test fun stoppingPartWayIsPausedAndOffersStart() {
+    @Test fun pausedPartWayOffersResumeAndReset() {
         val clock = StepClock(DosePlanner.plan("aa", "4 × 30 sec")!!)
         clock.start(0)
         clock.stop(8_000)
         val u = ui(clock, 20_000)
         assertTrue(u.paused); assertFalse(u.running)
-        assertEquals(PrimaryAction.START, u.primary)
+        assertEquals(PrimaryAction.RESUME, u.primary)
+        assertTrue(u.showReset)
+        assertEquals(CloseAsk.END, u.closeAsk)
         assertEquals(8, u.elapsedSeconds)
         clock.reset()
-        assertFalse(ui(clock, 20_000).paused) // back at zero is not paused
+        val zero = ui(clock, 20_000)
+        assertFalse(zero.paused) // back at zero is not paused
+        assertEquals(PrimaryAction.START, zero.primary)
+        assertFalse(zero.showReset)
+        assertEquals(CloseAsk.NONE, zero.closeAsk) // nothing to lose
     }
 
-    @Test fun finishedOffersAgainAndShowsNothingLeft() {
+    @Test fun finishedOffersAgainAndClosesWithoutAsking() {
         val clock = StepClock(DosePlanner.plan("aa", "4 min")!!)
         clock.start(0)
         clock.tick(240_000)
         val u = ui(clock, 240_000)
         assertTrue(u.finished); assertFalse(u.paused)
         assertEquals(PrimaryAction.AGAIN, u.primary)
+        assertFalse(u.showReset)
+        assertEquals(CloseAsk.NONE, u.closeAsk)
         assertEquals(0, u.remainingSeconds)
         assertEquals(1f, u.progress)
     }
 
-    @Test fun announcementsChangeOnStepAndPauseButNotPerTick() {
-        val clock = StepClock(DosePlanner.plan("aa", "4 × 30 sec")!!)
-        clock.start(0)
-        val a = ui(clock, 1_000).announceKey
-        assertEquals(a, ui(clock, 4_000).announceKey)
-        val work = ui(clock, 6_000).announceKey
-        assertNotEquals(a, work)
-        clock.stop(7_000)
-        assertNotEquals(work, ui(clock, 7_000).announceKey)
-    }
-
-    @Test fun countUpShowsCountedSecondsAndSaveOnceStopped() {
+    @Test fun countUpShowsCountedSecondsAndOnceStoppedSaveIsPrimaryWithResume() {
         val up = StepClock(TimerPlan.CountUp(120, "tw"))
         up.start(0)
         val running = ui(up, 12_400)
@@ -142,39 +141,58 @@ class TimerPanelModelTest {
         assertEquals(12, running.bigSeconds)
         assertNull(running.saveSeconds)
         assertNull(running.stepLabel)
+        assertEquals(PrimaryAction.PAUSE, running.primary)
         up.stop(12_400)
-        assertEquals(12, ui(up, 12_400).saveSeconds)
+        val stopped = ui(up, 12_400)
+        assertEquals(12, stopped.saveSeconds)
+        assertEquals(PrimaryAction.SAVE, stopped.primary)
+        assertTrue(stopped.showResume)
+        assertFalse(stopped.showReset)
+        assertEquals(CloseAsk.SAVE_FIRST, stopped.closeAsk)
     }
 
-    @Test fun repRunShowsRepsSkipAndBothSteppers() {
+    @Test fun repSetPutsTheRepFirstAndRestKeepsSecondsBig() {
         val r = TimerStarts.build(programme, day, 1, Mode.HOME, emptyMap())!!
         val core = r.core()
         core.start(0)
+        val ready = ui(core, 1_000)
+        assertFalse(ready.bigIsRep) // get ready: seconds stay big
         core.tick(5_000)
         core.tick(9_100)
         val u = ui(core, 9_100)
         assertEquals(PanelStyle.REPS, u.style)
+        assertTrue(u.bigIsRep)
         assertEquals(10, u.targetReps)
         assertEquals(1, u.rep) // 3 s default pace
+        assertEquals(26, u.stepSecondsLeft)
         assertTrue(u.showSkip); assertTrue(u.showPace); assertTrue(u.showRest)
         assertEquals(3.0, u.repSeconds, 0.0)
         assertEquals(20, u.restSeconds)
-        repeat(6) { core.skip(9_200L + it) }
+        core.skip(9_200)
+        val rest = ui(core, 9_300)
+        assertEquals(StepKind.REST, rest.kind)
+        assertFalse(rest.bigIsRep)
+        repeat(6) { core.skip(9_400L + it) }
         val done = ui(core, 10_000)
         assertTrue(done.finished)
         assertEquals(PanelStyle.REPS, done.style)
+        assertFalse(done.bigIsRep)
         assertFalse(done.showSkip); assertFalse(done.showPace); assertFalse(done.showRest)
     }
 
-    @Test fun keepScreenOnOnlyWhileRunningAndAllowed() {
+    @Test fun keepScreenOnWhileRunningAndBrieflyWhilePaused() {
         val clock = StepClock(DosePlanner.plan("aa", "4 min")!!)
         assertFalse(TimerPanelModel.keepScreenOn(true, null))
-        assertFalse(TimerPanelModel.keepScreenOn(true, TimerState("T", clock.snapshot(0))))
+        assertFalse(TimerPanelModel.keepScreenOn(true, TimerState("T", clock.snapshot(0)))) // not started
         clock.start(0)
         assertTrue(TimerPanelModel.keepScreenOn(true, TimerState("T", clock.snapshot(10))))
         assertFalse(TimerPanelModel.keepScreenOn(false, TimerState("T", clock.snapshot(10))))
         clock.stop(20)
-        assertFalse(TimerPanelModel.keepScreenOn(true, TimerState("T", clock.snapshot(20))))
+        val paused = TimerState("T", clock.snapshot(20))
+        assertTrue(TimerPanelModel.keepScreenOn(true, paused))
+        assertFalse(TimerPanelModel.keepScreenOn(true, paused, pausedLongEnough = true))
+        clock.start(30); clock.tick(240_030)
+        assertFalse(TimerPanelModel.keepScreenOn(true, TimerState("T", clock.snapshot(240_030)))) // finished
     }
 
     @Test fun clockFormatsMinutesAndHours() {

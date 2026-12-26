@@ -95,6 +95,11 @@ class HomeViewModelTest {
         override val writeError = MutableStateFlow<WriteError?>(null)
         var overrides: Map<String, com.elasticninja.trainer.model.TimingOverride> = emptyMap()
         override suspend fun timingOverrides() = overrides
+        var noticeAsked = true
+        var records = true
+        override suspend fun timerNoticeAsked() = noticeAsked
+        override suspend fun markTimerNoticeAsked(): Boolean { noticeAsked = true; return true }
+        override val recordsTimerRuns: Boolean get() = records
         companion object { const val SET_ASIDE_AFTER = 3 }
     }
 
@@ -501,11 +506,11 @@ class HomeViewModelTest {
 
     // --- timer path (ET-42) ---
 
-    private fun finished(core: com.elasticninja.trainer.timer.TimerCore, title: String = "T"): com.elasticninja.trainer.timer.TimerState {
+    private fun finished(core: com.elasticninja.trainer.timer.TimerCore, tag: String = ""): com.elasticninja.trainer.timer.TimerState {
         core.start(0)
         repeat(20) { core.skip(10L + it) }
         core.tick(10_000_000)
-        return com.elasticninja.trainer.timer.TimerState(title, core.snapshot(10_000_000))
+        return com.elasticninja.trainer.timer.TimerState("T", core.snapshot(10_000_000), tag)
     }
 
     @Test fun startTimerBuildsTheRequestWithTheProgrammeIdAndSavedPace() = test {
@@ -538,12 +543,18 @@ class HomeViewModelTest {
         vm.startTimer(1) { request = it }
         advanceUntilIdle()
         val day = vm.ui().selectedDay
-        timers.value = com.elasticninja.trainer.timer.TimerState("T", request!!.core().also { it.start(0) }.snapshot(100))
+        val tag = request!!.tag
+        timers.value = com.elasticninja.trainer.timer.TimerState("T", request!!.core().also { it.start(0) }.snapshot(100), tag)
         advanceUntilIdle()
         assertFalse(DayProgress.isTicked(vm.ui().state, day, 1))
-        timers.value = finished(request!!.core())
+        timers.value = finished(request!!.core(), tag = "another-run")
+        advanceUntilIdle()
+        assertFalse(DayProgress.isTicked(vm.ui().state, day, 1)) // a different run's finish
+        assertNull(vm.tickedTimerTag.value)
+        timers.value = finished(request!!.core(), tag)
         advanceUntilIdle()
         assertTrue(DayProgress.isTicked(vm.ui().state, day, 1))
+        assertEquals(tag, vm.tickedTimerTag.value)
         assertTrue(src.saves.isNotEmpty())
     }
 
@@ -560,11 +571,11 @@ class HomeViewModelTest {
         var request: TimerStartRequest? = null
         vm.startTimer(0) { request = it }
         advanceUntilIdle()
-        timers.value = com.elasticninja.trainer.timer.TimerState("T", request!!.core().snapshot(0))
+        timers.value = com.elasticninja.trainer.timer.TimerState("T", request!!.core().snapshot(0), request!!.tag)
         advanceUntilIdle()
         timers.value = null
         advanceUntilIdle()
-        timers.value = finished(request!!.core())
+        timers.value = finished(request!!.core(), request!!.tag)
         advanceUntilIdle()
         assertTrue(vm.ui().state.ticks.isEmpty())
     }
@@ -573,15 +584,63 @@ class HomeViewModelTest {
         val days = programme.weeks.map { w -> w.copy(days = w.days.map { d -> d.copy(items = d.items + Item("tw", "Up to 2 min", resultKey = "wall")) }) }
         val src = source().apply { loaded = LoadedProgramme(programme.copy(weeks = days), null) }
         val vm = vm(src)
-        vm.saveTimerTest(30) // nothing started here
+        val results = mutableListOf<Boolean>()
+        vm.saveTimerTest(30, results::add) // nothing started here
         advanceUntilIdle()
         assertTrue(vm.ui().state.ticks.isEmpty())
         var request: TimerStartRequest? = null
         vm.startTimer(3) { request = it }
         advanceUntilIdle()
         assertEquals("wall", request!!.resultKey)
-        vm.saveTimerTest(30)
+        vm.saveTimerTest(30, results::add)
         advanceUntilIdle()
         assertTrue(DayProgress.isTicked(vm.ui().state, vm.ui().selectedDay, 3))
+        assertEquals(listOf(false, true), results)
+    }
+
+    @Test fun aFailedTestSaveReportsFalseSoThePanelStays() = test {
+        val days = programme.weeks.map { w -> w.copy(days = w.days.map { d -> d.copy(items = d.items + Item("tw", "Up to 2 min", resultKey = "wall")) }) }
+        val src = source().apply { loaded = LoadedProgramme(programme.copy(weeks = days), null); ok = false }
+        val vm = vm(src)
+        vm.startTimer(3) { }
+        advanceUntilIdle()
+        var result: Boolean? = null
+        vm.saveTimerTest(30) { result = it }
+        advanceUntilIdle()
+        assertEquals(false, result)
+    }
+
+    @Test fun aRunFromAnotherProgrammeTicksNothing() = test {
+        val src = source()
+        val vm = vm(src)
+        var request: TimerStartRequest? = null
+        vm.startTimer(1) { request = it }
+        advanceUntilIdle()
+        src.loaded = LoadedProgramme(programme.copy(id = "other"), null) // the selection changed meanwhile
+        vm.reload()
+        advanceUntilIdle()
+        timers.value = finished(request!!.core(), request!!.tag)
+        advanceUntilIdle()
+        assertTrue(vm.ui().state.ticks.isEmpty())
+        assertNull(vm.tickedTimerTag.value)
+    }
+
+    @Test fun theNoticeFlagLoadsAndIsRemembered() = test {
+        val src = source().apply { noticeAsked = false }
+        val vm = vm(src)
+        assertFalse(vm.timerNoticeAsked.value)
+        vm.markTimerNoticeAsked()
+        advanceUntilIdle()
+        assertTrue(vm.timerNoticeAsked.value)
+        assertTrue(src.noticeAsked)
+    }
+
+    @Test fun recordFollowsTheSource() = test {
+        val src = source().apply { records = false }
+        val vm = vm(src)
+        var request: TimerStartRequest? = null
+        vm.startTimer(0) { request = it }
+        advanceUntilIdle()
+        assertFalse(request!!.record)
     }
 }

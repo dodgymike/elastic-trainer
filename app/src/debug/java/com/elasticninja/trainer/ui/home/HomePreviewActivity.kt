@@ -33,7 +33,7 @@ import kotlinx.coroutines.flow.first
  * Debug builds only: the home screen on an INVENTED demo plan held in memory, for committed screenshots
  * (D9: no real programme text in git). `adb shell am start -n com.elasticninja.trainer/.ui.home.HomePreviewActivity
  * [--ez done true] [--ei timer N]`; `done` shows weeks 1 and 2 done, with today on week 2's rest day; `timer` starts the
- * timer for today's item N (0 timed, 1 reps, 3 sets). A run that finishes is filed under the app's selected programme.
+ * timer for today's item N (0 timed, 1 reps, 3 sets, 5 a count-up test). Its runs and pace/rest edits are never stored.
  */
 class HomePreviewActivity : ComponentActivity() {
     private val vm: HomeViewModel by viewModels {
@@ -51,7 +51,7 @@ class HomePreviewActivity : ComponentActivity() {
             TrainerTheme { HomeScreen(vm, onSelectionChanged = {}) }
             if (timerItem >= 0 && savedInstanceState == null) LaunchedEffect(Unit) {
                 vm.state.first { it is HomeState.Ready }
-                vm.startTimer(timerItem) { r -> TimerService.start(this@HomePreviewActivity, r.title, r.core(), r.programmeId) }
+                vm.startTimer(timerItem) { r -> TimerService.start(this@HomePreviewActivity, r.title, r.core(), r.programmeId, r.tag, r.record) }
             }
         }
     }
@@ -66,6 +66,7 @@ private class DemoSource(weeksDone: Boolean, private val panel: SafetyPanel) : H
         Exercise("stepup", "strength", "Step-ups", "Demo how-to.", gymName = "Box step-ups"),
         Exercise("hold", "core", "Front hold", "Demo how-to."),
         Exercise("reach", "cool", "Easy reach", "Demo how-to."),
+        Exercise("balance", "test", "Balance check", "Demo how-to."),
     ).associate { it.key to it.copy(diagramKey = it.key) }
     private val programme = Programme(
         id = "demo-plan", title = "Demo plan",
@@ -74,7 +75,8 @@ private class DemoSource(weeksDone: Boolean, private val panel: SafetyPanel) : H
                 val rest = d == 6
                 Day(w * 7 + d, if (rest) "Rest" else "Demo day ${d + 1}", if (rest) 0 else 20 + w, rest,
                     if (rest) listOf(Item("reach", "5 min"))
-                    else listOf(Item("march", "4 min"), Item("wallpush", "3 × 10"), Item("stepup", "3 × 30 sec each"), Item("hold", "4 × 30 sec"), Item("reach", "3 min")))
+                    else listOf(Item("march", "4 min"), Item("wallpush", "3 × 10"), Item("stepup", "3 × 30 sec each"), Item("hold", "4 × 30 sec"), Item("reach", "3 min"),
+                        Item("balance", "Up to 2 min", resultKey = "demo")))
             })
         },
         exercises = exercises,
@@ -95,4 +97,5 @@ private class DemoSource(weeksDone: Boolean, private val panel: SafetyPanel) : H
     override suspend fun safetyCopy() = SafetyCopy(null, panel)
     override suspend fun clearAll(): Boolean { stored = ProgrammeProgress(ProgressState(programme.id)); return true }
     override val writeError = MutableStateFlow<WriteError?>(null)
+    override val recordsTimerRuns: Boolean get() = false
 }

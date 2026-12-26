@@ -67,6 +67,9 @@ class FileTrainerRepository(
         }
     }
 
+    override suspend fun markTimerNoticeAsked(): Boolean =
+        update { it.copy(user = it.user.copy(timerNoticeAsked = true)) }
+
     override suspend fun setEventDate(epochDay: Long) {
         update { it.copy(user = it.user.copy(eventEpochDay = epochDay)) }
     }

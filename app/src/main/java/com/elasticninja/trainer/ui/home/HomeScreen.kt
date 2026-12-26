@@ -29,6 +29,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -51,6 +53,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -90,6 +93,7 @@ import com.elasticninja.trainer.ui.theme.WeekStyle
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 /**
  * The v2 home: header, week tabs, day strip and the selected day's items (layout from the designer page).
@@ -103,14 +107,19 @@ fun HomeScreen(vm: HomeViewModel, onSelectionChanged: () -> Unit) {
     LifecycleResumeEffect(vm) { vm.onResume(); onPauseOrDispose { } }
     val context = LocalContext.current
     // Asked once per screen: the timer runs either way, but without it the notification (and its Stop) is hidden.
-    var askedNotifications by rememberSaveable { mutableStateOf(false) }
-    val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    val noticeAsked by vm.timerNoticeAsked.collectAsStateWithLifecycle()
+    val tickedTag by vm.tickedTimerTag.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    val go: (Int) -> Unit = { position ->
+        vm.startTimer(position) { r -> TimerService.start(context, r.title, r.core(), r.programmeId, r.tag, r.record) }
+    }
+    // The item waiting on the lock-screen notice; the timer starts only once the notice (and any request) returns.
+    var noticeFor by rememberSaveable { mutableStateOf<Int?>(null) }
+    val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        noticeFor?.let(go); noticeFor = null
+    }
     val startTimer: (Int) -> Unit = { position ->
-        if (!askedNotifications && NotificationPermission.shouldRequest(context)) {
-            askedNotifications = true
-            notifications.launch(NotificationPermission.PERMISSION)
-        }
-        vm.startTimer(position) { r -> TimerService.start(context, r.title, r.core(), r.programmeId) }
+        if (!noticeAsked && NotificationPermission.shouldRequest(context)) noticeFor = position else go(position)
     }
 
     val ready = (state as? HomeState.Ready)?.ui
@@ -125,6 +134,13 @@ fun HomeScreen(vm: HomeViewModel, onSelectionChanged: () -> Unit) {
             val r = snackbar.showSnackbar(failed, actionLabel = retry, withDismissAction = true, duration = SnackbarDuration.Long)
             if (r == SnackbarResult.ActionPerformed) vm.retrySave()
         }
+    }
+
+    noticeFor?.let { position ->
+        TimerNoticeSheet(
+            onAllow = { vm.markTimerNoticeAsked(); notifications.launch(NotificationPermission.PERMISSION) },
+            onNotNow = { vm.markTimerNoticeAsked(); noticeFor = null; go(position) },
+        )
     }
 
     Scaffold(containerColor = TrainerColors.Background) { pad ->
@@ -150,8 +166,34 @@ fun HomeScreen(vm: HomeViewModel, onSelectionChanged: () -> Unit) {
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
                 SnackbarHost(snackbar)
                 // ET-44 hooks keepScreenOn to the saved setting (default on, D11).
-                TimerPanelSlot(timer, Modifier.padding(12.dp), keepScreenOn = true, onSaveTest = vm::saveTimerTest)
+                TimerPanelSlot(
+                    timer, Modifier.padding(12.dp), keepScreenOn = true,
+                    tickedOff = timer?.tag?.let { it.isNotEmpty() && it == tickedTag } == true,
+                    onSaveTest = { seconds, done ->
+                        vm.saveTimerTest(seconds) { ok ->
+                            done(ok)
+                            if (ok) {
+                                TimerService.close(context)
+                                scope.launch { snackbar.showSnackbar(context.getString(R.string.home_timer_saved, seconds), withDismissAction = true) }
+                            }
+                        }
+                    },
+                )
             }
+        }
+    }
+}
+
+/** Asked once before the first timer: the notification lets the timer be paused or ended from the lock screen. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TimerNoticeSheet(onAllow: () -> Unit, onNotNow: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onNotNow, containerColor = TrainerColors.Surface) {
+        Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text(stringResource(R.string.home_timer_notice_title), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+            Text(stringResource(R.string.home_timer_notice_text), style = MaterialTheme.typography.bodyLarge)
+            Button(onClick = onAllow, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(stringResource(R.string.home_timer_notice_allow)) }
+            OutlinedButton(onClick = onNotNow, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(stringResource(R.string.home_timer_notice_not_now)) }
         }
     }
 }
