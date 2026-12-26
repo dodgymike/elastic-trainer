@@ -50,8 +50,8 @@
 
 ### EPIC BACKEND — Backend: upload results (later)
 
-- [ ] ET-20 · Upload results to the backend, sending only the keep-list fields — backend, P3
-- [ ] ET-21 · Backend auth and an offline retry queue for unsent sessions — backend, P3
+- [~] ET-20 · Upload results to the backend, sending only the keep-list fields — backend, P3, in progress
+- [~] ET-21 · Backend auth and an offline retry queue for unsent sessions — backend, P3, in progress
 - [~] BE-3 · Backend: Google sign-in and access tokens — P1, in progress
   POST /v1/auth/nonce and POST /v1/auth/google as in docs/backend-api.md, tested with generated keys and a fake key server, no real Google accounts. Depends on BE-2.
 - [x] ET-58 · Docs: agree and commit the backend API contract (docs/backend-api.md) — docs, P1
@@ -77,6 +77,8 @@
   Sign in with Google (serverClientId = the backend Web client ID), exchange the ID token at POST /v1/auth/google, store backend tokens encrypted with an Android Keystore key, excluded from backup; refresh on 401; sign out; delete account. Adds the INTERNET permission (DECISIONS entry). Depends on: ET-58 (the contract task).
 - [ ] BE-8 · Backend: first dev deploy and smoke test — P1
   Apply the saved dev plan after the owner's yes, then run the smoke test. Depends on BE-7.
+- [ ] ET-61 · Upload: swap imported plans' ids for random codes before upload — P3
+  Owner decision 2026-12-26 (D28): programmeId, sessionId and exerciseId from a plan loaded from a file are replaced with stable random ids, kept on the phone (excluded from upload, included or excluded from backup deliberately), before any upload; built-in programmes upload their fixed codes. Needs a mapping store, tests, privacy review.
 - [~] BE-1 · Backend: Go service skeleton with a health check, running locally — P1, in progress
   Go module in backend/ with cmd/api (Lambda entry point), cmd/local (plain HTTP server for development) and internal/httpapi. GET /v1/health returns 200. Strict JSON reading, the contract's error format and request logging without bodies or tokens. No AWS resources. Done when the server runs locally, the tests pass and backend/scripts/check-no-secrets.py is clean. See backend/DESIGN.md.
 
@@ -153,6 +155,8 @@
 - [x] ET-53 · UI: four screens with bottom navigation: Progress, Today, How it went, Settings — ui, P1
   Owner request 2026-12-26. Split the single home into four bottom-nav screens. 1 Progress: title, days done / ready-from line, trail map (tapping a day opens it on Today), safety notes. 2 Today: week tabs, day strip, day head, Home/Gym, Run whole day, day cards with timers, stop advice banner, mark day done. 3 How it went: the pain log for the selected day plus its advice, test scores, achievements. 4 Settings: the current settings panel as a full screen (programme choice, start date, keep screen on, name, load a plan, delete all). The v1 5-week screens are unchanged. Depends on: ET-45 (partial).
   _Proof: ./gradlew testDebugUnitTest lintVitalRelease -Phandover.page=<local page>_
+- [ ] ET-60 · UI: day-run time left visible in compact landscape — ui, P3
+  At landscape font 2.0 the day-run panel's time left sits below the fold. Put the time-left line above the tip in the left column, time-left number first and larger: 'About 14:10 left · 0:03 done'. From the ET-45 part three ui review.
 - [ ] ET-47 · Verify: handover done-means checklist on emulator and Pixel 9 Pro — verify, P1
   Needs the owner. Depends on: ET-46.
 - [~] ET-46 · Docs: README, import format, architecture — docs, P2, in progress
