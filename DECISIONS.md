@@ -69,9 +69,9 @@ Numbered, dated, append-only.
   - (2026-12-26, ET-36) Backup is ON (`allowBackup=true`) by the owner's choice, for cloud backup (API 31+,
     `disableIfNoEncryptionCapabilities=true`, so no backup without client-side encryption), device transfer and
     API <= 30 full backup. INCLUDED (domain `file`): `user.json`, `bundle.json` and the `programmes/` folder
-    (`progress-*.json`, `selection.json`). EXCLUDED: `import.journal`, databases, shared prefs, external storage;
-    cache and `no_backup` are never backed up. XML cannot wildcard, so `*.tmp` and `*.corrupt-*` leftovers inside
-    `programmes/` ride along; they are rare, and moving them to a subfolder is a possible follow-up. The upload
+    (`progress-*.json`, `selection.json`). EXCLUDED: `import.journal`, `tmp/` (temp files),
+    `quarantine/` (corrupt copies; D14 keeps them out of `programmes/` since XML cannot wildcard), databases, shared
+    prefs, external storage; cache and `no_backup` are never backed up. The upload
     keep-list (D5) is unchanged. `progress-*.json` will also hold pain scores and notes (ET-41), which is the
     owner's choice: they are backed up, never uploaded. `UploadKeepListTest` and `BackupRulesTest` pin both.
 - **D12 (2026-12-26) SessionEngine stays the single engine; the timer service drives a `TimerCore`.**

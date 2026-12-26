@@ -16,8 +16,9 @@ class BackupRulesTest {
     private fun root(name: String): Element = DocumentBuilderFactory.newInstance().newDocumentBuilder()
         .parse(File("src/main/res/xml/$name")).documentElement
 
-    private val includes = setOf("file:user.json", "file:bundle.json", "file:programmes")
-    private val excludes = setOf("file:import.journal", "database:.", "sharedpref:.", "external:.")
+    private val includes = setOf("file:${StorageLayout.USER_FILE}", "file:${StorageLayout.BUNDLE_FILE}", "file:${StorageLayout.PROGRAMMES_DIR}")
+    private val excludes = setOf("file:${StorageLayout.IMPORT_JOURNAL}", "file:${StorageLayout.TMP_DIR}",
+        "file:${StorageLayout.QUARANTINE_DIR}", "database:.", "sharedpref:.", "external:.")
 
     @Test fun legacyRulesPinned() {
         val r = root("backup_rules.xml")

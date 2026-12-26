@@ -6,6 +6,8 @@
         <include domain="file" path="bundle.json" />
         <include domain="file" path="programmes" />
         <exclude domain="file" path="import.journal" />
+        <exclude domain="file" path="tmp" />
+        <exclude domain="file" path="quarantine" />
         <exclude domain="database" path="." />
         <exclude domain="sharedpref" path="." />
         <exclude domain="external" path="." />
@@ -15,6 +17,8 @@
         <include domain="file" path="bundle.json" />
         <include domain="file" path="programmes" />
         <exclude domain="file" path="import.journal" />
+        <exclude domain="file" path="tmp" />
+        <exclude domain="file" path="quarantine" />
         <exclude domain="database" path="." />
         <exclude domain="sharedpref" path="." />
         <exclude domain="external" path="." />
