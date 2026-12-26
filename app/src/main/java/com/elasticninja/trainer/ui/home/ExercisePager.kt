@@ -64,21 +64,36 @@ object ExercisePager {
     }
 
     /**
-     * Each item's estimate in ms, the day run's figures (D22): a get-ready plus the timer's own length for the items
-     * a day run takes; a count-up test its cap, the dose's "up to" time; rest, pack and text-only items 0.
+     * Each item's estimate in ms, the day run's figures (D22): a get-ready plus the timer's own length for the items a
+     * day run takes; count-up tests, rest, pack and text-only items 0, so the total matches Run whole day.
      */
     fun itemMs(programme: Programme, day: Day, mode: Mode, overrides: Map<String, TimingOverride>): List<Long> {
         val run = DayRun.positions(day).toSet()
         return day.items.indices.map { i ->
-            val plan = day.items[i].timerPlan()
-            when {
-                plan is TimerPlan.CountUp -> plan.maxSeconds * 1000L
-                i in run -> TimerStarts.build(programme, day, i, mode, overrides)?.let { r ->
-                    val ready = if (r.plan is TimerPlan.Reps) DayChain.REP_TRANSITION_MS else DayChain.TRANSITION_MS
-                    ready + r.core().snapshot(0).totalMs.coerceAtLeast(0)
-                } ?: 0L
-                else -> 0L
-            }
+            if (i !in run) 0L
+            else TimerStarts.build(programme, day, i, mode, overrides)?.let { r ->
+                val ready = if (r.plan is TimerPlan.Reps) DayChain.REP_TRANSITION_MS else DayChain.TRANSITION_MS
+                ready + r.core().snapshot(0).totalMs.coerceAtLeast(0)
+            } ?: 0L
         }
     }
+
+    /**
+     * Where to go after a single card's timer ticked its item, or null to stay: only for a run not [handled] yet, on
+     * this [day], for an item on it, and only while [currentPage] is still that item's page (D25).
+     */
+    fun advanceAfterTimer(
+        tag: String?, handled: String?, timerItem: Pair<Int, Int>?, day: Int, positions: List<Int>, ticked: List<Boolean>,
+        currentPage: Int,
+    ): Int? {
+        if (tag == null || tag == handled || timerItem == null) return null
+        val (d, p) = timerItem
+        if (d != day) return null
+        val page = pageOf(positions, p) ?: return null
+        if (page != currentPage) return null
+        return advanceTarget(ticked, page)
+    }
+
+    /** True once any item a day run takes is ticked: the button then says the run starts again from the first. */
+    fun runAgain(runPositions: List<Int>, ticked: List<Boolean>): Boolean = runPositions.any { ticked.getOrNull(it) == true }
 }

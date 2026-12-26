@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -90,6 +91,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
@@ -140,8 +142,10 @@ internal fun ExercisesTab(
     val names = ui.items.map { it.text?.name ?: it.item.exerciseKey }
     val pageList = ExercisePager.pages(day, positions)
     val counts = ExercisePager.counts(ticked, itemMs)
-    // The page each day was left on, kept across rotation and tab changes (dropped when a day is opened afresh).
-    val pages = rememberSaveable(saver = PageMapSaver) { mutableStateMapOf<Int, Int>().apply { if (initialPage >= 0) put(day, initialPage) } }
+    // The page each day was left on, by programme and day, kept across rotation and tab changes (dropped when a day
+    // is opened afresh).
+    val pageKey = "${ui.programme.id}:$day"
+    val pages = rememberSaveable(saver = PageMapSaver) { mutableStateMapOf<String, Int>().apply { if (initialPage >= 0) put(pageKey, initialPage) } }
     val outer = rememberScrollState()
     val adviceFocus = remember { FocusRequester() }
     val adviceView = remember { BringIntoViewRequester() }
@@ -193,27 +197,36 @@ internal fun ExercisesTab(
                 // Hidden for a done day; while stop advice shows a note takes its place (D22). DAY_RUN starts the run.
                 if (DayRun.shows(ui.selectedDay, ui.dayDone) && run != null) {
                     if (stopActive) DayRunOffNote(Modifier.padding(horizontal = 14.dp))
-                    else DayRunButton(run.count, run.minutes, { onStartTimer(DAY_RUN) }, Modifier.padding(horizontal = 14.dp))
+                    else DayRunButton(run.count, run.minutes, { onStartTimer(DAY_RUN) }, Modifier.padding(horizontal = 14.dp),
+                        again = ExercisePager.runAgain(DayRun.positions(ui.selectedDay), ticked))
                 }
             }
-            key(day) {
-                val pager = rememberPagerState(initialPage = ExercisePager.start(pages[day], ticked)) { pageList.size }
-                LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.collect { pages[day] = it } }
-                // A single card's timer that ticked its item moves on to the next unticked one, once per run.
+            key(pageKey) {
+                val pager = rememberPagerState(initialPage = ExercisePager.start(pages[pageKey], ticked)) { pageList.size }
+                LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.collect { pages[pageKey] = it } }
+                val focusers = remember(pageList.size) { List(pageList.size) { FocusRequester() } }
+                // The page an auto-advance went to: it is not spoken; focus moves to the page instead (D25).
+                var autoPage by remember { mutableIntStateOf(-1) }
+                LaunchedEffect(pager.settledPage) { if (pager.settledPage != autoPage) autoPage = -1 }
+                // A single card's timer that ticked its item moves on to the next unticked one, once per run, and only
+                // while that item's page is still shown.
                 var handled by rememberSaveable { mutableStateOf(tickedTag) }
                 LaunchedEffect(tickedTag) {
                     val tag = tickedTag ?: return@LaunchedEffect
-                    if (tag == handled) return@LaunchedEffect
+                    val target = ExercisePager.advanceAfterTimer(tag, handled, vm.timerItem(tag), day, positions, ticked, pager.currentPage)
                     handled = tag
-                    val (d, p) = vm.timerItem(tag) ?: return@LaunchedEffect
-                    val page = ExercisePager.pageOf(positions, p)
-                    if (d == day && page != null) pager.animateScrollToPage(ExercisePager.advanceTarget(ticked, page))
+                    if (target != null) {
+                        autoPage = target
+                        pager.animateScrollToPage(target)
+                        runCatching { focusers[target].requestFocus() }
+                    }
                 }
                 // A whole-day run on this day: the pager follows its exercise, then shows the summary at the end.
                 val follow = if (runHere) ExercisePager.followRun(positions, chain!!.position, t!!.snapshot.finished) else null
                 LaunchedEffect(follow) { if (follow != null && follow != pager.currentPage) pager.animateScrollToPage(follow) }
                 PagerIndicator(
-                    names, ticked, counts, page = pager.currentPage, settled = pager.settledPage, live = !runHere, compact = viewport < 480.dp,
+                    names, ticked, counts, page = pager.currentPage, settled = pager.settledPage,
+                    live = !runHere && pager.settledPage != autoPage, showMinutes = !runHere, compact = viewport < 480.dp,
                     onGo = { scope.launch { pager.animateScrollToPage(it) } },
                     modifier = Modifier.onSizeChanged { headPx = it.height },
                 )
@@ -221,11 +234,15 @@ internal fun ExercisesTab(
                     pager,
                     // At least 40% of the screen, so a tall head at large fonts still leaves a page to read.
                     Modifier.fillMaxWidth().height((viewport - headDp).coerceAtLeast(viewport * 0.4f)).nestedScroll(collapse),
+                    // The next card peeks in at the right edge, a hint that the pages swipe.
+                    contentPadding = PaddingValues(end = 24.dp),
+                    pageSpacing = 8.dp,
                     key = { pageList.getOrNull(it)?.key ?: "page-$it" },
                     verticalAlignment = Alignment.Top,
                 ) { page ->
                     Column(
-                        Modifier.fillMaxSize().background(TrainerColors.Surface).verticalScroll(rememberScrollState()).padding(bottom = bottom),
+                        Modifier.fillMaxSize().focusRequester(focusers[page]).background(TrainerColors.Surface)
+                            .verticalScroll(rememberScrollState()).padding(bottom = bottom),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         // The advice itself is above the pager; each page says so while it says stop.
@@ -235,7 +252,11 @@ internal fun ExercisesTab(
                                 ItemCard(ui, item, weekColor, onTick = { vm.setTick(item.position, it) }, onEdit = vm::edit, stopActive = stopActive,
                                     onStartTimer = { onStartTimer(item.position) }, wide = wide)
                             }
-                            is ExercisePage.Summary -> SummaryPage(ui.dayDone, names.filterIndexed { i, _ -> !ticked[i] }, vm::toggleDayDone, onLogWent)
+                            is ExercisePage.Summary -> {
+                                val first = ticked.indexOfFirst { !it }
+                                SummaryPage(ui.dayDone, names.filterIndexed { i, _ -> !ticked[i] }, names.getOrNull(first),
+                                    onBack = { scope.launch { pager.animateScrollToPage(first) } }, vm::toggleDayDone, onLogWent)
+                            }
                             null -> Unit
                         }
                     }
@@ -245,32 +266,34 @@ internal fun ExercisesTab(
     }
 }
 
-/** The pages remembered per day, saved as a flat list of day, page pairs. */
-private val PageMapSaver = listSaver<SnapshotStateMap<Int, Int>, Int>(
+/** The pages remembered per programme and day, saved as a flat list of key, page pairs. */
+private val PageMapSaver = listSaver<SnapshotStateMap<String, Int>, Any>(
     save = { m -> m.flatMap { listOf(it.key, it.value) } },
-    restore = { l -> mutableStateMapOf<Int, Int>().apply { l.chunked(2).forEach { (k, v) -> put(k, v) } } },
+    restore = { l -> mutableStateMapOf<String, Int>().apply { l.chunked(2).forEach { (k, v) -> put(k as String, v as Int) } } },
 )
 
 /**
- * "Exercise 3 of 6", "2 done · 4 left", "about 12 min left" between 56dp previous and next buttons, then one segment
- * per exercise (filled once ticked, taller and outlined for the one shown; a tap jumps there). The text is one polite
- * live region that speaks once when a page settles, not when a tick changes the counts, and never during a day run,
- * whose own panel speaks (D23).
+ * "Exercise 3 of 6", "2 done · 4 left", "About 12 min to go" between 56dp previous and next buttons, then one segment
+ * per exercise (filled once ticked, taller and outlined for the one shown; a tap jumps there while each is 48dp wide
+ * and there are at most 6). The text is one polite live region that speaks once when a page settles, not when a tick
+ * changes the counts, and not while [live] is off (a day run, whose panel speaks, D23, or an auto-advance).
+ * [showMinutes] is off during a day run, whose panel owns the time.
  */
 @Composable
 private fun PagerIndicator(
-    names: List<String>, ticked: List<Boolean>, counts: PagerCounts, page: Int, settled: Int, live: Boolean, compact: Boolean,
-    onGo: (Int) -> Unit, modifier: Modifier,
+    names: List<String>, ticked: List<Boolean>, counts: PagerCounts, page: Int, settled: Int, live: Boolean, showMinutes: Boolean,
+    compact: Boolean, onGo: (Int) -> Unit, modifier: Modifier,
 ) {
     val n = names.size
     val summary = page >= n
     val place = if (summary) stringResource(R.string.pager_summary) else stringResource(R.string.pager_place, page + 1, n)
-    val left = if (counts.left == 0 && n > 0) stringResource(R.string.pager_all_done) else stringResource(R.string.pager_counts, counts.done, counts.left)
-    val minutes = if (counts.minutesLeft > 0) stringResource(R.string.pager_minutes_left, counts.minutesLeft) else null
+    val left = if (counts.left == 0 && n > 0) stringResource(R.string.pager_all_done, n) else stringResource(R.string.pager_counts, counts.done, counts.left)
+    val mins = counts.minutesLeft.takeIf { showMinutes && it > 0 }
+    val minutes = mins?.let { stringResource(R.string.pager_minutes_left, it) }
     val announce = (if (settled >= n) stringResource(R.string.pager_announce_summary)
         else stringResource(R.string.pager_announce_place, settled + 1, n, names[settled])) + " " +
         stringResource(R.string.pager_announce_counts, counts.done, counts.left) +
-        (if (counts.minutesLeft > 0) pluralStringResource(R.plurals.pager_announce_minutes, counts.minutesLeft, counts.minutesLeft) else "")
+        (mins?.let { pluralStringResource(R.plurals.pager_announce_minutes, it, it) } ?: "")
     // Live only just after a page settles, so a tick on the same page does not speak the counts again.
     var quiet by remember { mutableIntStateOf(settled) }
     LaunchedEffect(settled) { delay(1_500); quiet = settled }
@@ -292,8 +315,16 @@ private fun PagerIndicator(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 // Landscape (a short screen) runs the three on one line, wrapping when it must.
-                if (compact) Text(listOfNotNull(place, left, minutes).joinToString(" · "), style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                if (compact) Text(
+                    buildAnnotatedString {
+                        withStyle(SpanStyle(fontWeight = FontWeight.Black)) { append(place) }
+                        // The rest in the regular sans: the condensed family is bold whatever the weight.
+                        withStyle(SpanStyle(fontFamily = FontFamily.Default, fontWeight = FontWeight.Normal)) {
+                            listOfNotNull(left, minutes).forEach { append("  ·  "); append(it) }
+                        }
+                    },
+                    style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center,
+                )
                 else {
                     Text(place, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
                     Text(left, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
@@ -305,37 +336,55 @@ private fun PagerIndicator(
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = nextLabel, Modifier.size(36.dp))
             }
         }
-        if (n > 0) Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            names.forEachIndexed { i, name ->
-                val current = i == page
-                val label = stringResource(R.string.pager_segment, i + 1, name) +
-                    (if (ticked[i]) stringResource(R.string.pager_segment_done) else "") +
-                    (if (current) stringResource(R.string.pager_segment_current) else "")
-                val shape = RoundedCornerShape(6.dp)
-                Box(
-                    Modifier.weight(1f).heightIn(min = 48.dp)
-                        .selectable(selected = current, role = Role.Tab) { onGo(i) }
-                        .clearAndSetSemantics { contentDescription = label; selected = current },
-                    contentAlignment = Alignment.Center,
-                ) {
+        if (n > 0) BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
+            // Tap targets only while each segment is 48dp wide and there are at most 6; otherwise the bar is a picture
+            // and swipe or previous/next move between pages.
+            val tappable = n <= 6 && (maxWidth - 4.dp * (n - 1)) / n >= 48.dp
+            Row(
+                Modifier.fillMaxWidth().then(if (tappable) Modifier.selectableGroup() else Modifier.clearAndSetSemantics { }),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                names.forEachIndexed { i, name ->
+                    val current = i == page
+                    val label = stringResource(R.string.pager_segment, i + 1, name) + (if (ticked[i]) stringResource(R.string.pager_segment_done) else "")
+                    val shape = RoundedCornerShape(6.dp)
                     Box(
-                        Modifier.fillMaxWidth().height(if (current) 22.dp else 12.dp)
-                            .then(if (ticked[i]) Modifier.background(TrainerColors.Done, shape) else Modifier.border(1.5.dp, TrainerColors.Outline, shape))
-                            .then(if (current) Modifier.border(3.dp, TrainerColors.Text, shape) else Modifier),
-                    )
+                        Modifier.weight(1f).heightIn(min = if (tappable) 48.dp else 24.dp).then(
+                            if (tappable) Modifier.selectable(selected = current, role = Role.Tab) { onGo(i) }
+                                .clearAndSetSemantics { contentDescription = label; selected = current }
+                            else Modifier,
+                        ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            Modifier.fillMaxWidth().height(if (current) 22.dp else 12.dp)
+                                .then(if (ticked[i]) Modifier.background(TrainerColors.Done, shape) else Modifier.border(1.5.dp, TrainerColors.Outline, shape))
+                                .then(if (current) Modifier.border(3.dp, TrainerColors.Text, shape) else Modifier),
+                        )
+                    }
                 }
             }
         }
     }
 }
 
-/** The page after the last exercise: what is still to do, then Mark day as done (or the done state) and Log how it went. */
+/**
+ * The page after the last exercise: what is still to do, then the buttons. While items are left (and the day is not
+ * done) the filled one goes back to the first unticked exercise and Mark day as done is outlined; otherwise Mark day
+ * as done (or the done state) as before, with Log how it went.
+ */
 @Composable
-private fun SummaryPage(done: Boolean, leftNames: List<String>, onToggle: () -> Unit, onLogWent: () -> Unit) {
+private fun SummaryPage(
+    done: Boolean, leftNames: List<String>, firstLeft: String?, onBack: () -> Unit, onToggle: () -> Unit, onLogWent: () -> Unit,
+) {
     // Done, left and the minutes are in the indicator above, which reads "Day summary" here.
     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (leftNames.isNotEmpty()) Text(stringResource(R.string.pager_summary_left, leftNames.joinToString(", ")), style = MaterialTheme.typography.titleLarge)
-        DoneSection(done, onToggle, onLogWent)
+        if (!done && firstLeft != null) {
+            Button(onClick = onBack, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.pager_back_to, firstLeft)) }
+            OutlinedButton(onClick = onToggle, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.home_mark_done)) }
+            OutlinedButton(onClick = onLogWent, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.home_log_went)) }
+        } else DoneSection(done, onToggle, onLogWent)
     }
 }
 

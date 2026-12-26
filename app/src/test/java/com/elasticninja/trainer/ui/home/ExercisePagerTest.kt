@@ -7,6 +7,7 @@ import com.elasticninja.trainer.model.v2.Mode
 import com.elasticninja.trainer.model.v2.Programme
 import com.elasticninja.trainer.model.v2.Week
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -76,14 +77,35 @@ class ExercisePagerTest {
         assertEquals(PagerCounts(0, 0, 0, 0), ExercisePager.counts(emptyList(), emptyList()))
     }
 
-    @Test fun itemEstimatesAddUpToTheDayRunsAndATestCountsItsCap() {
+    @Test fun minutesToGoMatchTheRunWholeDayButtonWithNothingTicked() {
         val ms = ExercisePager.itemMs(programme, day, Mode.HOME, emptyMap())
         assertEquals(day.items.size, ms.size)
         assertEquals(0L, ms[1]) // text-only
-        assertEquals(120_000L, ms[3]) // "Up to 2 min", no get-ready
+        assertEquals(0L, ms[3]) // a count-up test is not in the run, so it counts 0
         assertTrue(ms[0] > 240_000L) // 4 min plus its get-ready
-        val runMs = DayRun.positions(day).sumOf { ms[it] }
-        val runMinutes = ((runMs + 59_999) / 60_000).toInt()
-        assertEquals(DayRun.minutes(programme, day, Mode.HOME, emptyMap()), runMinutes)
+        for (mode in Mode.entries) {
+            val all = ExercisePager.counts(List(day.items.size) { false }, ExercisePager.itemMs(programme, day, mode, emptyMap()))
+            assertEquals(DayRun.minutes(programme, day, mode, emptyMap()), all.minutesLeft)
+        }
+    }
+
+    @Test fun advancesOnlyForANewRunOnThisDayWhileItsPageIsStillShown() {
+        val positions = listOf(0, 1, 2, 3)
+        val ticked = listOf(false, true, false, false)
+        fun go(tag: String? = "t", handled: String? = null, item: Pair<Int, Int>? = 5 to 1, day: Int = 5, page: Int = 1) =
+            ExercisePager.advanceAfterTimer(tag, handled, item, day, positions, ticked, page)
+        assertEquals(2, go())
+        assertNull(go(tag = null))
+        assertNull(go(handled = "t")) // once per run
+        assertNull(go(item = null)) // a day run, or no run
+        assertNull(go(day = 6)) // the timer was for another day
+        assertNull(go(item = 5 to 9)) // no such item
+        assertNull(go(page = 3)) // the user moved on: stay put
+    }
+
+    @Test fun theButtonSaysAgainOnceARunItemIsTicked() {
+        assertFalse(ExercisePager.runAgain(listOf(0, 2), listOf(false, true, false)))
+        assertTrue(ExercisePager.runAgain(listOf(0, 2), listOf(false, false, true)))
+        assertFalse(ExercisePager.runAgain(emptyList(), listOf(true)))
     }
 }

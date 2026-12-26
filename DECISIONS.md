@@ -365,27 +365,36 @@ Numbered, dated, append-only.
   the week selector, day strip, day head with Home/Gym, the stop advice and Run whole day (or its "off" note), which
   stay outside the pages; the vertical list of cards is gone. The page logic is pure and unit-tested
   (`ExercisePager`); `DayCard`, the slots and the timers are unchanged.
-  - The indicator over the pager reads "Exercise 3 of 6", "2 done · 4 left" and "about 12 min left", between 56dp
-    previous and next buttons (TalkBack users cannot swipe a pager reliably), with one segment per exercise: filled
-    once ticked, taller with a dark outline for the one shown, and a tap jumps there (each segment is a 48dp-tall tab
-    with "Go to exercise N: name", plus ", done" and ", showing"). In landscape the three run on one line. Done and
-    left count every item of the day, as How it went's "N of M exercises ticked" does.
-  - Time left adds up the unticked items with the day run's figures (D22): for each item a day run takes, its
-    get-ready plus its timer's own length, so with nothing ticked it matches the Run whole day button. A count-up test
-    counts its cap (the dose's "up to" time) without a get-ready; rest, pack and text-only items count 0. Rounded up
-    to whole minutes, hidden at 0.
-  - The indicator's text is one polite live region ("Exercise 3 of 6: name. 2 done, 4 left, about 12 minutes left";
+  - The indicator over the pager reads "Exercise 3 of 6", "2 done · 4 left" ("All 6 done") and "About 12 min to go",
+    between 56dp previous and next buttons (TalkBack users cannot swipe a pager reliably), with one segment per
+    exercise: filled once ticked, taller with a dark outline for the one shown. A segment tap jumps there while there
+    are at most 6 and each is at least 48dp wide ("Exercise N: name", plus ", done"); otherwise the bar is a picture,
+    hidden from TalkBack, and swipe or previous/next move. In landscape the three run on one line, the place in bold.
+    Done and left count every item of the day, as How it went's "N of M exercises ticked" does. The next card peeks
+    in at the right edge (24dp end padding, 8dp between pages) as a hint that the pages swipe.
+  - Minutes to go add up the unticked items with the day run's figures (D22): for each item a day run takes, its
+    get-ready plus its timer's own length; count-up tests, rest, pack and text-only items count 0, as the run leaves
+    them out. So with nothing ticked it equals the Run whole day button (a test asserts it). Rounded up to whole
+    minutes, hidden at 0, and hidden during a whole-day run on that day, whose panel owns the time; the run panel's
+    place says what it counts ("Timed 2 of 5", "Next up: timed 2 of 5"), since the run takes only the timed items.
+  - Once any item the run takes is ticked, the button reads "Run whole day again · N timed · M min": the run still
+    starts from its first exercise. Starting from the first unticked one would need a start index through DayChain,
+    its restart, ticks and the estimate; not worth it for this change.
+  - The indicator's text is one polite live region ("Exercise 3 of 6: name. 2 done, 4 left, about 12 minutes to go";
     "Day summary." on the last page). It is live only for 1.5 s after a page settles, so a page change is spoken once
     and a tick on the same page (which updates the counts at once) is not; it is never live during a whole-day run on
-    that day, whose panel is the one that speaks (D23). Checked with TalkBack on the emulator by counting speech
+    that day, whose panel is the one that speaks (D23), nor after an auto-advance, which moves focus to the new page. Checked with TalkBack on the emulator by counting speech
     requests (page change: spoken; tick: nothing), not by ear.
-  - A summary page follows the last exercise: what is still to do, Mark day as done (or the day-done state) and Log
-    how it went, which now shows before the day is done too. Done, left and minutes stay in the indicator above it.
+  - A summary page follows the last exercise: what is still to do, then while items are left (and the day is not
+    done) a filled "Back to <first unticked>" with Mark day as done outlined; otherwise Mark day as done (or the
+    day-done state). Log how it went shows in both, also before the day is done. Done, left and minutes stay in the
+    indicator above it.
   - The page opened: the first unticked item (the summary when all are ticked) when a day is opened from Progress or
     the trail map (D24's fresh Exercises); otherwise the page each day was left on, kept per day in a saveable map
-    (rotation, tab changes and process restore). After a single card's timer ticks its item the pager moves to the
-    next unticked item after it (else the first unticked one, else the summary), once per run and only on that day
-    (`HomeViewModel.timerItem`). While a whole-day run on that day is open the pager follows its exercise, including
+    (rotation, tab changes and process restore), keyed by programme id and day. After a single card's timer ticks its
+    item the pager moves to the next unticked item after it (else the first unticked one, else the summary), once per
+    run, only on that day and only while that item's page is still shown (`ExercisePager.advanceAfterTimer`, with
+    `HomeViewModel.timerItem`). While a whole-day run on that day is open the pager follows its exercise, including
     the get-ready before it, and shows the summary when the run ends (`runDay`).
   - Layout: one vertical scroll holds the head, the indicator and the pager, whose height is the screen less the
     indicator (at least 40% of it). Dragging a page up first scrolls the head away, so the indicator ends up pinned

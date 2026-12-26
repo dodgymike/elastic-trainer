@@ -6,8 +6,8 @@
         <item quantity="other">Run whole day · %1$d timed · %2$d min</item>
     </plurals>
     <string name="dayrun_off">Whole-day run is off today. See the advice above.</string>
-    <string name="dayrun_position">Exercise %1$d of %2$d</string>
-    <string name="dayrun_next_up">Next up: exercise %1$d of %2$d</string>
+    <string name="dayrun_position">Timed %1$d\u00A0of\u00A0%2$d</string>
+    <string name="dayrun_next_up">Next up: timed %1$d\u00A0of\u00A0%2$d</string>
     <string name="dayrun_announce">Exercise %1$d of %2$d: %3$s</string>
     <string name="dayrun_get_ready">Get ready · %1$s</string>
     <string name="dayrun_get_ready_spoken">Get ready, %1$s left</string>
