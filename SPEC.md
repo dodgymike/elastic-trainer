@@ -152,6 +152,8 @@
 - [x] ET-29 · Engine: compile TimerPlan onto SessionEngine, keeping rep counting — engine, P1
   Step labels, isWork, skippable get-ready, trailing easy step, overrides keyed programme:exercise; replaying every timed dose matches. Depends on: ET-23.
   _Proof: ./gradlew testDebugUnitTest --tests '*StepCompilerTest*'_
+- [~] ET-54 · UI: swipe between exercises with done/left and time-left indicator — ui, P1, in progress
+  Owner request 2026-12-26: "I want to swipe between exercises, with an indicator of how much time + number of exercises done and left". On the Exercises tab, the day's exercises become a horizontal pager (one exercise per page) with prev/next buttons for accessibility, a header "Exercise N of M", a done/left count, a segmented progress indicator and about-N-min-left from the unticked exercises. A final page sums up the day (mark done, log how it went). It follows a running whole-day run and moves on after a finished single timer. Depends on: ET-53.
 - [x] ET-42 · UI: timer panel in both styles; retire the old session runner — ui, P1
   Keep-screen-on toggle default on. Depends on: ET-25, ET-35, ET-37.
   _Proof: ./gradlew testDebugUnitTest lintVitalRelease -Phandover.page=<local page>_
