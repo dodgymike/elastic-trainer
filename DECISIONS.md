@@ -17,3 +17,7 @@ Numbered, dated, append-only.
   enforced by a test. Peer agents recommended deciding this before the backend exists.
 - **D6 (2026-12-26) No auto-commit hook** (the agent-harness has one). The user asked for atomic
   commits, and a peer reported that the hook landed unreviewed work.
+- **D7 (2026-12-26) The user's rep-pace and rest choices beat programme values.** Precedence for rest:
+  user override > session item > exercise default (sets/reps/hold stay item > default). Requirement (e)
+  is "allow me to set the rest timing", and the engine agent found that item rest silently overrode
+  the saved setting.

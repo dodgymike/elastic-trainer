@@ -4,7 +4,10 @@ import com.elasticninja.trainer.model.Exercise
 import com.elasticninja.trainer.model.PlannedSession
 import com.elasticninja.trainer.model.TimingOverride
 
-/** Resolves a planned session into PlanItems: item value > user override > exercise default. */
+/**
+ * Resolves a planned session into PlanItems. Sets/reps/hold: item > default.
+ * Rep pace and rest are user choices, so: user override > item > exercise default (D7).
+ */
 object SessionPlanner {
     fun plan(
         session: PlannedSession,
@@ -20,7 +23,7 @@ object SessionPlanner {
             holdSeconds = item.holdSeconds ?: ex.defaultHoldSeconds,
             // SessionItem has no repSeconds, so pace is override > default.
             repSeconds = user?.repSeconds ?: ex.defaultRepSeconds,
-            restSeconds = item.restSeconds ?: user?.restSeconds ?: ex.defaultRestSeconds,
+            restSeconds = user?.restSeconds ?: item.restSeconds ?: ex.defaultRestSeconds,
         )
     }
 }

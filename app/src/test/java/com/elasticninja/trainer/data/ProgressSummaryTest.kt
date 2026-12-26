@@ -72,15 +72,15 @@ class ProgressSummaryTest {
         // override repSeconds 6, rest 60: 2*60 + 60 + 5 = 185 -> 4 min
         val ov = mapOf("a" to TimingOverride(6.0, 60))
         assertEquals(4, ProgressSummary.from(data(overrides = ov), 100).weeks[0].sessions[0].estimatedMinutes)
-        // item beats override: sets 1, reps 5, rest 999 (ignored, single set) -> 5*6+5 = 35s -> 1 min
+        // item sets/reps apply: sets 1, reps 5, single set so no rest -> 5*6+5 = 35s -> 1 min
         val b = TestFixtures.bundle(sessions = listOf(
             PlannedSession("s1", 1, 1, "t", items = listOf(SessionItem("a", sets = 1, reps = 5, restSeconds = 999))),
             PlannedSession("s2", 1, 2, "t", items = listOf(SessionItem("a", sets = 3, reps = 10, restSeconds = 100))),
         ))
         val w = ProgressSummary.from(data(overrides = ov, bundle = b), 100).weeks[0].sessions
         assertEquals(1, w[0].estimatedMinutes)
-        // 3*60 + 100*2 + 5 = 385s -> 7 min
-        assertEquals(7, w[1].estimatedMinutes)
+        // user rest 60 beats item rest 100 (D7): 3*60 + 60*2 + 5 = 305s -> 6 min
+        assertEquals(6, w[1].estimatedMinutes)
     }
 
     @Test fun bundledProgrammeSessionsAreRealisticLength() {

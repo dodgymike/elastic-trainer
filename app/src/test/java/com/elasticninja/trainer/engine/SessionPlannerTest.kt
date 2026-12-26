@@ -30,12 +30,20 @@ class SessionPlannerTest {
         assertEquals(20, item.restSeconds)
     }
 
-    @Test fun sessionItemBeatsUserOverride() {
+    @Test fun sessionItemSetsRepsHoldButUserRestWins() {
         val item = SessionPlanner.plan(
             session(SessionItem("squat", sets = 5, reps = 8, holdSeconds = 40, restSeconds = 90)), exercises,
             mapOf("squat" to TimingOverride(repSeconds = 2.0, restSeconds = 20)),
         ).single()
-        assertEquals(PlanItem(squat, 5, 8, 40, 2.0, 90), item)
+        assertEquals(PlanItem(squat, 5, 8, 40, 2.0, 20), item)
+    }
+
+    @Test fun itemRestUsedWhenUserHasNoRestOverride() {
+        val item = SessionPlanner.plan(
+            session(SessionItem("squat", restSeconds = 90)), exercises,
+            mapOf("squat" to TimingOverride(repSeconds = 2.0)),
+        ).single()
+        assertEquals(90, item.restSeconds)
     }
 
     @Test fun unknownExerciseIdsAreDropped() {

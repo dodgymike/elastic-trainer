@@ -59,7 +59,7 @@ data class ProgressSummary(
                 val ex = byId[item.exerciseId] ?: continue
                 val ov = data.user.overrides[ex.id]
                 val sets = item.sets ?: ex.defaultSets
-                val rest = item.restSeconds ?: ov?.restSeconds ?: ex.defaultRestSeconds
+                val rest = ov?.restSeconds ?: item.restSeconds ?: ex.defaultRestSeconds  // D7
                 val work = when (ex.kind) {
                     ExerciseKind.REPS -> (item.reps ?: ex.defaultReps) * (ov?.repSeconds ?: ex.defaultRepSeconds)
                     ExerciseKind.HOLD -> (item.holdSeconds ?: ex.defaultHoldSeconds).toDouble()
