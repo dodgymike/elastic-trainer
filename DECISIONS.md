@@ -521,10 +521,15 @@ Numbered, dated, append-only.
   - (2026-12-26, owner) Ids from imported plans (`programmeId`, `sessionId`, `exerciseId` of a plan loaded from a file)
     are swapped for stable random ids kept on the phone before upload, since their text is chosen by the plan's
     author; built-in programmes upload their fixed codes. Not yet implemented (its own task).
-  - (2026-12-26, ET-61) Code: `upload/UploadIds.kt`. `UploadPrep.prepare` (via `UploadIdStore.prepare`) swaps ids
-    with `UploadIdMap` ("x-" + 22 base64url chars, per programme) then batches; `ProgrammeOrigin.isBuiltIn` treats a
-    built-in id that any import has used as imported. The table is in noBackupFilesDir/upload/ and "Clear all" deletes it.
-    If the table is undecodable it is quarantined and nothing counts as built in until "Clear all" (fail closed).
+  - (2026-12-26, ET-61) Implements the line above, in `upload/UploadIds.kt`. `UploadPrep.prepare` (via
+    `UploadIdStore.prepare` and `AppContainer.prepareUpload`, the only callers of `toUploadBatches`) swaps ids with
+    `UploadIdMap` ("x-" + 22 base64url chars, per programme), then batches. A result keeps its ids only if its programme
+    is built in, no import has used that id, and its session and every exercise id are known built-in codes of that
+    programme (`BuiltInIds`: the shipped 5-week seed or the generated 28-day plan); otherwise all are swapped, which
+    also covers imports never recorded (older imports, a restore). Every import is recorded before it commits, or is
+    refused. The table is in noBackupFilesDir/upload/; "Clear all" deletes it and marks a loaded import again. An
+    undecodable table is set aside, replaced by a fail-closed flag (nothing built in until "Clear all"), and the
+    set-aside copy, which holds original imported ids, is then deleted.
   - Signing in uploads nothing: a separate "Upload my results" switch in Settings, off by default, turns uploads on.
   - Results queued for a signed-out account, or one the server reports deleted, stay on the phone 30 days, then
     are wiped (at once when the server says the account is gone).

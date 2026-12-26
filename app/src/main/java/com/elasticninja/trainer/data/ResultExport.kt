@@ -90,7 +90,10 @@ object ResultExport {
         return UploadPlan(batches, rejected)
     }
 
-    /** Test/export only (keep-list shape, no local checks); upload code must use [toUploadBatches]. */
+    /**
+     * Test/export only (keep-list shape, no local checks). Upload code must use UploadPrep.prepare (via
+     * AppContainer.prepareUpload), which swaps imported ids before calling [toUploadBatches] (D28).
+     */
     fun toUploadJson(results: List<SessionResult>): String = JsonArray(results.map(::resultJson)).toString()
 
     private fun body(objects: List<JsonObject>): String = JsonObject(mapOf("results" to JsonArray(objects))).toString()

@@ -5,7 +5,9 @@ import com.elasticninja.trainer.data.AtomicFiles
 import com.elasticninja.trainer.data.FileOps
 import com.elasticninja.trainer.data.RealFileOps
 import com.elasticninja.trainer.data.ResultExport
+import com.elasticninja.trainer.model.ProgrammeBundle
 import com.elasticninja.trainer.model.SessionResult
+import com.elasticninja.trainer.model.v2.Programme
 import java.io.File
 import java.security.SecureRandom
 import java.util.Base64
@@ -16,22 +18,48 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 
 /**
- * Which programmes upload their own ids (D28): only built-in ones ([builtInIds]) that no imported plan has ever used.
- * An import may reuse a built-in id (the validator allows any plain id), so [importedIds] wins. Without an intact
- * record of imported ids ([recordIntact] false) nothing counts as built in: fail closed.
+ * Which results upload their own ids (D28). [knownIds] maps each built-in programme id to every session and exercise
+ * id that programme itself produces ([BuiltInIds]). A result keeps its ids only when its programme is built in, no
+ * imported plan has used that id ([importedIds]), and its session and every exercise id are known codes of that
+ * programme; anything else is swapped, so an import that reused a built-in id cannot leak even if it was never recorded.
+ * Without an intact record of imported ids ([recordIntact] false) nothing counts as built in: fail closed.
  */
 class ProgrammeOrigin(
-    private val builtInIds: Set<String>,
+    private val knownIds: Map<String, Set<String>>,
     private val importedIds: Set<String>,
     private val recordIntact: Boolean = true,
 ) {
-    fun isBuiltIn(programmeId: String): Boolean = recordIntact && programmeId in builtInIds && programmeId !in importedIds
+    fun isBuiltIn(programmeId: String): Boolean = recordIntact && programmeId in knownIds && programmeId !in importedIds
+
+    fun isBuiltIn(r: SessionResult): Boolean {
+        if (!isBuiltIn(r.programmeId)) return false
+        val known = knownIds.getValue(r.programmeId)
+        return r.sessionId in known && r.exercises.all { it.exerciseId in known }
+    }
 
     companion object {
         /** From the saved [table] plus [alsoImported] (e.g. the current v1 bundle when it came from an import). */
-        fun of(builtInIds: Set<String>, table: UploadIdTable, alsoImported: Set<String> = emptySet()) =
-            ProgrammeOrigin(builtInIds, table.imported + alsoImported, recordIntact = !table.recordLost)
+        fun of(knownIds: Map<String, Set<String>>, table: UploadIdTable, alsoImported: Set<String> = emptySet()) =
+            ProgrammeOrigin(knownIds, table.imported + alsoImported, recordIntact = !table.recordLost)
     }
+}
+
+/** The session and exercise ids a built-in programme's own results carry (see TimerResults and TimerPanelModel). */
+object BuiltInIds {
+    /** TimerResults.TIMER_SESSION: a timer run with neither group nor exercise. */
+    const val TIMER_SESSION = "timer"
+
+    /** The shipped 5-week seed (never the current bundle, which may be imported): its sessions and exercises. */
+    fun v1(seed: ProgrammeBundle): Set<String> =
+        seed.programme.sessions.map { it.id }.toSet() + seed.exercises.map { it.id } + TIMER_SESSION
+
+    /** The generated designer programme: exercise keys and the "day<index>.item<position>" group ids of its items. */
+    fun designer(p: Programme): Set<String> =
+        p.exercises.keys + p.days.flatMap { d -> d.items.map { it.exerciseKey } + d.items.indices.map { groupId(d.index, it) } } +
+            TIMER_SESSION
+
+    /** Same format as TimerPanelModel.groupId (pinned by a test). */
+    fun groupId(dayIndex: Int, position: Int) = "day$dayIndex.item$position"
 }
 
 /** The phone-only table: programme ids seen as imported, and per imported programme its id swaps. */
@@ -97,7 +125,7 @@ fun randomUploadId(): String {
 object UploadPrep {
     /** Swaps imported ids through [ids] (save [UploadIdMap.table] if changed, before sending), then batches. */
     fun prepare(results: List<SessionResult>, ids: UploadIdMap, origin: ProgrammeOrigin, nowMs: Long): ResultExport.UploadPlan =
-        ResultExport.toUploadBatches(results.map { ids.map(it, origin.isBuiltIn(it.programmeId)) }, nowMs)
+        ResultExport.toUploadBatches(results.map { ids.map(it, origin.isBuiltIn(it)) }, nowMs)
 }
 
 /**
@@ -152,7 +180,8 @@ class UploadIdStore(
         if (decoded != null) return decoded
         AtomicFiles.quarantine(file, quarantineDir, nowMs())
         if (file.exists()) throw java.io.IOException("Upload id table could not be set aside")
-        return UploadIdTable(recordLost = true).also { write(it) }
+        // The flag now carries the fail-closed state; the set-aside copy holds original imported ids, so it goes.
+        return UploadIdTable(recordLost = true).also { write(it); quarantined().forEach { f -> files.delete(f) } }
     }
 
     private fun quarantined(): List<File> =

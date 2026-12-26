@@ -3,6 +3,7 @@ package com.elasticninja.trainer
 import android.app.Application
 import android.content.Context
 import android.util.Log
+import com.elasticninja.trainer.data.AppJson
 import com.elasticninja.trainer.data.FileTrainerRepository
 import com.elasticninja.trainer.data.ProgrammeCatalog
 import com.elasticninja.trainer.data.ProgrammeStore
@@ -13,10 +14,12 @@ import com.elasticninja.trainer.data.TrainerRepository
 import com.elasticninja.trainer.data.clearAllProgress
 import com.elasticninja.trainer.data.handover.AssetProgrammeSource
 import com.elasticninja.trainer.data.handover.LoadedProgramme
+import com.elasticninja.trainer.model.ProgrammeBundle
 import com.elasticninja.trainer.model.SessionResult
 import com.elasticninja.trainer.timer.TimerHub
 import com.elasticninja.trainer.upload.OutboxStore
 import com.elasticninja.trainer.upload.UploadSettingsStore
+import com.elasticninja.trainer.upload.BuiltInIds
 import com.elasticninja.trainer.upload.ProgrammeOrigin
 import com.elasticninja.trainer.upload.UploadIdStore
 import java.io.File
@@ -48,10 +51,17 @@ class AppContainer(context: Context) {
 
     val todayEpochDay: () -> Long = { LocalDate.now().toEpochDay() }
 
+    /** Random ids for imported plans' ids before upload (D28); phone-only, so outside backed-up storage. */
+    val uploadIds = UploadIdStore(UploadIdStore.location(app.noBackupFilesDir, app.filesDir))
+
+    private fun seedText(): String = app.assets.open(FileTrainerRepository.SEED_ASSET).bufferedReader().use { it.readText() }
+
+    /** Every import is recorded in [uploadIds] before it commits, so its ids never upload raw (D28). */
     val repository: TrainerRepository = FileTrainerRepository(
         dir = app.filesDir,
-        seedJson = { app.assets.open(FileTrainerRepository.SEED_ASSET).bufferedReader().use { it.readText() } },
+        seedJson = ::seedText,
         todayEpochDay = todayEpochDay,
+        recordImport = uploadIds::markImported,
     )
 
     /** Selection and per-programme v2 progress (D14). */
@@ -63,18 +73,20 @@ class AppContainer(context: Context) {
     /** The "Upload my results" choice and the account it was given for, also under noBackupFilesDir (D29). */
     val uploadSettings = UploadSettingsStore(UploadSettingsStore.location(app.noBackupFilesDir, app.filesDir))
 
-    /** Random ids for imported plans' ids before upload (D28); phone-only, so outside backed-up storage. */
-    val uploadIds = UploadIdStore(UploadIdStore.location(app.noBackupFilesDir, app.filesDir))
-
     /**
-     * Upload bodies for [results] with imported plans' ids swapped (D28). Built in: the 28-day and 5-week plans, unless
-     * an imported plan has used the id (recorded, or the current v1 bundle when it came from an import).
+     * Upload bodies for [results] with imported plans' ids swapped (D28). Built in: results of the 28-day and 5-week
+     * plans whose ids are all those plans' own codes, unless an imported plan has used the programme id (recorded, or
+     * the current v1 bundle when it came from an import).
      */
     suspend fun prepareUpload(results: List<SessionResult>, nowMs: Long): ResultExport.UploadPlan {
         val data = repository.data.filterNotNull().first()
         val current = setOfNotNull(data.bundle.programme.id.takeIf { data.user.importId.isNotEmpty() })
-        val builtIn = withContext(Dispatchers.IO) { setOfNotNull(designer?.programme?.id, ProgrammeCatalog.FIVE_WEEK_ID) }
-        return uploadIds.prepare(results, { ProgrammeOrigin.of(builtIn, it, current) }, nowMs)
+        val known = withContext(Dispatchers.IO) {
+            val seed = AppJson.decodeFromString(ProgrammeBundle.serializer(), seedText())
+            val v1 = mapOf(seed.programme.id to BuiltInIds.v1(seed))
+            designer?.programme?.let { mapOf(it.id to BuiltInIds.designer(it)) + v1 } ?: v1
+        }
+        return uploadIds.prepare(results, { ProgrammeOrigin.of(known, it, current) }, nowMs)
     }
 
     /** The 28-day designer programme, or null in a build without the handover (then only the 5-week plan exists). */
@@ -115,12 +127,6 @@ class AppContainer(context: Context) {
         if (collecting.compareAndSet(false, true)) {
             timerResults.collect(scope, TimerHub.pendingResults, TimerHub::acknowledge, TimerHub.pendingRestOverrides, TimerHub::acknowledgeRest,
                 TimerHub.pendingPaceOverrides, TimerHub::acknowledgePace)
-            // Every imported plan's id is recorded, so a later import cannot make its results count as built in.
-            scope.launch {
-                repository.data.filterNotNull().collect { d ->
-                    if (d.user.importId.isNotEmpty()) runCatching { uploadIds.markImported(d.bundle.programme.id) }
-                }
-            }
         }
         if (!loadStarted.compareAndSet(false, true)) return
         scope.launch {

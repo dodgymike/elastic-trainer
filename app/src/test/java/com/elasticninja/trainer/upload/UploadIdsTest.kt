@@ -11,6 +11,9 @@ import com.elasticninja.trainer.data.clearAllProgress
 import com.elasticninja.trainer.model.ExerciseLog
 import com.elasticninja.trainer.model.ProgrammeBundle
 import com.elasticninja.trainer.model.SessionResult
+import com.elasticninja.trainer.model.v2.Day
+import com.elasticninja.trainer.model.v2.Item
+import com.elasticninja.trainer.model.v2.Week
 import java.io.File
 import kotlin.io.path.createTempDirectory
 import kotlinx.coroutines.test.runTest
@@ -21,7 +24,8 @@ import org.junit.Test
 class UploadIdsTest {
     private val now = 1_767_000_000_000L
     private val dir: File = createTempDirectory("uploadids").toFile()
-    private val builtIn = setOf("d28", ProgrammeCatalog.FIVE_WEEK_ID)
+    private val seed = AppJson.decodeFromString(ProgrammeBundle.serializer(), TestFixtures.seedText)
+    private val builtIn = mapOf("d28" to setOf("day-1", "e1", "e2"), ProgrammeCatalog.FIVE_WEEK_ID to BuiltInIds.v1(seed))
     private val contract = Regex("^[A-Za-z0-9._:-]{1,64}$")
     private val format = Regex("^x-[A-Za-z0-9_-]{22}$")
 
@@ -155,7 +159,7 @@ class UploadIdsTest {
 
     @Test fun aLostRecordMakesNothingBuiltIn() {
         val lost = ProgrammeOrigin.of(builtIn, UploadIdTable(recordLost = true))
-        builtIn.forEach { assertFalse(it, lost.isBuiltIn(it)) }
+        builtIn.keys.forEach { assertFalse(it, lost.isBuiltIn(it)) }
         assertTrue(ProgrammeOrigin.of(builtIn, UploadIdTable()).isBuiltIn("d28"))
         assertFalse(ProgrammeOrigin.of(builtIn, UploadIdTable(), setOf("d28")).isBuiltIn("d28"))
     }
@@ -167,7 +171,7 @@ class UploadIdsTest {
         val origin = { t: UploadIdTable -> ProgrammeOrigin.of(builtIn, t) }
         val body = store.prepare(listOf(builtInResult), origin, now).batches.single().body
         listOf("d28", "day-1", "e1").forEach { assertFalse(it, body.contains("\"$it\"")) }
-        assertEquals(listOf("${UploadIdStore.FILE}.corrupt-42"), quarantined())
+        assertEquals("the set-aside copy goes once the flag is saved", emptyList<String>(), quarantined())
         assertTrue("still lost after a reload", UploadIdStore(tableFile).table().recordLost)
         assertTrue(store.clear())
         assertEquals(emptyList<String>(), quarantined())
@@ -179,7 +183,18 @@ class UploadIdsTest {
         tableFile.parentFile.mkdirs()
         tableFile.writeText(" ".repeat((UploadIdStore.MAX_FILE_BYTES + 1).toInt()))
         assertTrue(UploadIdStore(tableFile).table().recordLost)
+        assertEquals(emptyList<String>(), quarantined())
+    }
+
+    @Test fun theSetAsideCopyStaysWhenTheFlagCannotBeSaved() = runTest {
+        tableFile.parentFile.mkdirs()
+        tableFile.writeText("{not json")
+        val ops = object : FileOps by RealFileOps {
+            override fun writeSynced(file: File, text: String) = throw java.io.IOException("read-only")
+        }
+        assertTrue(runCatching { UploadIdStore(tableFile, ops).table() }.exceptionOrNull() is java.io.IOException)
         assertEquals(1, quarantined().size)
+        assertTrue(UploadIdStore(tableFile).table().recordLost)
     }
 
     @Test fun aSetAsideCopyWithoutANewTableStillCountsAsLost() = runTest {
@@ -201,5 +216,117 @@ class UploadIdsTest {
         assertTrue(tableFile.exists())
         assertEquals(emptyList<String>(), quarantined())
         assertEquals(setOf("d28"), UploadIdStore(tableFile).table().imported)
+    }
+
+    // --- review round: built in only for known ids; imports recorded before they commit ---
+
+    private fun bodyOf(r: List<SessionResult>, origin: ProgrammeOrigin) =
+        UploadPrep.prepare(r, UploadIdMap(), origin, now).batches.joinToString("") { it.body }
+
+    @Test fun unknownIdsUnderABuiltInProgrammeAreSwappedWithAnEmptyTable() {
+        val origin = ProgrammeOrigin.of(builtIn, UploadIdTable())
+        val r = result("r1", ProgrammeCatalog.FIVE_WEEK_ID, "author-session", "squat", "author-exercise")
+        assertFalse(origin.isBuiltIn(r))
+        val body = bodyOf(listOf(r), origin)
+        listOf(ProgrammeCatalog.FIVE_WEEK_ID, "author-session", "author-exercise", "squat").forEach {
+            assertFalse(it, body.contains("\"$it\""))
+        }
+        val own = result("r2", ProgrammeCatalog.FIVE_WEEK_ID, "w1d1", "squat", "plank")
+        assertTrue(origin.isBuiltIn(own))
+        assertTrue(bodyOf(listOf(own), origin).contains("\"exerciseId\":\"plank\""))
+    }
+
+    /** A restore brings back user.json (old import results) but never the table, which is in noBackupFilesDir. */
+    @Test fun restoredImportResultsWithoutATableAreSwapped() = runTest {
+        val files = File(dir, "files")
+        val imported = AppJson.decodeFromString(ProgrammeBundle.serializer(), File("../docs/examples/quick-test.json").readText())
+        val reused = imported.copy(programme = imported.programme.copy(id = ProgrammeCatalog.FIVE_WEEK_ID))
+        val repo = FileTrainerRepository(files, { TestFixtures.seedText }, { 20000L })
+        repo.load()
+        assertTrue(repo.importBundle(AppJson.encodeToString(ProgrammeBundle.serializer(), reused)) is com.elasticninja.trainer.data.ImportResult.Ok)
+        val p = reused.programme
+        p.sessions.forEachIndexed { i, s -> repo.recordResult(result("res-$i", p.id, s.id, *s.items.map { it.exerciseId }.toTypedArray())) }
+        // New phone: the same user.json, no table, and the import is not counted as current (the unrecorded case).
+        val restored = FileTrainerRepository(files, { TestFixtures.seedText }, { 20000L })
+        restored.load()
+        val results = restored.data.value!!.user.results
+        assertEquals(p.sessions.size, results.size)
+        val store = UploadIdStore(File(File(dir, "new-phone"), UploadIdStore.FILE))
+        val body = store.prepare(results, { ProgrammeOrigin.of(builtIn, it) }, now).batches.joinToString("") { it.body }
+        results.flatMap(::ids).toSet().forEach { assertFalse(it, body.contains("\"$it\"")) }
+        assertEquals(results.map { it.id }.toSet(), Regex("res-\\d+").findAll(body).map { it.value }.toSet())
+    }
+
+    @Test fun anImportIsRecordedBeforeItCommits() = runTest {
+        val store = UploadIdStore(tableFile)
+        val repo = FileTrainerRepository(File(dir, "files"), { TestFixtures.seedText }, { 20000L }, recordImport = store::markImported)
+        repo.load()
+        assertTrue(repo.importBundle(File("../docs/examples/small-plan.json").readText()) is com.elasticninja.trainer.data.ImportResult.Ok)
+        assertEquals(setOf("my-plan"), store.table().imported)
+    }
+
+    @Test fun anImportIsRefusedWhenItCannotBeRecorded() = runTest {
+        val repo = FileTrainerRepository(File(dir, "files"), { TestFixtures.seedText }, { 20000L },
+            recordImport = { throw java.io.IOException("disk full") })
+        repo.load()
+        val before = repo.data.value
+        val r = repo.importBundle(File("../docs/examples/small-plan.json").readText())
+        assertTrue(r is com.elasticninja.trainer.data.ImportResult.Invalid)
+        assertEquals(before, repo.data.value)
+        assertEquals(ProgrammeCatalog.FIVE_WEEK_ID, FileTrainerRepository(File(dir, "files"), { TestFixtures.seedText }, { 20000L })
+            .also { it.load() }.data.value!!.bundle.programme.id)
+    }
+
+    @Test fun clearAllMarksTheLoadedImportAgain() = runTest {
+        val files = File(dir, "files")
+        val ids = UploadIdStore(tableFile)
+        val repo = FileTrainerRepository(files, { TestFixtures.seedText }, { 20000L }, recordImport = ids::markImported)
+        repo.load()
+        repo.importBundle(File("../docs/examples/small-plan.json").readText())
+        val store = ProgrammeStore(File(files, "programmes"), root = files)
+        assertTrue(clearAllProgress(store, repo, confirm = true, uploadIds = ids))
+        assertEquals(setOf("my-plan"), ids.table().imported)
+    }
+
+    @Test fun clearAllFailsWhenTheLoadedImportCannotBeMarkedAgain() = runTest {
+        val files = File(dir, "files")
+        val writes = java.util.concurrent.atomic.AtomicBoolean(true)
+        val ops = object : FileOps by RealFileOps {
+            override fun writeSynced(file: File, text: String) {
+                if (!writes.get()) throw java.io.IOException("read-only")
+                RealFileOps.writeSynced(file, text)
+            }
+        }
+        val ids = UploadIdStore(tableFile, ops)
+        val repo = FileTrainerRepository(files, { TestFixtures.seedText }, { 20000L }, recordImport = ids::markImported)
+        repo.load()
+        repo.importBundle(File("../docs/examples/small-plan.json").readText())
+        writes.set(false)
+        val store = ProgrammeStore(File(files, "programmes"), root = files)
+        assertFalse(clearAllProgress(store, repo, confirm = true, uploadIds = ids))
+    }
+
+    @Test fun builtInIdsMatchTheAppsOwnFormats() {
+        assertEquals(com.elasticninja.trainer.data.TimerResults.TIMER_SESSION, BuiltInIds.TIMER_SESSION)
+        assertEquals("day3.item2", BuiltInIds.groupId(3, 2))
+        val panel = File("src/main/java/com/elasticninja/trainer/ui/home/TimerPanelModel.kt").readText()
+        assertTrue(panel.contains("val groupId: String get() = \"day\$dayIndex.item\$position\""))
+        assertTrue(BuiltInIds.v1(seed).containsAll(seed.programme.sessions.map { it.id } + seed.exercises.map { it.id }))
+    }
+
+    @Test fun designerKnownIdsAreItsExerciseKeysAndGroupIds() {
+        val ex = com.elasticninja.trainer.model.v2.Exercise(key = "k1", kind = "reps", name = "n", howTo = "h")
+        val p = com.elasticninja.trainer.model.v2.Programme("d28", "t", listOf(Week("w", days = listOf(
+            Day(0, "d", 10, false, listOf(Item("k1", "3x10"), Item("k2", "30s"))),
+        ))), mapOf("k1" to ex))
+        assertEquals(setOf("k1", "k2", "day0.item0", "day0.item1", BuiltInIds.TIMER_SESSION), BuiltInIds.designer(p))
+    }
+
+    /** Only UploadIds.kt may build upload bodies, so no caller can skip the id swap (D28). */
+    @Test fun onlyUploadIdsCallsToUploadBatches() {
+        val call = Regex("""(?<!fun )\btoUploadBatches\(""")
+        val callers = File("src/main/java").walkTopDown().filter { it.isFile && it.extension == "kt" }
+            .filter { call.containsMatchIn(it.readText()) }.map { it.name }.toList()
+        assertEquals(listOf("UploadIds.kt"), callers)
     }
 }
