@@ -1,0 +1,5 @@
+* text=auto
+AGENT_LOG.md merge=union
+DECISIONS.md merge=union
+*.png binary
+*.jar binary

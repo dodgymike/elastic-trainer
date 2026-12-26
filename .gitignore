@@ -1,0 +1,23 @@
+# Gradle / Android
+.gradle/
+build/
+/app/build/
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.keystore
+*.jks
+# IDE
+.idea/
+*.iml
+.DS_Store
+# Agents
+.claude/worktrees/
+.claude/settings.local.json
+scratch/
+.spec-credentials.json
+.spec-token-cache.json
+.spec-keeper/

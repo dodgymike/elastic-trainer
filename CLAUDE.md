@@ -1,0 +1,63 @@
+# elastic-trainer — Development Protocol
+
+Native Android app (Kotlin + Jetpack Compose) that helps ordinary people train for a
+specific sport or event (example: 5 weeks to get ready for a week of snowboarding).
+A backend for uploading results comes later; see "Upload keep-list" below.
+
+Adapted from `~/source/agent-harness` (software pack only: no AWS/Miro/PCB/slides).
+`AGENTS.md` is a pointer to this file.
+
+## Build / test / run
+
+```
+export ANDROID_HOME=/opt/homebrew/share/android-commandlinetools
+export JAVA_HOME=$(/usr/libexec/java_home -v 17 2>/dev/null || echo /opt/homebrew/opt/openjdk@17)
+./gradlew testDebugUnitTest          # JVM unit tests (engine, repository, export)
+./gradlew assembleDebug              # build APK
+scripts/emulator.sh                  # boot the 'trainer' AVD headless
+scripts/install-run.sh               # install + launch on the running emulator
+scripts/screenshot.sh <name>         # save docs/screenshots/<name>.png
+```
+
+## Architecture (one module, `app/`)
+
+- `model/` — serializable domain types: `Exercise`, `Programme`, `PlannedSession`, `SessionResult`.
+- `data/` — `TrainerRepository`: JSON files in app storage (atomic write). Seeds the bundled
+  programme from `assets/programmes/` on first run; imports user JSON via the system file picker.
+- `engine/` — `SessionEngine`: a PURE state machine (no Android imports) driving
+  ready → work (reps counted at the rep interval, or timed hold) → rest → next set/exercise.
+  Time is injected, so it is unit-tested without clocks.
+- `audio/` — `Speaker` wraps Android `TextToSpeech` for counting reps out loud.
+- `ui/` — Compose screens: `progress/` (programme + progress in one view), `session/` (runner).
+
+## Agent chain (for code changes)
+
+planner (large requests only) → implementer → test-engineer → reviewer + security in parallel
+(+ ui-reviewer for screens/copy) → documentation. Agents are in `.claude/agents/`.
+Skipping a gate needs a one-line justification in `AGENT_LOG.md`.
+Pass an explicit model: sonnet for mechanical/tests/docs, opus for review/security/design.
+
+## Rules
+
+- Task state lives on the **cloud Spec Server** (project `elastic-trainer`). `SPEC.md` is a GENERATED
+  mirror (`scripts/spec.sh mirror`); never hand-edit it. Only **spec-keeper** changes task state:
+  `scripts/spec.sh start|complete|note|claim`. `scripts/spec-cloud.sh` is the authed curl shim.
+  Credentials: `.spec-keeper/elastic-trainer.json` (owner-only, gitignored). NEVER print, log or commit it.
+  POST/PATCH need a JSON Content-Type (the shim adds it). Never call `/import`: it silently overwrites.
+- One task → one atomic commit. Subject: imperative, names the area
+  (`Engine: count reps at configurable interval`). The body says why and which tests ran (with pass count).
+  Footer: `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
+- Work on a feature branch, not `main`. Stage explicit paths; never `git commit -a`.
+- NEVER `git stash` (shared-tree hazard across agents). Use `git worktree` or `git show HEAD:path`.
+- No auto-commit hooks: they land unreviewed work.
+- Run the unit suite before every commit; add a regression test with every bug fix.
+- Verify UI changes on the emulator with a screenshot (`docs/screenshots/`), not by assumption.
+- Report the denominator ("12 of 12 tests passed"), never just "no errors".
+- Comments: 1–3 lines. Rationale goes in `DECISIONS.md` (numbered D1, D2…, dated).
+- Never commit secrets, keystores, `local.properties`, or personal data.
+
+## Upload keep-list (privacy, for the future backend)
+
+Only the fields listed in `ResultExport.UPLOAD_FIELDS` may leave the device. A test asserts
+that the export contains exactly those fields. Adding a field needs a DECISIONS.md entry.
+No names, emails, location, device identifiers or free-text notes in the upload.
