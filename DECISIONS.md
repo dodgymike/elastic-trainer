@@ -489,3 +489,14 @@ Numbered, dated, append-only.
     advice is at the top" notice; "Show me" scrolls the head back and focuses the advice, so `ExercisesRow` and its
     computed row index are gone (the advice is always in the head).
   - Debug preview: `--ei page N` opens that page of the first day shown, until a day is opened afresh.
+
+- **D28 (2026-12-26) Backend decisions from the owner (ET-58).** Given by the owner directly in the Android session.
+  - Hosting: AWS eu-west-1 (Go on Lambda, API Gateway, DynamoDB, KMS, Terraform), designed in `backend/DESIGN.md`.
+  - Retention: accounts unused for 24 months are deleted; deleted data can remain in backups for up to 7 days.
+  - The backend stores a keyed hash (HMAC with its KMS key) of the Google `sub`, never the plain value. Google
+    also sends email, name and picture in the ID token; the backend and the app discard them.
+  - `resultId` (= `SessionResult.id`, a random id set once at save) joins the upload as its idempotency key, because
+    `sessionId` repeats across workouts. Owner-approved; the keep-list change and its test land with ET-20.
+  - Signing in uploads nothing: a separate "Upload my results" switch in Settings, off by default, turns uploads on.
+  - Results queued for a signed-out account, or one the server reports deleted, stay on the phone 30 days, then
+    are wiped (at once when the server says the account is gone).
