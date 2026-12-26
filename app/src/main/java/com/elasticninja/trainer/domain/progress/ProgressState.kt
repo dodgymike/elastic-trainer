@@ -20,6 +20,12 @@ data class ProgressState(
     val startDate: String = "",
     /** Day index -> ([weightKey] -> logged weight or reps), for "Last time". */
     val weights: Map<Int, Map<String, String>> = emptyMap(),
+    /** Results key -> [start, halfway, finish] as entered text ("" = blank), like the page. See [TestScores]. */
+    val tests: Map<String, List<String>> = emptyMap(),
+    /** Ticked positions in [com.elasticninja.trainer.model.v2.Programme.ownAchievements]. */
+    val own: Set<Int> = emptySet(),
+    /** User-added achievements, in the order added. See [Achievements.addCustom]. */
+    val custom: List<CustomAchievement> = emptyList(),
 ) {
     /**
      * The parsed start date; a getter, so it is never serialized. An impossible date (month 13, Feb 30) reads as
@@ -39,3 +45,7 @@ data class ProgressState(
             if (!ISO_DATE.matches(s)) null else try { LocalDate.parse(s) } catch (e: DateTimeParseException) { null }
     }
 }
+
+/** One user-added achievement: its text and whether it is ticked. */
+@Serializable
+data class CustomAchievement(val text: String = "", val on: Boolean = false)
