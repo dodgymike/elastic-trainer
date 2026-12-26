@@ -305,7 +305,7 @@ private fun WeekHeader(week: WeekProgress, current: Boolean, totalWeeks: Int) {
         )
         if (current) {
             Spacer(Modifier.width(8.dp))
-            Badge("This week", TrainerColors.Accent)
+            Badge("This week", TrainerColors.AccentFill)
         }
         Spacer(Modifier.weight(1f))
         Text("$doneCount / ${week.sessions.size} done", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -335,7 +335,7 @@ private fun SessionRow(sp: SessionProgress, current: Boolean, onClick: () -> Uni
             when {
                 sp.done -> Icon(Icons.Filled.CheckCircle, contentDescription = "Done", tint = TrainerColors.Success,
                     modifier = Modifier.size(32.dp))
-                sp.isNext -> Badge("Next", TrainerColors.Accent)
+                sp.isNext -> Badge("Next", TrainerColors.AccentFill)
             }
         }
     }
