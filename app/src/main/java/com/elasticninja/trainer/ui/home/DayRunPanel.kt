@@ -116,7 +116,7 @@ fun DayRunPanel(timer: TimerState, keepScreenOn: Boolean, modifier: Modifier = M
             .then(if (ui.paused) Modifier.border(3.dp, BarFill, RoundedCornerShape(12.dp)) else Modifier)
             .semantics { paneTitle = region }
             .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(if (landscape) 4.dp else 8.dp),
     ) {
         Row(verticalAlignment = Alignment.Top) {
             // The run's one live region: the place and name, announced once per exercise (never per second).
@@ -143,7 +143,9 @@ fun DayRunPanel(timer: TimerState, keepScreenOn: Boolean, modifier: Modifier = M
         if (landscape) {
             Row(Modifier.weight(1f, fill = false).padding(end = 12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 HintedScrollColumn(Modifier.weight(1f)) {
-                    Figures(ui, compact) { PanelFigure(frames, timer, it) }
+                    // 4dp, not the hint column's 8dp (and 4dp under the header): the time left then clears the fade at
+                    // font 2.0 on a 360dp-tall screen (ET-60).
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) { Figures(ui, compact) { PanelFigure(frames, timer, it) } }
                 }
                 HintedScrollColumn(Modifier.weight(1f)) {
                     if (ui.phase == DayRunPhase.EXERCISE) key(ui.number) { Adjusters(item) }
@@ -218,8 +220,9 @@ private fun ColumnScope.Figures(ui: DayRunUi, compact: Boolean, figure: @Composa
         DayRunPhase.EXERCISE -> ExerciseFigure(ui, color)
     }
     Bar(ui.progress)
-    ui.tip?.let { Text(it, color = OnInk, style = MaterialTheme.typography.bodyLarge) }
+    // Time left above the tip, so it shows without scrolling in compact landscape (ET-60); the tip may scroll.
     TotalsWithFigure(compact, { Session(ui, compact) }, figure)
+    ui.tip?.let { Text(it, color = OnInk, style = MaterialTheme.typography.bodyLarge) }
 }
 
 /** The big figure (rep or seconds left) and the step line, without a live region of its own. */
@@ -246,30 +249,34 @@ private fun ExerciseFigure(ui: DayRunUi, color: androidx.compose.ui.graphics.Col
     }
 }
 
-/** The whole session's time: two figures, or one line with large fonts and in landscape. Read as one sentence. */
+/** The whole session's time: "About 14:10 left" leads, "0:03 done" under it, smaller and muted. Read as one phrase. */
 @Composable
 private fun Session(ui: DayRunUi, compact: Boolean) {
     val (done, left) = DayRunPanelModel.sessionClocks(ui)
-    val spoken = stringResource(R.string.dayrun_session_spoken, ui.number, ui.count, done, left)
-    if (compact) {
+    val spoken = stringResource(R.string.dayrun_time_spoken, spokenSpan(ui.leftSeconds), spokenSpan(ui.sessionSeconds))
+    // Not a live region: the description is read when focused, never as the clock ticks.
+    Column(Modifier.clearAndSetSemantics { contentDescription = spoken }) {
         Text(
-            stringResource(R.string.dayrun_session_line, done, left), Modifier.clearAndSetSemantics { contentDescription = spoken },
-            color = OnInk, style = MaterialTheme.typography.titleMedium,
+            stringResource(R.string.dayrun_left, left), color = OnInk,
+            style = if (compact) MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold) else TrainerType.Stat,
         )
-        return
-    }
-    // Like the single panel's totals: short labels and bare clocks on one line each, so they fit beside the figure.
-    Row(Modifier.clearAndSetSemantics { contentDescription = spoken }, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-        Column {
-            Text(stringResource(R.string.dayrun_session), color = OnInkMuted, style = MaterialTheme.typography.labelLarge)
-            Text(done, color = OnInk, style = TrainerType.Stat, maxLines = 1, softWrap = false)
-        }
-        Column {
-            Text(stringResource(R.string.dayrun_about), color = OnInkMuted, style = MaterialTheme.typography.labelLarge)
-            Text(left, color = OnInk, style = TrainerType.Stat, maxLines = 1, softWrap = false)
-        }
+        Text(
+            stringResource(R.string.dayrun_done, done), color = OnInkMuted, style = MaterialTheme.typography.bodyLarge,
+        )
     }
 }
+
+/** "14 minutes 10 seconds" for TalkBack, from [DayRunPanelModel.spokenParts]. */
+@Composable
+private fun spokenSpan(seconds: Int): String =
+    DayRunPanelModel.spokenParts(seconds).map { (unit, n) ->
+        val id = when (unit) {
+            SpanUnit.HOURS -> R.plurals.dayrun_span_hours
+            SpanUnit.MINUTES -> R.plurals.dayrun_span_minutes
+            SpanUnit.SECONDS -> R.plurals.dayrun_span_seconds
+        }
+        pluralStringResource(id, n, n)
+    }.joinToString(" ")
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

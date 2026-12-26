@@ -118,6 +118,16 @@ class DayRunTest {
         assertEquals(("0:01" to "0:11"), DayRunPanelModel.sessionClocks(u))
     }
 
+    @Test fun theTimeLeftIsSpokenInWordsWithZeroPartsDropped() {
+        assertEquals(listOf(SpanUnit.MINUTES to 14, SpanUnit.SECONDS to 10), DayRunPanelModel.spokenParts(850))
+        assertEquals(listOf(SpanUnit.SECONDS to 3), DayRunPanelModel.spokenParts(3))
+        assertEquals(listOf(SpanUnit.MINUTES to 2), DayRunPanelModel.spokenParts(120))
+        assertEquals(listOf(SpanUnit.HOURS to 1, SpanUnit.MINUTES to 2, SpanUnit.SECONDS to 5), DayRunPanelModel.spokenParts(3725))
+        assertEquals(listOf(SpanUnit.HOURS to 1), DayRunPanelModel.spokenParts(3600))
+        assertEquals(listOf(SpanUnit.SECONDS to 0), DayRunPanelModel.spokenParts(0))
+        assertEquals(listOf(SpanUnit.SECONDS to 0), DayRunPanelModel.spokenParts(-4))
+    }
+
     @Test fun pausedOffersRestartAndResume() {
         val core = chain(5, 3)
         core.start(0)
