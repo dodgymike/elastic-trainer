@@ -22,3 +22,6 @@ scratch/
 .spec-token-cache.json
 .spec-keeper/
 .kotlin/
+
+# Designer handover: holds the owner's health details, so it stays local (D9)
+design/handover/
