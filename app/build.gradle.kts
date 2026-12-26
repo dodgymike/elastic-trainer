@@ -47,15 +47,19 @@ val releaseDebugSign = providers.gradleProperty("release.debugSign").map { it.to
 
 // Versions (D27): debug is fixed at 1, so any worktree's debug build installs over any other. Release takes
 // -PversionCode=N, else the commit count of HEAD; a shallow clone or missing git fails the release build.
-val versionCodeProperty: Int? = providers.gradleProperty("versionCode").orNull?.toIntOrNull()
+val versionCodeRaw: String? = providers.gradleProperty("versionCode").orNull
+val versionCodeProperty: Int? = versionCodeRaw?.trim()?.toIntOrNull()?.takeIf { it > 0 }
 fun git(vararg args: String): String? = runCatching {
     providers.exec { commandLine("git", *args); isIgnoreExitValue = true }.standardOutput.asText.get().trim()
 }.getOrNull()?.takeIf { it.isNotEmpty() }
 val commitCount: Int? = if (git("rev-parse", "--is-shallow-repository") == "false")
     git("rev-list", "--count", "HEAD")?.toIntOrNull() else null
 val releaseVersionCode: Int? = versionCodeProperty ?: commitCount
-val versionProblem: String? = if (releaseVersionCode == null)
-    "release versionCode: git is missing or the clone is shallow; pass -PversionCode=N" else null
+val versionProblem: String? = when {
+    versionCodeRaw != null && versionCodeProperty == null -> "versionCode must be a positive integer"
+    releaseVersionCode == null -> "release versionCode: git is missing or the clone is shallow; pass -PversionCode=N"
+    else -> null
+}
 val releaseVersionName: String = providers.gradleProperty("versionName").orNull ?: "0.2.${releaseVersionCode ?: 0}"
 
 android {

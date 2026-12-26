@@ -379,11 +379,12 @@ Numbered, dated, append-only.
   - Versions: debug is fixed at versionCode 1 (`0.2-debug`), so a debug build from any worktree or older branch
     installs over another without a downgrade failure. Release takes `-PversionCode=N`, else
     `git rev-list --count HEAD`, so each newer commit can update the last install; a shallow clone or missing git
-    FAILS the release build (a wrong, low versionCode would block later updates silently). `versionName` is
+    FAILS the release build (a wrong, low versionCode would block later updates silently), as does a
+    `-PversionCode` that is not a positive integer. `versionName` is
     `0.2.<versionCode>` (overridable). Going from a release back to debug needs `adb install -r -d`.
   - Data: a key change means uninstalling, which deletes the app's data, and Android backup does not restore it
     across a key change. Until there is an export/import path the docs recommend the debug build or the
-    debug-signed release (same key, `install -r`), and give `run-as` copy commands for a private copy outside
-    the repo, plus keeping `mapping.txt` per installed build.
+    debug-signed release (same key, `install -r`), and give `run-as` copy and stdin-streamed restore
+    commands (plain debug build only) for a private copy outside the repo, plus keeping `mapping.txt` per installed build.
   - `scripts/release.sh [page]` clears old release APKs, builds, and prints the APK path, size, mapping file and
     signing state via `apksigner verify --print-certs` (certificate name and digest only). How-to: `docs/release.md`.

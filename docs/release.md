@@ -23,20 +23,22 @@ debug builds are always versionCode 1, so `-d` (allow downgrade) is needed.
 
 ### Keep a private copy of the data first
 
-The debug build allows `run-as`, so you can copy its files to your computer. Keep the copy OUTSIDE the repo
-(the repo is public):
+The plain debug build allows `run-as`, so you can copy its files (all the app keeps is in `files/`) to your
+computer. This works only while that debuggable debug build is installed, not the debug-signed release or a
+build signed with your own key. Keep the copy OUTSIDE the repo (the repo is public):
 
 ```
 mkdir -p ~/trainer-backup
+adb shell am force-stop com.elasticninja.trainer
 adb exec-out run-as com.elasticninja.trainer tar cf - files > ~/trainer-backup/files-$(date +%F).tar
 ```
 
-Restoring needs a debug build installed again:
+Restoring also needs the plain debug build installed. Stop the app first; the tar streams in, nothing is left
+on the phone's shared storage:
 
 ```
-adb push ~/trainer-backup/files-YYYY-MM-DD.tar /data/local/tmp/trainer.tar
-adb shell run-as com.elasticninja.trainer tar xf /data/local/tmp/trainer.tar
-adb shell rm /data/local/tmp/trainer.tar
+adb shell am force-stop com.elasticninja.trainer
+adb exec-in run-as com.elasticninja.trainer tar xf - < ~/trainer-backup/files-YYYY-MM-DD.tar
 ```
 
 ## 1. Create a keystore (once, outside the repo)
@@ -75,7 +77,8 @@ Keep a copy of `app/build/outputs/mapping/release/mapping.txt` for each build yo
 next to the backup): it is the only way to read a crash stack trace from that build.
 
 Versions: release `versionCode` is the number of commits in `HEAD`, so a build from a newer commit updates the
-last. A shallow clone or missing git fails the release build unless you pass `-PversionCode=N`. `versionName`
+last. A shallow clone or missing git fails the release build unless you pass `-PversionCode=N`
+(a positive integer; anything else fails too). `versionName`
 is `0.2.<versionCode>` (override with `-PversionName=...`). Debug builds are always versionCode 1, `0.2-debug`.
 
 ## 4. Install on the phone with your own key
