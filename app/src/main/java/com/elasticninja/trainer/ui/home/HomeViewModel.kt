@@ -301,6 +301,12 @@ class HomeViewModel(
         }
     }
 
+    /** The day index and position of the single-card run [tag], or null (another run, or none); for the pager (D25). */
+    fun timerItem(tag: String): Pair<Int, Int>? = activeTimer?.takeIf { it.tag == tag }?.let { it.dayIndex to it.position }
+
+    /** The day index of the whole-day run [tag], or null; the pager follows it only on that day (D25). */
+    fun runDay(tag: String): Int? = activeRun?.takeIf { it.tag == tag }?.dayIndex
+
     private val _testSave = MutableStateFlow(TimerSaveState())
     /** The latest test save, so the panel shows saving/failed and the screen closes the timer once it is saved. */
     val testSave: StateFlow<TimerSaveState> = _testSave.asStateFlow()

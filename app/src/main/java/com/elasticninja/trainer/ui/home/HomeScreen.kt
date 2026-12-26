@@ -48,10 +48,10 @@ import kotlinx.coroutines.launch
 /**
  * The v2 home (designer plan): four tabs, Progress, Today, How it went and Settings (D24). [onSelectionChanged] asks
  * the app to pick the start screen again (the selection is no longer this programme). [initialTab] is the first tab
- * shown (the debug preview's extra); after that the selected tab survives rotation and process death.
+ * shown (the debug preview's extra) and [initialPage] the Exercises page it opens on; after that the selected tab survives rotation and process death.
  */
 @Composable
-fun HomeScreen(vm: HomeViewModel, onSelectionChanged: () -> Unit, initialTab: HomeTab = HomeTab.PROGRESS) {
+fun HomeScreen(vm: HomeViewModel, onSelectionChanged: () -> Unit, initialTab: HomeTab = HomeTab.PROGRESS, initialPage: Int = -1) {
     val state by vm.state.collectAsStateWithLifecycle()
     val timer by TimerHub.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
@@ -139,7 +139,7 @@ fun HomeScreen(vm: HomeViewModel, onSelectionChanged: () -> Unit, initialTab: Ho
                 Button(onClick = vm::tryAgain, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.home_try_again)) }
             }
             is HomeState.Ready -> HomeTabHost(tab, { tabName = it.name }, s.ui, vm, onSelectionChanged, snackbar, scope, startTimer,
-                dayRunActive = timer?.snapshot?.chain != null, bottom = bottom)
+                dayRunActive = timer?.snapshot?.chain != null, bottom = bottom, initialPage = initialPage)
         }
     }
 }

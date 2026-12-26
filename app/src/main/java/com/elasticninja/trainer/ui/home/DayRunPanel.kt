@@ -63,7 +63,7 @@ import com.elasticninja.trainer.ui.theme.TrainerType
 
 /** The day's one secondary action (D22): outlined, so it never competes with a card's filled Start. */
 @Composable
-fun DayRunButton(count: Int, minutes: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun DayRunButton(count: Int, minutes: Int, onClick: () -> Unit, modifier: Modifier = Modifier, again: Boolean = false) {
     OutlinedButton(
         onClick = onClick,
         modifier = modifier.heightIn(min = 48.dp),
@@ -71,7 +71,8 @@ fun DayRunButton(count: Int, minutes: Int, onClick: () -> Unit, modifier: Modifi
     ) {
         Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = TrainerColors.Text, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(8.dp))
-        Text(pluralStringResource(R.plurals.dayrun_button, count, count, minutes), color = TrainerColors.Text, fontWeight = FontWeight.Bold)
+        // [again]: some of the run is ticked, and the run still starts from its first exercise (D25).
+        Text(pluralStringResource(if (again) R.plurals.pager_dayrun_again else R.plurals.dayrun_button, count, count, minutes), color = TrainerColors.Text, fontWeight = FontWeight.Bold)
     }
 }
 

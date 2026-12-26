@@ -107,4 +107,28 @@
     <string name="home_timer_notice_text">You can pause or end it from there without unlocking.</string>
     <string name="home_timer_notice_allow">Allow</string>
     <string name="home_timer_notice_not_now">Not now</string>
+    <!-- Exercises pager (ET-54, D25). -->
+    <string name="pager_place">Exercise %1$d of %2$d</string>
+    <string name="pager_summary">Day summary</string>
+    <string name="pager_counts">%1$d\u00A0done · %2$d\u00A0left</string>
+    <string name="pager_minutes_left">About %1$d\u00A0min\u00A0to\u00A0go</string>
+    <string name="pager_all_done">All %1$d done</string>
+    <string name="pager_announce_place">Exercise %1$d of %2$d: %3$s.</string>
+    <string name="pager_announce_summary">Day summary.</string>
+    <string name="pager_announce_counts">%1$d done, %2$d left</string>
+    <plurals name="pager_announce_minutes">
+        <item quantity="one">, about %1$d minute to go</item>
+        <item quantity="other">, about %1$d minutes to go</item>
+    </plurals>
+    <string name="pager_prev">Previous exercise</string>
+    <string name="pager_next">Next exercise</string>
+    <string name="pager_to_summary">Go to the day summary</string>
+    <string name="pager_segment">Exercise %1$d: %2$s</string>
+    <string name="pager_segment_done">, done</string>
+    <string name="pager_back_to">Back to %1$s</string>
+    <plurals name="pager_dayrun_again">
+        <item quantity="one">Start the day over · %1$d\u00A0timed · %2$d\u00A0min</item>
+        <item quantity="other">Start the day over · %1$d\u00A0timed · %2$d\u00A0min</item>
+    </plurals>
+    <string name="pager_summary_left">Still to do: %1$s</string>
 </resources>

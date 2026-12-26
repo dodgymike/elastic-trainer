@@ -115,17 +115,4 @@ class HomeNavTest {
         assertEquals(StartLabel.START_TODAY, HomeNav.startLabel(programme, ProgressState("fx"), today))
         assertNull(HomeNav.startLabel(programme.copy(weeks = emptyList()), ProgressState("fx"), today))
     }
-
-    @Test fun showMeScrollsToTheAdviceRowWhateverTheCardCount() {
-        val rows = ExercisesRow.list(3, listOf(0, 1, 2))
-        assertEquals(listOf("weeks", "sheet-top", "item-3-0", "item-3-1", "item-3-2", "sheet-bottom"), rows.map { it.key })
-        assertEquals(1, ExercisesRow.adviceIndex(rows))
-        assertEquals(ExercisesRow.SheetTop, rows[ExercisesRow.adviceIndex(ExercisesRow.list(3, emptyList()))])
-    }
-
-    @Test fun rowKeysAreUnique() {
-        val rows = ExercisesRow.list(0, (0 until 6).toList())
-        assertEquals(rows.size, rows.map { it.key }.toSet().size)
-        assertTrue(rows.all { it.key.isNotEmpty() })
-    }
 }

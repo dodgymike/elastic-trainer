@@ -109,14 +109,17 @@ internal fun HomeScaffold(
 internal fun HomeTabHost(
     tab: HomeTab, onTab: (HomeTab) -> Unit, ui: HomeUi, vm: HomeViewModel, onSelectionChanged: () -> Unit,
     snackbar: SnackbarHostState, scope: CoroutineScope, onStartTimer: (Int) -> Unit, dayRunActive: Boolean, bottom: Dp,
+    initialPage: Int = -1,
 ) {
     val advice = dayAdviceLines(ui.safety.copy, ui.state, ui.selectedDay)
     DayStopAnnouncer(advice, ui.selectedDay.index)
     val holder = rememberSaveableStateHolder()
+    // The preview's first page applies until a day is opened afresh (then it opens at the first unticked item).
+    var firstPage by rememberSaveable { mutableIntStateOf(initialPage) }
     val go: (NavMove?) -> Unit = { move ->
         if (move != null) {
             // Exercises is not composed while another tab shows, so its saved scroll can be dropped here.
-            if (move.freshExercises && tab != HomeTab.EXERCISES) holder.removeState(HomeTab.EXERCISES.name)
+            if (move.freshExercises && tab != HomeTab.EXERCISES) { holder.removeState(HomeTab.EXERCISES.name); firstPage = -1 }
             onTab(move.tab)
         }
     }
@@ -128,6 +131,7 @@ internal fun HomeTabHost(
         HomeNav.enterWent(last, tab, ui.programme, ui.selectedDay.index, HomeNav.calendarToday(ui.programme, ui.state, ui.today))?.let {
             vm.selectDay(it)
             holder.removeState(HomeTab.EXERCISES.name) // a new day: Exercises opens at its top, as after a map tap
+            firstPage = -1
         }
     }
     holder.SaveableStateProvider(tab.name) {
@@ -137,7 +141,7 @@ internal fun HomeTabHost(
                 onOpenDay = { day -> go(HomeNav.trailTap(day, vm::selectDay)) },
                 onOpenToday = { go(HomeNav.openToday(ui.programme, ui.state, ui.today, vm::selectDay)) },
             )
-            HomeTab.EXERCISES -> ExercisesTab(ui, vm, advice, scope, onStartTimer, bottom, onLogWent = { go(NavMove(HomeTab.WENT)) })
+            HomeTab.EXERCISES -> ExercisesTab(ui, vm, advice, scope, onStartTimer, bottom, onLogWent = { go(NavMove(HomeTab.WENT)) }, initialPage = firstPage)
             HomeTab.WENT -> HowItWentTab(ui, vm, advice, snackbar, bottom)
             HomeTab.SETTINGS -> SettingsTab(ui, vm, snackbar, scope, onSelectionChanged, bottom)
         }
