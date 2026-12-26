@@ -1,5 +1,8 @@
 package com.elasticninja.trainer.data
 
+import com.elasticninja.trainer.upload.OutboxStore
+import com.elasticninja.trainer.upload.UploadIdStore
+import com.elasticninja.trainer.upload.UploadSettingsStore
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.Assert.*
@@ -49,14 +52,21 @@ class BackupRulesTest {
         assertEquals(3, children(d).size)
     }
 
-    /** D28: the upload id table lives in noBackupFilesDir and no rule may cover it. */
-    @Test fun nothingCoversTheUploadIdTable() {
-        val file = com.elasticninja.trainer.upload.UploadIdStore.FILE
-        for (name in listOf("backup_rules.xml", "data_extraction_rules.xml")) {
-            val r = root(name)
-            val all = rules(r, "include") + rules(r, "exclude")
-            assertTrue(name, all.none { it.contains(file) || it.contains("no_backup") || it.startsWith("root:") })
+    /** The outbox and upload consent live in noBackupFilesDir and must never be named by a rule (D29). */
+    @Test fun noRuleNamesTheOutboxOrUploadConsent() {
+        val r = root("data_extraction_rules.xml")
+        val all = rules(root("backup_rules.xml"), "include") + rules(root("backup_rules.xml"), "exclude") +
+            rules(r, "include") + rules(r, "exclude")
+        val banned = listOf(OutboxStore.DIR, OutboxStore.FILE, UploadSettingsStore.DIR, UploadSettingsStore.FILE, UploadIdStore.FILE, "no_backup")
+        all.forEach { rule ->
+            val path = rule.substringAfter(':').trimStart('/', '.')
+            banned.forEach { assertFalse("$rule names $it", path.startsWith(it) || path.contains("/$it")) }
+            assertEquals("only filesDir is backed up", "file", rule.substringBefore(':'))
         }
+    }
+
+    /** D28: the upload id table is phone-only, under noBackupFilesDir. */
+    @Test fun uploadIdTableIsUnderNoBackup() {
         val app = File("src/main/java/com/elasticninja/trainer/TrainerApplication.kt").readText()
         assertTrue(app.contains("UploadIdStore(File(app.noBackupFilesDir, UploadIdStore.FILE))"))
     }
