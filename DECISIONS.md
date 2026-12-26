@@ -127,3 +127,11 @@ Numbered, dated, append-only.
     results and overrides in user.json, since results feed the upload export.
   - Timer results retry failed saves with backoff (5 s doubling to 60 s). A run is filed under the programme
     selected when it is saved, not when it started; carrying the programme id is follow-up ET-50.
+- **D16 (2026-12-26) Pain data stays private on screen (ET-41).** Release builds call
+  `setRecentsScreenshotEnabled(false)` on API 33+ so the recent-apps thumbnail never shows pain scores
+  (owner default; debug builds keep thumbnails so screenshots and testing still work; checked with
+  FLAG_DEBUGGABLE, so no BuildConfig is needed). The advice banner is not a live region: when stop advice
+  appears, TalkBack hears only a generic "Stop for today. Check the advice.", never an area or score;
+  the full advice is read only when the user moves focus to it. Stored pain entries are cleaned on load
+  (scores clamped to 0-10, negatives dropped, note capped at 1000 without splitting a surrogate pair) and
+  days not in the programme are dropped.

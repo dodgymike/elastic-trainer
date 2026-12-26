@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
@@ -15,11 +16,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -31,45 +36,73 @@ import com.elasticninja.trainer.data.PainAdviceLine
 import com.elasticninja.trainer.ui.theme.TrainerColors
 
 /**
- * The day card's advice banner (the page's role="status" alert above the exercises). It warns, never blocks.
- * [fallbackStop] adds the generic stop line when the copy is missing and a score is above 5. Hidden when empty.
+ * The day card's advice (the page's status alert above the exercises). It warns, never blocks; hidden when [lines]
+ * is empty. Not a live region (D16): when stop advice appears, TalkBack hears only a generic sentence, never an
+ * area or score. Call it on every composition (even with no lines) so it can tell when stop advice is new.
+ * Place it where its height changes do not move [PainLogCard]'s pickers.
  */
 @Composable
-fun PainAdviceBanner(lines: List<PainAdviceLine>, fallbackStop: Boolean, modifier: Modifier = Modifier) {
-    val shown = bannerLines(lines, fallbackStop, stringResource(R.string.safety_generic_stop))
+fun PainAdviceBanner(lines: List<PainAdviceLine>, modifier: Modifier = Modifier) {
+    val shown = bannerLines(lines)
+    val stopKeys = shown.filter { it.stop }.map { it.areaId }.toSet()
+    val view = LocalView.current
+    val announcement = stringResource(R.string.pain_stop_announcement)
+    var seen by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(stopKeys) {
+        val before = seen.split(',').filter { it.isNotEmpty() }.toSet()
+        seen = stopKeys.joinToString(",")
+        if (stopAdded(before, stopKeys)) @Suppress("DEPRECATION") view.announceForAccessibility(announcement)
+    }
     if (shown.isEmpty()) return
-    Column(modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
-        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (line in shown) AdviceRow(line)
+    Column(modifier.widthIn(max = 600.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (line in shown) if (line.stop) StopRow(line) else CautionRow(line)
     }
 }
 
-/** Stop lines first; the generic stop is added only when no stop line is already shown. */
-internal fun bannerLines(lines: List<PainAdviceLine>, fallbackStop: Boolean, genericStop: String): List<PainAdviceLine> {
-    val withFallback = if (fallbackStop && lines.none { it.stop }) lines + PainAdviceLine("", 0, true, "", genericStop) else lines
-    return withFallback.sortedByDescending { it.stop }
+/** Stop lines first, keeping area order within each group. */
+internal fun bannerLines(lines: List<PainAdviceLine>): List<PainAdviceLine> = lines.sortedByDescending { it.stop }
+
+/** True when an area has stop advice it did not have before. */
+internal fun stopAdded(before: Set<String>, after: Set<String>): Boolean = !before.containsAll(after)
+
+@Composable
+private fun StopRow(line: PainAdviceLine) {
+    Surface(shape = RoundedCornerShape(12.dp), color = TrainerColors.AccentFill, contentColor = TrainerColors.OnAccent,
+        modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Warning, contentDescription = null, modifier = Modifier.size(32.dp))
+                Text(stringResource(R.string.pain_advice_stop), style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold)
+            }
+            AdviceText(line)
+        }
+    }
 }
 
 @Composable
-private fun AdviceRow(line: PainAdviceLine) {
-    val bg = if (line.stop) TrainerColors.AccentFill else MaterialTheme.colorScheme.surfaceVariant
-    val fg = if (line.stop) TrainerColors.OnAccent else MaterialTheme.colorScheme.onSurface
-    val kind = stringResource(if (line.stop) R.string.pain_advice_stop else R.string.pain_advice_caution)
-    Surface(shape = RoundedCornerShape(12.dp), color = bg, contentColor = fg, modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+private fun CautionRow(line: PainAdviceLine) {
+    Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant,
+        contentColor = MaterialTheme.colorScheme.onSurface, modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.Top) {
-            Icon(if (line.stop) Icons.Filled.Warning else Icons.Filled.Info, contentDescription = kind,
-                modifier = Modifier.size(24.dp))
-            Text(
-                buildAnnotatedString {
-                    if (line.heading.isNotEmpty()) {
-                        withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(line.heading) }
-                        append(' ')
-                    }
-                    append(line.text)
-                },
-                style = if (line.stop) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge,
-            )
+            Icon(Icons.Filled.Info, contentDescription = stringResource(R.string.pain_advice_caution), modifier = Modifier.size(24.dp))
+            AdviceText(line)
         }
     }
+}
+
+/** Same body size for stop and caution, so caution is never the larger text. */
+@Composable
+private fun AdviceText(line: PainAdviceLine) {
+    Text(
+        buildAnnotatedString {
+            if (line.heading.isNotEmpty()) {
+                withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(line.heading) }
+                append(' ')
+            }
+            append(line.text)
+        },
+        style = MaterialTheme.typography.bodyLarge,
+    )
 }

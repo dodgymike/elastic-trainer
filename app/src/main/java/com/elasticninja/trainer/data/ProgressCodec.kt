@@ -1,5 +1,6 @@
 package com.elasticninja.trainer.data
 
+import com.elasticninja.trainer.domain.progress.PainLog
 import com.elasticninja.trainer.domain.progress.ProgressState
 import com.elasticninja.trainer.model.v2.Mode
 import com.elasticninja.trainer.model.v2.Programme
@@ -66,6 +67,7 @@ object ProgressCodec {
      * Ticks of a day whose item keys changed are cleared (positions would point at other items). Stored signatures
      * are compared whenever present; without them, a changed hash clears every tick. Done days and weights are
      * kept. `own` is cleared when the own-achievements list changed. Out-of-range tick positions are always dropped.
+     * Pain entries are cleaned (scores, note cap) and dropped for days not in the programme.
      */
     fun reconcile(
         state: ProgressState,
@@ -83,7 +85,8 @@ object ProgressCodec {
             .filterValues { it.isNotEmpty() }
         val ownChanged = storedOwnSignature != null && storedOwnSignature != ownSignature(programme)
         val own = if (ownChanged) emptySet() else state.own
-        return state.copy(programmeId = programme.id, ticks = ticks, own = own)
+        val pain = PainLog.cleanAll(state.pain, sigs.keys)
+        return state.copy(programmeId = programme.id, ticks = ticks, own = own, pain = pain)
     }
 
     /**

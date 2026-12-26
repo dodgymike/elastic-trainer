@@ -2,9 +2,16 @@ package com.elasticninja.trainer.domain.progress
 
 import com.elasticninja.trainer.data.AppJson
 import com.elasticninja.trainer.data.PainCopy
+import com.elasticninja.trainer.data.ProgrammeProgress
+import com.elasticninja.trainer.data.ProgressCodec
 import com.elasticninja.trainer.data.ResultExport
 import com.elasticninja.trainer.data.TestFixtures
 import com.elasticninja.trainer.domain.safety.DayAdvice
+import com.elasticninja.trainer.model.v2.Day
+import com.elasticninja.trainer.model.v2.Exercise
+import com.elasticninja.trainer.model.v2.Item
+import com.elasticninja.trainer.model.v2.Programme
+import com.elasticninja.trainer.model.v2.Week
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -26,12 +33,21 @@ class PainLogTest {
         assertNull(PainLog.entry(s, 2))
     }
 
-    @Test fun outOfRangeScoresAreNotLogged() {
+    @Test fun negativeScoresAreNotLoggedAndHighOnesClampTo10() {
         val s = PainLog.setPain(ProgressState(), 0, PainEntry(-1, 11, "x"))
-        assertEquals(PainEntry(null, null, "x"), PainLog.entry(s, 0))
-        // A stored out-of-range value (hand-edited JSON) also reads as not logged.
-        val raw = ProgressState(pain = mapOf(0 to PainEntry(42, 10)))
-        assertEquals(PainEntry(null, 10), PainLog.entry(raw, 0))
+        assertEquals(PainEntry(null, 10, "x"), PainLog.entry(s, 0))
+        // A stored out-of-range value (hand-edited JSON) reads the same way.
+        val raw = ProgressState(pain = mapOf(0 to PainEntry(42, -3)))
+        assertEquals(PainEntry(10, null), PainLog.entry(raw, 0))
+    }
+
+    @Test fun noteCapDoesNotSplitASurrogatePair() {
+        val emoji = "\uD83D\uDE00"
+        val note = "a".repeat(PainLog.MAX_NOTE_CHARS - 1) + emoji + "tail"
+        val capped = PainLog.capNote(note)
+        assertEquals(PainLog.MAX_NOTE_CHARS - 1, capped.length)
+        assertFalse(capped.last().isHighSurrogate())
+        assertEquals("a".repeat(998) + emoji, PainLog.capNote("a".repeat(998) + emoji + "b"))
     }
 
     @Test fun noteIsCappedAtPageMaxLength() {
@@ -85,6 +101,14 @@ class PainLogTest {
         assertEquals(DayAdvice.Lines(emptyList()), PainLog.adviceFor(ProgressState(pain = mapOf(0 to PainEntry(5, 5))), 0, null, G))
     }
 
+    @Test fun genericStopRowsAreHeadedPerArea() {
+        val s = ProgressState(pain = mapOf(0 to PainEntry(7, null), 1 to PainEntry(2, 9)))
+        val a = PainLog.adviceFor(s, 1, null, G) { n, score -> "Area $n at $score." } as DayAdvice.Lines
+        assertEquals(listOf("Area 1 at 7.", "Area 2 at 9."), a.lines.map { it.heading })
+        assertEquals(listOf("area1", "area2"), a.lines.map { it.areaId })
+        assertTrue(a.lines.all { it.stop && it.text == G })
+    }
+
     @Test fun oldJsonWithoutPainDecodes() {
         val s = AppJson.decodeFromString(ProgressState.serializer(), """{"programmeId":"fx","done":[0,1]}""")
         assertEquals(emptyMap<Int, PainEntry>(), s.pain)
@@ -107,5 +131,18 @@ class PainLogTest {
         val after = ResultExport.toUploadJson(results)
         assertEquals(before, after)
         for (k in listOf(marker, "pain", "area1", "area2", "note")) assertFalse(k, after.contains(k))
+    }
+
+    // Security L2: stored progress bypasses setPain, so the load path cleans it too.
+    @Test fun loadCleansStoredPainAndDropsOrphanDays() {
+        val p = Programme("fx", "T", listOf(Week("W1", days = listOf(
+            Day(0, "D0", 10, false, listOf(Item("a", "1"))), Day(1, "D1", 10, false, listOf(Item("a", "1")))))),
+            mapOf("a" to Exercise("a", "k", "A", "x")))
+        val stored = ProgressState("fx", pain = mapOf(
+            0 to PainEntry(12, -1, "n".repeat(1500)), 1 to PainEntry(-2, null, ""), 9 to PainEntry(4, 4, "orphan")))
+        val root = AppJson.parseToJsonElement(ProgressCodec.encode(p, ProgrammeProgress(stored))) as kotlinx.serialization.json.JsonObject
+        val loaded = ProgressCodec.decode(root, p).state
+        assertEquals(setOf(0), loaded.pain.keys)
+        assertEquals(PainEntry(10, null, "n".repeat(PainLog.MAX_NOTE_CHARS)), loaded.pain[0])
     }
 }

@@ -38,15 +38,18 @@ class PainLogPreviewActivity : ComponentActivity() {
                     mutableStateOf(ProgressState(pain = mapOf(4 to PainEntry(3, 5), 5 to PainEntry(6, 2, "Invented fixture note"))))
                 }
                 val day = 5
-                val advice = PainLog.adviceFor(state, day, copy, stringResource(R.string.safety_generic_stop))
+                val stopText = stringResource(R.string.safety_generic_stop)
+                val headingFormat = stringResource(R.string.pain_generic_heading)
+                val advice = PainLog.adviceFor(state, day, copy, stopText) { n, score -> headingFormat.format(n, score) }
                 Column(
                     Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()
                         .verticalScroll(rememberScrollState()).padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    PainAdviceBanner((advice as? DayAdvice.Lines)?.lines.orEmpty(), fallbackStop = false)
+                    // Banner below the card, so its height changes never move the pickers.
                     PainLogCard(copy, PainLog.entry(state, day), PainLog.previous(state, day),
-                        onChange = { state = PainLog.setPain(state, day, it) })
+                        onChange = { state = PainLog.setPain(state, day, it) }, dayIndex = day)
+                    PainAdviceBanner((advice as? DayAdvice.Lines)?.lines.orEmpty())
                 }
             }
         }
