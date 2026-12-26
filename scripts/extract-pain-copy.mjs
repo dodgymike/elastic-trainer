@@ -1,16 +1,15 @@
 #!/usr/bin/env node
 // Extracts the designer page's pain-log copy into <outdir>/copy/pain-copy.json (D9: the page stays out of git).
 // Usage: node scripts/extract-pain-copy.mjs <index.html> <outdir>
-// The page is untrusted: its code runs in a vm realm holding no host objects, with a timeout.
+// The page is untrusted and NONE of its code is run: painNote() is matched as text against a
+// fixed line-by-line shape, and anything else fails closed.
 import fs from 'node:fs';
 import path from 'node:path';
-import vm from 'node:vm';
 
 const MAX_PAGE = 2 * 1024 * 1024;
 const MAX_OUT = 64 * 1024;
 const MAX_STR = 2000;
 const MAX_LABEL = 80;
-const TIMEOUT = { timeout: 2000 };
 const BAD_CHARS = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/;
 
 function fail(msg) { console.error(`extract-pain-copy: ${msg}`); process.exit(1); }
@@ -36,44 +35,48 @@ if (scripts.length !== 1) fail(`expected exactly one inline <script>, found ${sc
 const script = scripts[0][2];
 once(html, 'function painNote(){', 'function painNote(){ in the page');
 once(script, 'function painNote(){', 'function painNote(){ in the script');
-const start = script.indexOf('function painNote(){');
+const start = script.indexOf('function painNote(){') + 'function painNote(){'.length;
 const end = script.indexOf('\n}\n', start);
 if (end === -1) fail('marker not found: end of painNote()');
-const src = script.slice(start, end + 2);
-const keys = [...src.matchAll(/f\('(\w+)'\)/g)].map(m => m[1]);
-if (keys.length !== 2) fail(`expected 2 pain areas in painNote(), found ${keys.length}`);
+const noteBody = script.slice(start, end);
 
-/** Runs painNote() in a fresh realm; only a primitive string returns to the host. */
-function runPainNote(scores) {
-  const state = { log: { today: Object.fromEntries(keys.map((k, i) => [k, scores[i]])) } };
-  let out;
-  try {
-    const ctx = vm.createContext(Object.create(null), {
-      codeGeneration: { strings: false, wasm: false },
-      microtaskMode: 'afterEvaluate',
-    });
-    vm.runInContext(`var S = JSON.parse(${JSON.stringify(JSON.stringify(state))}); var wk = 0, dy = 0; function id(){ return 'today'; }`, ctx, TIMEOUT);
-    vm.runInContext(src, ctx, TIMEOUT);
-    out = vm.runInContext('(function(){ var r = painNote(); return JSON.stringify(typeof r === "string" ? r : null); })()', ctx, TIMEOUT);
-  } catch {
-    fail('page code threw or timed out'); // the thrown value may belong to the page realm, so it is not inspected
-  }
-  if (typeof out !== 'string') fail('painNote() result was not a string');
-  if (out.length > MAX_OUT) fail(`painNote() result is over ${MAX_OUT} characters`);
-  let note;
-  try { note = JSON.parse(out); } catch { fail('painNote() result was not valid JSON'); }
-  if (typeof note !== 'string') fail('painNote() did not return a string');
-  return [...note.matchAll(/<p><strong>(.*?)<\/strong> (.*?)<\/p>/g)].map(m => ({ heading: decode(m[1]), text: decode(m[2]) }));
-}
+// --- Template placeholders: only whitelisted identifiers, never an expression.
+const opens = count(noteBody, '${');
+const placeholders = [...noteBody.matchAll(/\$\{([^}]*)\}/g)].map(m => m[1]);
+if (placeholders.length !== opens) fail('painNote() has an unterminated ${ placeholder');
 
-const SCORE = 4;
-const ease = runPainNote([SCORE, SCORE]);
-const stopped = runPainNote([6, 6]);
-if (ease.length !== 2 || stopped.length !== 2) fail('painNote() did not give one line per area at scores 4 and 6');
-const headingRe = new RegExp(`^(.*) at ${SCORE}\\.$`);
-const labels = ease.map(l => need(l.heading.match(headingRe), `heading "<label> at ${SCORE}."`)[1]);
-const headingTemplate = ease[0].heading.replace(labels[0], '{label}').replace(String(SCORE), '{score}');
-if (stopped[0].text !== stopped[1].text) fail('stop text differs between areas');
+// --- painNote() must be exactly these statements, in this order. Literal text may not hold ` ' $ \ or <.
+const TEXT = "([^`'$\\\\<]*)";
+const lines = noteBody.split('\n').map(l => l.trim()).filter(l => l.length > 0);
+const expectLine = (i, re, what) => {
+  if (i >= lines.length) fail(`painNote() ends early; expected ${what}`);
+  const m = lines[i].match(re);
+  if (!m) fail(`painNote() line ${i + 1} is not the expected ${what}`);
+  return m;
+};
+if (lines.length !== 8) fail(`painNote() has ${lines.length} statements, expected 8`);
+expectLine(0, /^const now=S\.log\[id\(wk,dy\)\]\|\|\{\}, i=wk\*7\+dy-1, prev=i>=0\?S\.log\[id\(i\/7\|0,i%7\)\]\|\|\{\}:\{\};$/, 'state line');
+const vars = expectLine(1, /^const f=k=>Math\.max\(\+now\[k\]\|\|0,\+prev\[k\]\|\|0\), ([a-z])=f\('(\w+)'\), ([a-z])=f\('(\w+)'\), out=\[\];$/, 'score line');
+const areaVars = [vars[1], vars[3]];
+const keys = [vars[2], vars[4]];
+if (areaVars[0] === areaVars[1] || ['f', 'i', 't'].includes(areaVars[0]) || ['f', 'i', 't'].includes(areaVars[1])) fail('painNote() area variables clash');
+const ALLOWED = new Set([...areaVars, 'stop', 't']);
+for (const p of placeholders) if (!ALLOWED.has(p)) fail('painNote() has a non-whitelisted ${...} expression');
+const stopText = expectLine(2, new RegExp(`^const stop='${TEXT}';$`), 'stop line')[1];
+const areaLines = areaVars.map((v, n) => {
+  const stopRe = new RegExp(`^if\\(${v}>5\\) out\\.push\\(\`<strong>${TEXT}( at )\\$\\{${v}\\}(\\.)</strong> \\$\\{stop\\}\`\\);$`);
+  const easeRe = new RegExp(`^else if\\(${v}>3\\) out\\.push\\(\`<strong>${TEXT}( at )\\$\\{${v}\\}(\\.)</strong> ${TEXT}\`\\);$`);
+  const s = expectLine(3 + 2 * n, stopRe, `stop rule for area ${n + 1}`);
+  const e = expectLine(4 + 2 * n, easeRe, `ease rule for area ${n + 1}`);
+  if (s[1] !== e[1] || s[2] !== e[2] || s[3] !== e[3]) fail(`area ${n + 1} headings differ between its stop and ease rules`);
+  return { label: decode(e[1]), template: `{label}${e[2]}{score}${e[3]}`, ease: decode(e[4]) };
+});
+expectLine(7, /^return out\.map\(t=>`<p>\$\{t\}<\/p>`\)\.join\(''\);$/, 'return line');
+if (areaLines[0].template !== areaLines[1].template) fail('heading shape differs between areas');
+const labels = areaLines.map(a => a.label);
+const headingTemplate = areaLines[0].template;
+const ease = areaLines.map(a => ({ text: a.ease }));
+const stopped = [{ text: decode(stopText) }];
 
 // --- Static HTML: log labels, "not logged" option and the safety panel; each marker exactly once.
 const logLabel = k => decode(matchOnce(html, new RegExp(`<label>([^<]*)<select [^>]*data-l="${k}"`), `log label for area ${keys.indexOf(k) + 1}`)[1]);

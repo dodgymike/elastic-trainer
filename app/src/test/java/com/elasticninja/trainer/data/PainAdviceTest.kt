@@ -68,4 +68,11 @@ class PainAdviceTest {
         assertNull(PainCopy.parse(oneArea))
         assertEquals(copy, PainCopy.parse(AppJson.encodeToString(PainCopy.serializer(), copy)))
     }
+
+    @Test fun parseRejectsDeeplyNestedCopyUnderTheSizeCap() {
+        val deep = "[".repeat(32_000) + "]".repeat(32_000)
+        assertTrue(deep.length <= PainCopy.MAX_BYTES)
+        assertNull(PainCopy.parse(deep))
+        assertNull(PainCopy.parse("{\"areas\":" + "[".repeat(10) + "]".repeat(10) + "}"))
+    }
 }

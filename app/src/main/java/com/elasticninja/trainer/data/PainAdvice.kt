@@ -29,15 +29,19 @@ data class PainCopy(
 
     companion object {
         const val MAX_BYTES = 64 * 1024
+        const val MAX_DEPTH = 8  // the schema itself nests 3 deep
 
-        /** Null when the copy is over [MAX_BYTES], malformed or not two areas; callers then show no advice copy. */
+        /** Null when the copy is too big, too deeply nested, malformed or not two areas; callers then show no advice copy. */
         fun parse(json: String): PainCopy? {
             if (json.length > MAX_BYTES || json.toByteArray(Charsets.UTF_8).size > MAX_BYTES) return null
+            if (BundleValidator.nestingDepth(json) > MAX_DEPTH) return null
             val copy = try {
                 AppJson.decodeFromString(serializer(), json)
             } catch (e: SerializationException) {
                 return null
             } catch (e: IllegalArgumentException) {
+                return null
+            } catch (e: StackOverflowError) {
                 return null
             }
             return copy.takeIf { it.areas.size == 2 }

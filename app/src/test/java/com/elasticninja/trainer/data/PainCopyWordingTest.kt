@@ -10,22 +10,36 @@ import java.io.File
 /**
  * Checks the extracted pain copy against the designer page word for word. Both files are
  * local-only (D9): it skips without the page, and fails if the page is there but the JSON
- * isn't. No real wording lives here.
+ * isn't, unless the page doesn't match design/handover.sha256. No real wording lives here.
  */
 class PainCopyWordingTest {
     private lateinit var copy: PainCopy
     private lateinit var page: String
 
-    private fun firstExisting(vararg paths: String) = paths.map(::File).firstOrNull { it.exists() }
+    private fun firstExisting(vararg paths: String) = paths.map(::File).firstOrNull { it.isFile }
 
     @Before fun load() {
-        val json = firstExisting("build/generated/handover/assets/copy/pain-copy.json", "app/build/generated/handover/assets/copy/pain-copy.json")
-        val html = firstExisting("../design/handover/index.html", "design/handover/index.html")
+        // Gradle passes these once handover assets are wired in; the relative paths are the fallback.
+        val json = System.getProperty("handover.assets")?.let { File(it, "copy/pain-copy.json") }?.takeIf { it.isFile }
+            ?: firstExisting("build/generated/handover/assets/copy/pain-copy.json", "app/build/generated/handover/assets/copy/pain-copy.json")
+        val html = System.getProperty("handover.page")?.let(::File)?.takeIf { it.isFile }
+            ?: firstExisting("../design/handover/index.html", "design/handover/index.html")
         assumeTrue("designer page not present", html != null)
+        if (json == null) {
+            // A changed, unapproved page produces no JSON by design, so that case skips.
+            val pin = firstExisting("../design/handover.sha256", "design/handover.sha256")
+            if (pin != null) assumeTrue("designer page does not match design/handover.sha256", sha256(html!!) == pinnedHash(pin))
+        }
         assertTrue("run scripts/generate-handover-assets.sh", json != null)
         copy = assertNotNull(PainCopy.parse(json!!.readText(Charsets.UTF_8)))
         page = html!!.readText(Charsets.UTF_8)
     }
+
+    private fun sha256(f: File): String =
+        java.security.MessageDigest.getInstance("SHA-256").digest(f.readBytes()).joinToString("") { "%02x".format(it) }
+
+    /** First token of the pin file, so both a bare hash and "hash  filename" work. */
+    private fun pinnedHash(f: File): String = f.readText().trim().split(Regex("\\s+")).first().lowercase()
 
     private fun <T> assertNotNull(v: T?): T { assertTrue("pain-copy.json did not parse", v != null); return v!! }
 

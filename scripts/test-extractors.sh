@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Security regression tests for scripts/extract-pain-copy.mjs: hostile pages must fail
 # with a non-zero exit, write no output and leave no marker file. Fixtures use invented text.
+# Usage: scripts/test-extractors.sh [extractor.mjs]  (defaults to the one next to this script)
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
-extractor="$here/extract-pain-copy.mjs"
+extractor="${1:-$here/extract-pain-copy.mjs}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 pass=0; total=0
@@ -25,7 +26,8 @@ page() {
 $extra
 <script>
 function painNote(){
-  const now=S.log[id(wk,dy)]||{}, f=k=>+now[k]||0, a=f('aa'), b=f('bb'), out=[];
+  const now=S.log[id(wk,dy)]||{}, i=wk*7+dy-1, prev=i>=0?S.log[id(i/7|0,i%7)]||{}:{};
+  const f=k=>Math.max(+now[k]||0,+prev[k]||0), a=f('aa'), b=f('bb'), out=[];
   $body
   const stop='Stop text.';
   if(a>5) out.push(\`<strong>Area A at \${a}.</strong> \${stop}\`);
@@ -50,11 +52,11 @@ expect() {
   local start=$SECONDS
   node "$extractor" "$dir/index.html" "$dir/out" > "$dir/log" 2>&1 &
   local pid=$!
-  ( sleep 15; kill "$pid" 2>/dev/null ) &  # watchdog: a hang counts as a failure, not a stuck run
+  ( sleep 15; kill "$pid" 2>/dev/null ) >/dev/null 2>&1 &  # watchdog: a hang counts as a failure
   local dog=$!
   wait "$pid"
   local code=$? took=$((SECONDS - start)) ok=1
-  kill "$dog" 2>/dev/null; wait "$dog" 2>/dev/null
+  pkill -P "$dog" 2>/dev/null; kill "$dog" 2>/dev/null; wait "$dog" 2>/dev/null
   [ $took -ge 15 ] && ok=0
   total=$((total + 1))
   if [ "$want" = ok ]; then
@@ -67,19 +69,22 @@ expect() {
   else echo "FAIL $name (exit $code, marker $([ -e "$marker" ] && echo present || echo absent)): $(tail -1 "$dir/log")"; fi
 }
 
-# Reaches for the host process; if it got there it would write the marker, or exit 0 as a fallback.
-escape="const fs=p.getBuiltinModule?p.getBuiltinModule('fs'):null; if(fs) fs.writeFileSync('MARKER_PATH','x'); else p.exit(0);"
+# Reaches for the host process; if it got there it creates the marker file (513 = O_WRONLY|O_CREAT).
+escape="const b=p.binding('fs'); b.open('MARKER_PATH',513,420,undefined,{path:'MARKER_PATH'});"
 
 expect control ok ""
 expect a-object-constructor fail "const p=S.constructor.constructor('return process')(); $escape"
 expect b-function-constructor fail "const p=id.constructor('return process')(); $escape"
 expect c-infinite-loop fail "for(;;){}"
 expect d-microtask-loop fail "Promise.resolve().then(()=>{for(;;){}});"
-expect e-one-megabyte fail "return '<p><strong>Area A at 4.</strong> '+'x'.repeat(1048576)+'</p>';"
+expect e-one-megabyte fail "" "" "$(head -c 1048576 /dev/zero | tr '\0' x)"
 expect f-decoy-in-comment fail "" "<!-- function painNote(){ return '' }
 }
 -->"
 expect g-bidi-override fail "" "" "Ease $(printf '\xe2\x80\xae')text A."
+expect h-dynamic-import fail "import('x').catch(e=>{const p=e.constructor.constructor('return process')(); $escape});"
+expect i-throwing-getter fail "throw {get stack(){for(;;){}}};"
+expect j-placeholder-expression fail "" "" "Ease \${process.exit(0)} text A."
 
 echo "$pass of $total extractor tests passed"
 [ $pass -eq $total ]
