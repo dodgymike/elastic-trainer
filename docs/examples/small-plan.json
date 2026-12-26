@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "exercises": [
+    { "id": "squat", "name": "Bodyweight squat",
+      "howTo": "Sit your hips back and down, then stand up tall.",
+      "cues": ["Chest up", "Knees over toes"] },
+    { "id": "plank", "name": "Plank", "howTo": "Hold a straight line on forearms and toes.",
+      "kind": "HOLD", "defaultHoldSeconds": 30 }
+  ],
+  "programme": {
+    "id": "my-plan", "name": "My plan", "event": "Ski trip", "weeks": 2,
+    "sessions": [
+      { "id": "w1d1", "week": 1, "day": 1, "title": "Legs",
+        "items": [ { "exerciseId": "squat", "sets": 3, "reps": 12 },
+                   { "exerciseId": "plank", "holdSeconds": 40 } ] }
+    ]
+  }
+}

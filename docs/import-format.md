@@ -1,6 +1,6 @@
 # Programme import format
 
-Import a programme as one JSON file (`ProgrammeBundle`, `schemaVersion` 1): an exercise list plus a
+Settings → **Load a plan from a file** accepts one JSON file. Import a programme as one JSON file (`ProgrammeBundle`, `schemaVersion` 1): an exercise list plus a
 programme whose sessions reference those exercises by id. Importing replaces the current programme,
 resets the start date to today and the event date to today + weeks × 7, and keeps your results and
 the timing overrides of exercises that still exist. An invalid file changes nothing.
@@ -57,3 +57,11 @@ Numbers that overflow (`1e400`, an Int above 2^31-1) are rejected.
 
 The ranges apply to both exercise defaults and item overrides. At most 20 errors are reported, e.g.
 `Session w2d1 uses unknown exercise 'burpee'`.
+
+## Checked examples
+
+[examples/small-plan.json](examples/small-plan.json) is the minimal example above, and
+[examples/quick-test.json](examples/quick-test.json) is a two-minute plan for trying the app. Both were
+run through `BundleValidator.validate` by a throwaway JVM test (not committed) and returned no errors.
+To check your own file the same way, call `BundleValidator.validate(file.readText())` in a unit test: it
+returns the bundle, or the list of errors the app would show.
