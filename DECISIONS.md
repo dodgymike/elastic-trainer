@@ -90,11 +90,15 @@ Numbered, dated, append-only.
   queue empties, and the service holds one count for the whole of a rep-counted work step (`timer/FocusPlan`),
   because a 3 s rep pace is longer than the linger and music would otherwise dip on every rep. Rests and timed
   holds use per-cue focus plus the linger. `pendingResults` keeps the last 50 runs.
-- **D15 (2026-12-26) Score cell input (ET-43).** The cell sanitises like the page's number input: ',' becomes '.',
-  the text is capped at 8 characters, and only text matching `^-?(\d+(\.\d+)?|\.\d+)([eE][+-]?\d+)?$` is stored,
-  else "". The field keeps what was typed (so "1." survives) while the stored value is the sanitised text.
-  The UI stops offering "add" at 100 own goals (soft cap; the domain has none). `recordTestScore` takes an optional
-  `position` so the timer ticks the opened item; without it the first feeding item is ticked, as before.
+- **D15 (2026-12-26) Score cell input (ET-43).** The cell filters as you type, so what is shown is what is stored:
+  ',' becomes '.', only digits and one '.' are kept (no minus; the page has min=0), and an edit that would pass
+  8 characters is rejected, not truncated. Stored text must still match `^-?(\d+(\.\d+)?|\.\d+)([eE][+-]?\d+)?$`
+  and be finite, else "". "1." stores "1" and settles to "1" when focus leaves. A focused field ignores the stored
+  value (saves arrive late from IO and must not eat keystrokes); an unfocused one shows it. The domain still
+  handles negatives. The UI stops offering "add" at 100 own goals (soft cap; the domain has none). `recordTestScore`
+  takes an optional `position` so the timer ticks the opened item; without it the first feeding item is ticked.
+  Custom goal rows are not keyed: CustomAchievement has no id and the rows hold no local state, so index order is
+  safe; adding an id would change the stored shape for no gain.
 - **D14 (2026-12-26) Programme catalog, per-programme storage and the v1 upgrade (ET-34, with ET-19).**
   - `ProgrammeCatalog` lists the 28-day designer programme (the default, when its asset loads) and the v1
     5-week bundle (flagged with a caution, reason in a string resource). Without the handover only the 5-week

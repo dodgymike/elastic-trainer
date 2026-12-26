@@ -62,7 +62,8 @@ object ScoreInput {
 
 /**
  * Editable results table: one card per test with Start, Halfway, Finish cells and the computed Change.
- * [intro] is shown above the cards. Host note: the Safety section goes straight after this table.
+ * [intro] is shown above the cards. Host notes: the Safety section goes straight after this table, and the host
+ * must clearFocus() before Clear all or a programme switch (a focused cell ignores the stored value).
  */
 @Composable
 fun ScoreTable(
@@ -121,12 +122,11 @@ private fun ChangeLine(r: ScoreRow) {
         r.change.startsWith("+") -> stringResource(R.string.scores_change_up, label, magnitude, r.unit)
         else -> stringResource(R.string.scores_change_same, label)
     }.trim()
-    Column(Modifier.semantics(mergeDescendants = true) { contentDescription = spoken }) {
+    Column(Modifier.clearAndSetSemantics { contentDescription = spoken }) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(
             stringResource(R.string.scores_change_value, r.change, r.unit).trim(),
             style = TrainerType.Stat,
-            modifier = Modifier.clearAndSetSemantics { },
         )
     }
 }

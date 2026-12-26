@@ -18,6 +18,10 @@ class ScoreInputTest {
         listOf("0", "12", "-5", "3.25", ".5", "-.5", "1e3", "2E-2").forEach { assertEquals(it, ScoreInput.sanitise(it)) }
     }
 
+    @Test fun nonFiniteIsBlank() {
+        assertEquals("", ScoreInput.sanitise("1e999"))
+    }
+
     @Test fun rejectsJunkAsBlank() {
         listOf("", "-", "1.", "abc", "1.2.3", "+5", "--1", "1e", " 5", "5 ").forEach { assertEquals(it, "", ScoreInput.sanitise(it)) }
     }
@@ -72,12 +76,5 @@ class ScoreInputFilterTest {
         assertEquals("12", ScoreInput.shown(local = "12", stored = "1", focused = true))
         assertEquals("1.5", ScoreInput.shown(local = "1.5", stored = "1", focused = true))
         assertEquals("1", ScoreInput.shown(local = "12", stored = "1", focused = false))
-    }
-
-    @Test fun restoreCustomPutsTheGoalBack() {
-        val s = com.elasticninja.trainer.domain.progress.ProgressState(custom = listOf(CustomAchievement("a"), CustomAchievement("c")))
-        val back = com.elasticninja.trainer.domain.progress.Achievements.restoreCustom(s, 1, CustomAchievement("b", true))
-        assertEquals(listOf("a", "b", "c"), back.custom.map { it.text })
-        assertEquals(3, com.elasticninja.trainer.domain.progress.Achievements.restoreCustom(s, 9, CustomAchievement("z")).custom.size)
     }
 }

@@ -18,8 +18,6 @@
     <string name="ach_all_days">All days done</string>
     <string name="ach_earned">Earned</string>
     <string name="ach_not_yet">Not yet</string>
-    <string name="ach_unlocked">%1$s, earned</string>
-    <string name="ach_locked">%1$s, not yet</string>
     <string name="ach_own_title">Extra goals</string>
     <string name="ach_custom_title">Your goals</string>
     <string name="ach_new_title">New goal</string>

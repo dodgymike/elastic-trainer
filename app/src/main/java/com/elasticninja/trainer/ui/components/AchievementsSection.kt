@@ -19,6 +19,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
@@ -27,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,7 +67,7 @@ fun autoAchievementLabel(id: String): String = when {
 
 /**
  * Auto rows are read-only. Removing a goal calls [onRemoveCustom], then offers Undo on [snackbar] (the host
- * provides the SnackbarHost); Undo calls [onUndoRemove] with the old index and goal (see Achievements.restoreCustom).
+ * provides the SnackbarHost and owns the scope if Undo must survive leaving the screen); Undo calls [onUndoRemove] with the old index and goal (see Achievements.restoreCustom).
  */
 @Composable
 fun AchievementsSection(
@@ -83,6 +85,7 @@ fun AchievementsSection(
     onUndoRemove: (index: Int, goal: CustomAchievement) -> Unit = { _, _ -> },
 ) {
     val scope = rememberCoroutineScope()
+    val undo by rememberUpdatedState(onUndoRemove)
     val removedMsg = stringResource(R.string.ach_removed)
     val undoLabel = stringResource(R.string.ach_undo)
     Column(modifier.widthIn(max = 600.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -108,7 +111,7 @@ fun AchievementsSection(
             Heading(stringResource(R.string.ach_own_title), MaterialTheme.typography.titleMedium, Modifier.padding(top = 8.dp))
             own.forEachIndexed { i, text -> CheckRow(text, i in ownTicked, Modifier) { onToggleOwn(i) } }
         }
-        Heading(stringResource(R.string.ach_custom_title), MaterialTheme.typography.titleMedium, Modifier.padding(top = 8.dp))
+        if (custom.isNotEmpty()) Heading(stringResource(R.string.ach_custom_title), MaterialTheme.typography.titleMedium, Modifier.padding(top = 8.dp))
         custom.forEachIndexed { i, c ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 CheckRow(c.text, c.on, Modifier.weight(1f)) { onToggleCustom(i) }
@@ -118,7 +121,7 @@ fun AchievementsSection(
                         onRemoveCustom(i)
                         if (snackbar != null) scope.launch {
                             snackbar.currentSnackbarData?.dismiss()
-                            if (snackbar.showSnackbar(removedMsg, undoLabel) == SnackbarResult.ActionPerformed) onUndoRemove(i, c)
+                            if (snackbar.showSnackbar(removedMsg, undoLabel, duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) undo(i, c)
                         }
                     },
                     modifier = Modifier.heightIn(min = 48.dp),
@@ -135,7 +138,7 @@ fun AchievementsSection(
                 OutlinedTextField(
                     value = draft,
                     onValueChange = { draft = it.replace('\n', ' ').take(Achievements.MAX_CUSTOM_CHARS) },
-                    label = { Text(stringResource(R.string.ach_add_hint)) },
+                    label = { Text(stringResource(R.string.ach_add_hint), maxLines = 1) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { add() }),
