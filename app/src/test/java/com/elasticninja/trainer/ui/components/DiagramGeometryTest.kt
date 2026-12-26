@@ -6,6 +6,7 @@ import com.elasticninja.trainer.data.handover.PoseFrame
 import com.elasticninja.trainer.data.handover.PoseProp
 import com.elasticninja.trainer.data.handover.parseHandoverPoses
 import com.elasticninja.trainer.model.v2.Mode
+import com.elasticninja.trainer.ui.theme.Contrast
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -25,10 +26,14 @@ class DiagramGeometryTest {
 
     @Test fun shapesFollowThePageDrawOrderAndStrokes() {
         val s = DiagramGeometry.shapes(frame)
-        assertEquals(listOf(DiagramInk.GROUND, DiagramInk.FLAG, DiagramInk.FAR, DiagramInk.FAR,
-            DiagramInk.NEAR, DiagramInk.NEAR, DiagramInk.NEAR, DiagramInk.NEAR), s.map { it.ink })
-        assertEquals(0.08f, s[4].stroke, 1e-6f) // torso
-        assertEquals(0.055f, s[5].stroke, 1e-6f)
+        // The weight comes after the near arm, not with the other props (D18).
+        assertEquals(listOf(DiagramInk.GROUND, DiagramInk.FAR, DiagramInk.FAR,
+            DiagramInk.NEAR, DiagramInk.NEAR, DiagramInk.NEAR, DiagramInk.FLAG, DiagramInk.NEAR), s.map { it.ink })
+        assertEquals(0.08f, s[3].stroke, 1e-6f) // torso
+        assertEquals(0.055f, s[4].stroke, 1e-6f)
+        val withProp = DiagramGeometry.shapes(frame.copy(props = frame.props + PoseProp("rect", "prop", x = 1.0, y = 1.0, width = 2.0, height = 2.0)))
+        assertEquals(DiagramInk.PROP, withProp[1].ink)
+        assertEquals(DiagramInk.FLAG, withProp[withProp.size - 2].ink)
         val head = s.last() as Dot
         assertTrue(head.filled)
         assertEquals(UnitPoint(0.5f, 0.1f), head.center)
@@ -87,12 +92,43 @@ class DiagramGeometryTest {
         assertEquals(0f, cells[0].left, 1e-3f)
     }
 
-    @Test fun crossfadeHoldsEachFrameAndLoops() {
-        assertEquals(0f, DiagramGeometry.secondFrameWeight(0f), 0f)
-        assertEquals(0f, DiagramGeometry.secondFrameWeight(0.3f), 0f)
-        assertEquals(0.5f, DiagramGeometry.secondFrameWeight(0.45f), 1e-4f)
-        assertEquals(1f, DiagramGeometry.secondFrameWeight(0.7f), 0f)
-        assertEquals(0f, DiagramGeometry.secondFrameWeight(1f), 1e-4f)
+    @Test fun oneFrameGetsTheSameCellSizeAsEachOfTwo() {
+        listOf(300f to 160f, 308f to 400f, 120f to 500f).forEach { (w, h) ->
+            val one = DiagramGeometry.frameCells(w, h, 1)
+            val two = DiagramGeometry.frameCells(w, h, 2)
+            assertEquals(1, one.size); assertEquals(2, two.size)
+            assertEquals(two[0], one[0]) // the left slot, same size and place
+            assertEquals(two[1].size, one[0].size, 0f)
+        }
+        assertEquals(2, DiagramGeometry.frameCells(300f, 160f, 5).size)
+    }
+
+    @Test fun cellSizeIsCappedByWidthAndHeight() {
+        val r = DiagramGeometry.aspectRatio()
+        assertEquals(150f, DiagramGeometry.cellSize(1000f, 308f, 1000f), 1e-3f) // 308 = 2 x 150 + 8
+        assertEquals(160f / 1f, DiagramGeometry.cellSize(1000f, 400f, 160f), 1e-3f)
+        assertEquals(200f / r, DiagramGeometry.cellSize(200f, 308f, 160f), 1e-3f)
+        assertEquals(150f, DiagramGeometry.cellSize(Float.POSITIVE_INFINITY, 308f, 160f), 1e-3f)
+        assertEquals(0f, DiagramGeometry.cellSize(0f, 308f, 160f), 0f)
+    }
+
+    @Test fun flipbookStopsOnFrameTwoAfterThreeCyclesAndTapPauses() {
+        var f = Flipbook()
+        val seen = mutableListOf(f.frame)
+        while (f.running) { f = f.tick(); seen += f.frame }
+        assertEquals(listOf(0, 1, 0, 1, 0, 1), seen)
+        assertTrue(f.finished); assertEquals(f, f.tick())
+        assertEquals(Flipbook(), f.tap()) // replay
+        val paused = Flipbook().tick().tap()
+        assertFalse(paused.running); assertEquals(paused, paused.tick())
+        assertEquals(1, paused.frame)
+        assertTrue(paused.tap().running)
+    }
+
+    @Test fun groundAndFarLimbsReachThreeToOneOnTheCell() {
+        listOf(DiagramColors.Ground, DiagramColors.Far, DiagramColors.Prop, DiagramColors.Near).forEach {
+            assertTrue("$it", Contrast.ratio(it, DiagramColors.Cell) >= 3.0)
+        }
     }
 
     @Test fun lookupReturnsNullWhenMissingAndFallsBackForGym() {
@@ -107,6 +143,16 @@ class DiagramGeometryTest {
         assertNull(diagramFor(poses, null, Mode.HOME))
         assertNull(diagramFor(poses, "", Mode.GYM))
         assertNull(diagramFor(null, "a", Mode.HOME))
+    }
+
+    @Test fun everyPointInTheBundledAssetIsInTheUnitBox() {
+        val poses = requireNotNull(parseHandoverPoses(File("src/main/assets/diagrams/first-chair-poses.json").readText()))
+        poses.diagrams.forEach { (key, frames) ->
+            frames.flatMap(DiagramGeometry::shapes).forEach { sh ->
+                val pts = if (sh is Dot && sh.ink == DiagramInk.NEAR) listOf(sh.center) else sh.points()
+                pts.forEach { assertTrue("$key $it", it.x in 0f..1f && it.y in 0f..1f) }
+            }
+        }
     }
 
     /** Structural check of the committed asset: every frame has drawable joints and props. */

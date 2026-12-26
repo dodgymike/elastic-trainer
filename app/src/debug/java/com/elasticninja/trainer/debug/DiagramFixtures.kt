@@ -16,7 +16,7 @@ object DiagramFixtures {
     )
     private val reach = PoseFrame(
         head = head(50, 14), torso = p(50, 22, 50, 52),
-        nearArm = p(50, 26, 40, 14, 36, 2), farArm = p(50, 26, 60, 14, 64, 2),
+        nearArm = p(50, 26, 42, 16, 38, 8), farArm = p(50, 26, 58, 16, 62, 8),
         nearLeg = p(50, 52, 42, 72, 40, 90, 46, 90), farLeg = p(50, 52, 58, 72, 60, 90, 66, 90),
     )
     private val lunge = PoseFrame(

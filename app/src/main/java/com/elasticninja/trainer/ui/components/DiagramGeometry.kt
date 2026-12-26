@@ -58,15 +58,20 @@ object DiagramGeometry {
     private fun line(p: List<List<Double>>?, ink: DiagramInk, width: Float) =
         p?.takeIf { it.size >= 2 && it.all { q -> q.size == 2 } }?.let { Polyline(it.map(::pt), ink, width / GRID) }
 
-    /** Page draw order: ground, props, far leg, far arm, torso, near leg, near arm, head. */
+    /**
+     * Page draw order (ground, props, far leg, far arm, torso, near leg, near arm, head), except that
+     * `weight` props come after the near arm so a held weight is not hidden behind the hand (D18).
+     */
     fun shapes(f: PoseFrame): List<DiagramShape> = buildList {
+        val (weights, others) = f.props.partition { it.style == "weight" }
         if (f.ground) add(Polyline(listOf(UnitPoint(0.02f, 0.93f), UnitPoint(0.98f, 0.93f)), DiagramInk.GROUND, 2f / GRID))
-        f.props.mapNotNullTo(this, ::prop)
+        others.mapNotNullTo(this, ::prop)
         line(f.farLeg, DiagramInk.FAR, 5f)?.let(::add)
         line(f.farArm, DiagramInk.FAR, 5f)?.let(::add)
         line(f.torso, DiagramInk.NEAR, 8f)?.let(::add)
         line(f.nearLeg, DiagramInk.NEAR, 5.5f)?.let(::add)
         line(f.nearArm, DiagramInk.NEAR, 5.5f)?.let(::add)
+        weights.mapNotNullTo(this, ::prop)
         if (f.head.size == 2) add(Dot(pt(f.head), HEAD_RADIUS / GRID, DiagramInk.NEAR, 0f, filled = true))
     }
 
@@ -95,8 +100,15 @@ object DiagramGeometry {
         }
     }
 
+    /** The layout always has room for two frames, so diagrams keep one size whatever the frame count. */
+    const val SLOTS = 2
+
     /** Width / height of [count] square cells in a row with the page's gap. */
-    fun aspectRatio(count: Int): Float = count.coerceAtLeast(1).let { n -> n + GAP_FRACTION * (n - 1) }
+    fun aspectRatio(count: Int = SLOTS): Float = count.coerceAtLeast(1).let { n -> n + GAP_FRACTION * (n - 1) }
+
+    /** Cell side for a two-slot row in [availableWidth], capped at [maxWidth] wide and [maxHeight] high. */
+    fun cellSize(availableWidth: Float, maxWidth: Float, maxHeight: Float): Float =
+        maxOf(0f, minOf(minOf(availableWidth, maxWidth) / aspectRatio(SLOTS), maxHeight))
 
     /** [count] equal squares in one row, as large as fits the box, centred both ways. */
     fun cells(width: Float, height: Float, count: Int): List<Cell> {
@@ -109,14 +121,29 @@ object DiagramGeometry {
         return List(count) { Cell(left + it * (size + gap), top, size) }
     }
 
-    /** Weight of the second frame when alternating: hold, fade, hold, fade back over [phase] 0..1. */
-    fun secondFrameWeight(phase: Float): Float {
-        val p = phase.coerceIn(0f, 1f)
-        return when {
-            p < 0.4f -> 0f
-            p < 0.5f -> (p - 0.4f) / 0.1f
-            p < 0.9f -> 1f
-            else -> 1f - (p - 0.9f) / 0.1f
-        }
+    /** Cells for [frames] frames: always the two-slot layout; one frame takes the left slot. */
+    fun frameCells(width: Float, height: Float, frames: Int): List<Cell> =
+        cells(width, height, SLOTS).take(frames.coerceIn(0, SLOTS))
+}
+
+/**
+ * Opt-in frame alternation: hard cuts between frame 1 and 2 every [HOLD_MS], stopping after [CYCLES]
+ * cycles on frame 2. A tap pauses or resumes; a tap once finished replays from frame 1.
+ */
+data class Flipbook(val step: Int = 0, val paused: Boolean = false) {
+    /** 0 = first frame, 1 = second. */
+    val frame: Int get() = step % 2
+    val finished: Boolean get() = step >= LAST_STEP
+    val running: Boolean get() = !paused && !finished
+
+    fun tick(): Flipbook = if (running) copy(step = step + 1) else this
+    fun tap(): Flipbook = if (finished) Flipbook() else copy(paused = !paused)
+
+    companion object {
+        const val CYCLES = 3
+        /** 1-2 three times: steps 0..5, ending on an odd step (frame 2). */
+        const val LAST_STEP = CYCLES * 2 - 1
+        const val HOLD_MS = 1500L
+        const val FADE_MS = 150
     }
 }
