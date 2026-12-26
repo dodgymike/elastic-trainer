@@ -172,6 +172,33 @@ class SettingsTest {
         assertEquals(null, vm.ui().state.start)
     }
 
+    @Test fun busyIsHeldByTheViewModelAndAlwaysEnds() = test {
+        val src = fake()
+        val vm = vm(src)
+        assertFalse(vm.busy.value)
+        src.saveGate = CompletableDeferred()
+        vm.setTick(0, true)
+        runCurrent()
+        vm.selectProgramme(careful, cautionConfirmed = true)
+        runCurrent()
+        assertTrue(vm.busy.value)
+        src.saveGate!!.complete(Unit)
+        advanceUntilIdle()
+        assertFalse(vm.busy.value)
+        vm.clearAll()
+        runCurrent()
+        advanceUntilIdle()
+        assertFalse(vm.busy.value)
+    }
+
+    @Test fun clearAllBumpsTheGenerationSoAnOlderUndoIsStale() = test {
+        val vm = vm(fake())
+        val before = vm.clearGeneration
+        vm.clearAll()
+        assertTrue(vm.clearGeneration != before)
+        advanceUntilIdle()
+    }
+
     @Test fun startDateIsOptionalAndGoesThroughEdit() = test {
         val src = fake()
         val vm = vm(src)

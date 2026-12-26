@@ -179,7 +179,7 @@ private fun HomeContent(ui: HomeUi, vm: HomeViewModel, onSelectionChanged: () ->
                         style = MaterialTheme.typography.bodyLarge,
                     )
                     Text(countLine(ui, fmt), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.titleMedium)
-                    if (settingsOpen) CompositionLocalProvider(LocalSettingsHost provides SettingsHost(vm, snackbar, scope) { settingsOpen = false }) {
+                    if (settingsOpen) CompositionLocalProvider(LocalSettingsHost provides remember(vm, snackbar, scope) { SettingsHost(vm, snackbar, scope) { settingsOpen = false } }) {
                         SettingsSlot(ui.programme, ui.state, vm::edit, onProgrammeChanged = {
                             focus.clearFocus() // a focused score cell would ignore the new programme's values
                             onSelectionChanged()
