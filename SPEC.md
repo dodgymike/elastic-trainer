@@ -159,8 +159,9 @@
   At landscape font 2.0 the day-run panel's time left sits below the fold. Put the time-left line above the tip in the left column, time-left number first and larger: 'About 14:10 left · 0:03 done'. From the ET-45 part three ui review.
 - [ ] ET-47 · Verify: handover done-means checklist on emulator and Pixel 9 Pro — verify, P1
   Needs the owner. Depends on: ET-46.
-- [~] ET-46 · Docs: README, import format, architecture — docs, P2, in progress
+- [x] ET-46 · Docs: README, import format, architecture — docs, P2
   Depends on: ET-45.
+  _Proof: README.md docs/architecture.md_
 - [x] ET-23 · Engine: turn a dose into timer steps — engine, P1
   Acceptance: engine/DosePlanner.kt is a port of the page's plan(); a unit test for every distinct timed dose in the programme; rest and pack give no timer; tests count up.
   _Proof: ./gradlew testDebugUnitTest --tests '*DosePlannerTest*'_
@@ -203,6 +204,7 @@
 - [x] ET-24 · Data: pain advice word for word — data, P1
   Acceptance: data/PainAdvice.kt is a port of painNote(), using the higher of today and the previous day; tests at 3, 4, 5 and 6 for both areas.
   _Proof: bash scripts/test-extractors.sh_
-- [~] ET-45 · UI: accessibility pass — ui, P2, in progress
+- [x] ET-45 · UI: accessibility pass — ui, P2
   Depends on: ET-38, ET-39, ET-40, ET-41, ET-42, ET-43, ET-44.
+  _Proof: ./gradlew testDebugUnitTest lintVitalRelease_
 
