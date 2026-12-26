@@ -1,5 +1,7 @@
 package com.elasticninja.trainer.data
 
+import com.elasticninja.trainer.upload.OutboxStore
+import com.elasticninja.trainer.upload.UploadSettingsStore
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.Assert.*
@@ -64,6 +66,19 @@ class BackupRulesTest {
                 val path = it.getAttribute("path")
                 assertFalse(path.contains("no_backup") || path.contains(com.elasticninja.trainer.account.FileTokenStore.FILE) || path.startsWith(".."))
             }
+        }
+    }
+
+    /** The outbox and upload consent live in noBackupFilesDir and must never be named by a rule (D29). */
+    @Test fun noRuleNamesTheOutboxOrUploadConsent() {
+        val r = root("data_extraction_rules.xml")
+        val all = rules(root("backup_rules.xml"), "include") + rules(root("backup_rules.xml"), "exclude") +
+            rules(r, "include") + rules(r, "exclude")
+        val banned = listOf(OutboxStore.DIR, OutboxStore.FILE, UploadSettingsStore.DIR, UploadSettingsStore.FILE, "no_backup")
+        all.forEach { rule ->
+            val path = rule.substringAfter(':').trimStart('/', '.')
+            banned.forEach { assertFalse("$rule names $it", path.startsWith(it) || path.contains("/$it")) }
+            assertEquals("only filesDir is backed up", "file", rule.substringBefore(':'))
         }
     }
 

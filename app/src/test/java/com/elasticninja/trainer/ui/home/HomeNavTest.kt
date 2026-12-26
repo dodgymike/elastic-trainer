@@ -46,6 +46,30 @@ class HomeNavTest {
         for (tab in HomeTab.entries) assertFalse(HomeNav.tabTap(tab).freshExercises)
     }
 
+    @Test fun aFreshDayAndLogHowItWentFocusTheDayHeadingButABarTapDoesNot() {
+        assertTrue(HomeNav.trailTap(3) {}.focusDay)
+        assertEquals(NavMove(HomeTab.WENT, focusDay = true), HomeNav.logWent())
+        assertFalse(HomeNav.logWent().freshExercises)
+        for (tab in HomeTab.entries) assertFalse(HomeNav.tabTap(tab).focusDay)
+    }
+
+    @Test fun onlyTheTabAMoveWentToTakesItsFocus() {
+        val fresh = HomeNav.trailTap(3) {}
+        assertTrue(HomeNav.takesDayFocus(fresh, HomeTab.EXERCISES))
+        assertFalse(HomeNav.takesDayFocus(fresh, HomeTab.WENT))
+        assertTrue(HomeNav.takesDayFocus(HomeNav.logWent(), HomeTab.WENT))
+        assertFalse(HomeNav.takesDayFocus(HomeNav.tabTap(HomeTab.WENT), HomeTab.WENT))
+        assertFalse(HomeNav.takesDayFocus(null, HomeTab.EXERCISES))
+    }
+
+    @Test fun aFocusRequestIsDroppedWhenAnotherTabShows() {
+        val fresh = HomeNav.trailTap(3) {}
+        assertEquals(fresh, HomeNav.keepFocusRequest(fresh, HomeTab.EXERCISES))
+        assertNull(HomeNav.keepFocusRequest(fresh, HomeTab.SETTINGS))
+        assertNull(HomeNav.keepFocusRequest(HomeNav.logWent(), HomeTab.PROGRESS))
+        assertNull(HomeNav.keepFocusRequest(null, HomeTab.WENT))
+    }
+
     @Test fun startTodaysExercisesOpensTodayAtTheTop() {
         val picked = mutableListOf<Int>()
         val state = ProgressState("fx").withStart(today.minusDays(9))

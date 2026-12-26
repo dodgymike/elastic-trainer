@@ -73,11 +73,11 @@
   internal/store: table access, find-or-create user in one transaction, conditional writes, expiry checked in code. Tested against DynamoDB Local. Depends on BE-1.
 - [~] BE-7 · Backend: Terraform service module and dev environment, plan only — P1, in progress
   infra/modules/service and infra/envs/dev, validated and planned. Nothing is applied. No environment-specific values in git. Depends on BE-6.
-- [ ] ET-59 · App: Google sign-in with Credential Manager and secure token storage — app, P1
+- [~] ET-59 · App: Google sign-in with Credential Manager and secure token storage — app, P1, in progress
   Sign in with Google (serverClientId = the backend Web client ID), exchange the ID token at POST /v1/auth/google, store backend tokens encrypted with an Android Keystore key, excluded from backup; refresh on 401; sign out; delete account. Adds the INTERNET permission (DECISIONS entry). Depends on: ET-58 (the contract task).
 - [ ] BE-8 · Backend: first dev deploy and smoke test — P1
   Apply the saved dev plan after the owner's yes, then run the smoke test. Depends on BE-7.
-- [ ] ET-61 · Upload: swap imported plans' ids for random codes before upload — P3
+- [~] ET-61 · Upload: swap imported plans' ids for random codes before upload — P3, in progress
   Owner decision 2026-12-26 (D28): programmeId, sessionId and exerciseId from a plan loaded from a file are replaced with stable random ids, kept on the phone (excluded from upload, included or excluded from backup deliberately), before any upload; built-in programmes upload their fixed codes. Needs a mapping store, tests, privacy review.
 - [~] BE-1 · Backend: Go service skeleton with a health check, running locally — P1, in progress
   Go module in backend/ with cmd/api (Lambda entry point), cmd/local (plain HTTP server for development) and internal/httpapi. GET /v1/health returns 200. Strict JSON reading, the contract's error format and request logging without bodies or tokens. No AWS resources. Done when the server runs locally, the tests pass and backend/scripts/check-no-secrets.py is clean. See backend/DESIGN.md.
@@ -159,8 +159,9 @@
   At landscape font 2.0 the day-run panel's time left sits below the fold. Put the time-left line above the tip in the left column, time-left number first and larger: 'About 14:10 left · 0:03 done'. From the ET-45 part three ui review.
 - [ ] ET-47 · Verify: handover done-means checklist on emulator and Pixel 9 Pro — verify, P1
   Needs the owner. Depends on: ET-46.
-- [~] ET-46 · Docs: README, import format, architecture — docs, P2, in progress
+- [x] ET-46 · Docs: README, import format, architecture — docs, P2
   Depends on: ET-45.
+  _Proof: README.md docs/architecture.md_
 - [x] ET-23 · Engine: turn a dose into timer steps — engine, P1
   Acceptance: engine/DosePlanner.kt is a port of the page's plan(); a unit test for every distinct timed dose in the programme; rest and pack give no timer; tests count up.
   _Proof: ./gradlew testDebugUnitTest --tests '*DosePlannerTest*'_
@@ -203,6 +204,7 @@
 - [x] ET-24 · Data: pain advice word for word — data, P1
   Acceptance: data/PainAdvice.kt is a port of painNote(), using the higher of today and the previous day; tests at 3, 4, 5 and 6 for both areas.
   _Proof: bash scripts/test-extractors.sh_
-- [~] ET-45 · UI: accessibility pass — ui, P2, in progress
+- [x] ET-45 · UI: accessibility pass — ui, P2
   Depends on: ET-38, ET-39, ET-40, ET-41, ET-42, ET-43, ET-44.
+  _Proof: ./gradlew testDebugUnitTest lintVitalRelease_
 

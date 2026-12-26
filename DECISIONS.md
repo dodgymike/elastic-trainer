@@ -322,10 +322,28 @@ Numbered, dated, append-only.
     carry the name for TalkBack (`railHidesLabels`). Non-breaking spaces keep numbers with their words in the
     pace and rest chip and values, "N timed" and "N min" on Run whole day, "about N min" and "of N" under the
     rep count. "Load a plan from a file" is centred when it wraps.
-  - Left for later: the day-run "of N" lines (reworded with ET-54); the space before "of N" under the rep count
-    comes from Kotlin concatenation in TimerPanel/DayRunPanel (ET-55); the bar track contrast (`BarTrack` lives in
-    TimerPanel, ET-55). Once ET-54 and ET-55 merge: focus after `freshExercises` goes to the day title; "Log how it
-    went" moves focus to How it went's day header; a scroll hint for the panel in compact landscape.
+  - Left for later: the space before "of N" under the rep count comes from Kotlin concatenation in
+    TimerPanel/DayRunPanel. Done since part two: the day-run "of N" lines (ET-54's "Timed 2 of 5" strings), the bar
+    track contrast (D26's 1dp edge), and the three items below (part three).
+  - Part three (2026-12-26). Focus after navigation: a `NavMove` carries `focusDay` (true for `freshExercises`,
+    and for `HomeNav.logWent()`); `HomeNav.takesDayFocus` lets only the tab the move went to take it. Exercises
+    then requests focus on the day title (a heading), How it went on its day header, one frame after the tab is
+    laid out, and the request is dropped once used, or when another tab shows (`HomeNav.keepFocusRequest`). It is
+    held in plain `remember`, so a rotation or restore never moves focus, and a bar tap never asks (TalkBack keeps
+    its own default there, the first week tab). The heading takes input focus only while a request is armed and
+    until focus leaves it (`DayFocus`), so keyboard and Switch Access users meet no dead stop. Checked with TalkBack
+    on the emulator: its focus box was on the title after "Start today's exercises" and after a map tap (still
+    there 10 s later), and on the day header after "Log how it went". With a keyboard, Tab skips the title after a
+    bar tap, and after a fresh open moves on from it and Shift+Tab skips it. TalkBack's verbose log showed the
+    day header spoken once after "Log how it went", also when entering snaps a later day back to today (the live
+    region changes and focus arrives together): one utterance, then an empty speech queue.
+  - Scroll hint: in landscape both timer panels' columns (`HintedScrollColumn`) draw a 40dp fade to the panel
+    colour (solid from 12dp down) and a 28dp chevron on the solid part while more is below (`scrollHintShows`), gone at the end. Drawn only,
+    with no semantics or touch handling, so TalkBack and taps pass it by. Checked at landscape font 2.0, 360dp tall:
+    the day run's left column (its clock was cut with no sign) and the timer's open steppers.
+  - The rail's label room is `80.dp - 8.dp - 2.dp` (2dp slack for rounding); the bar's room depends on Material 3's
+    internal item padding (not public API); a test on `barLabelRoom` documents that assumption, to re-measure
+    after a BOM bump. "Exercise N of M" keeps its numbers with "of" (non-breaking spaces), shown and spoken.
 - **D24 (2026-12-26) Four screens with bottom navigation (ET-53).** The owner asked for the plan's settings on a
   screen of their own and the home split by purpose. The v2 home now has a Material 3 bar with Progress,
   Exercises, How it went and Settings (icon plus label, 80dp items, selected state for TalkBack; in landscape a
@@ -497,9 +515,47 @@ Numbered, dated, append-only.
     also sends email, name and picture in the ID token; the backend and the app discard them.
   - `resultId` (= `SessionResult.id`, a random id set once at save) joins the upload as its idempotency key, because
     `sessionId` repeats across workouts. Owner-approved; the keep-list change and its test land with ET-20.
+  - (2026-12-26, ET-20) Code: `ResultExport.toUploadBatches` builds the `{"results":[...]}` bodies (at most 50 results
+    and 256 KB each) and `ResultExport.check` leaves out and reports results the backend would reject; `UploadBatchTest`
+    pins them against the shared `docs/examples/upload-batch.json`.
+  - (2026-12-26, owner) Ids from imported plans (`programmeId`, `sessionId`, `exerciseId` of a plan loaded from a file)
+    are swapped for stable random ids kept on the phone before upload, since their text is chosen by the plan's
+    author; built-in programmes upload their fixed codes. Not yet implemented (its own task).
   - Signing in uploads nothing: a separate "Upload my results" switch in Settings, off by default, turns uploads on.
   - Results queued for a signed-out account, or one the server reports deleted, stay on the phone 30 days, then
     are wiped (at once when the server says the account is gone).
+
+- **D29 (2026-12-26) The upload outbox (ET-21, part one: no network, no sign-in yet).**
+  - `upload/Outbox` is pure (clock and random injected); `OutboxStore` keeps it as one JSON file, written atomically
+    like the rest of data/. An entry holds the `resultId`, the account id it was queued for, when it was queued,
+    attempts, the next attempt time and an error code. The result body is not copied: it stays in the result store.
+  - A result is queued only while someone is signed in and the upload switch is on for that account, and only once.
+    Upload reads only the signed-in account's entries, at most 50 a batch, and none while the switch is off.
+  - Accepted and duplicate remove the entry. Rejected, and any 4xx other than 401 and 429, keep it held with a code
+    and never retry it automatically. A 401 asks for one token refresh and retry; a second one stops. A 429 waits for
+    `Retry-After` (at most 24 h; 0 or less counts as missing) or backs off, at least 30 s. 5xx and network errors back off: 30 s doubling to 6 h, with the
+    delay drawn between half and all of it so phones do not retry in step.
+  - Stored error codes are short machine codes; a server reason that is not one is stored as `rejected`, so no free
+    text is kept.
+  - A signed-out account's entries stay 30 days from the first sign-out, then are purged; signing in again stops the
+    countdown. If the clock went back, a sign-out time in the future counts as now, and a wait longer than 24 h is
+    due now. "Account gone" from the server and deleting the account purge at once (D28). "Clear all progress"
+    deletes the outbox file and its temp and set-aside copies; a file that will not delete is overwritten empty.
+  - Location: `noBackupFilesDir/outbox/`, never under `filesDir` (`OutboxStore.location` refuses it). It holds account
+    ids, and a queue restored on another phone would send under an account that may not be signed in there. The
+    backup rules are include-only for `filesDir`, so they need no change; `BackupRulesTest` checks no rule names them.
+  - `AppContainer.outbox` and `AppContainer.uploadSettings` are the only store instances; two would not share a lock.
+  - Owner decisions, given 2026-12-26 after review of the first commit:
+    - The upload switch starts off on a new phone: it is not restored by backup or device transfer. It is stored
+      in `noBackupFilesDir/upload/` with the account that turned it on (`enabledForUserId`); another account signing
+      in sees it off, and it cannot be on with nobody signed in. `uploadEnabledFor(userId)` is the only question
+      asked. An `upload` field that the first commit wrote to user.json is read and ignored.
+    - Turning the switch off stops uploading at once but keeps queued entries, unsent. They go again if it is turned
+      back on for the same account. The 30-day purge and "Clear all progress" still apply to them.
+  - "Clear all progress" empties the outbox but keeps the upload choice. When an account is gone or deleted,
+    `UploadSettingsStore.onAccountRemoved` turns the switch off if it was given for that account.
+  - Part one has no caller for `purgeExpired`, `signOut` or `accountGone`; part two runs the purge at app start and
+    from the upload job.
 
 - **D30 (2026-12-26) Google sign-in and the backend-token client (ET-59, part one).** Contract v0.2
   (`docs/backend-api.md` sections 2, 3 and 6); the backend and the Web OAuth client do not exist yet.

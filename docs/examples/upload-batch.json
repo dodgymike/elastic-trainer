@@ -1,0 +1,65 @@
+{
+    "results": [
+        {
+            "resultId": "00000000-0000-4000-8000-000000000001",
+            "sessionId": "squat",
+            "programmeId": "quick-test",
+            "startedAtEpochMs": 1767000000000,
+            "finishedAtEpochMs": 1767000120000,
+            "activeSeconds": 100,
+            "completed": true,
+            "exercises": [
+                {
+                    "exerciseId": "squat",
+                    "setsCompleted": 2,
+                    "repsCompleted": 6,
+                    "workSeconds": 90,
+                    "skipped": false
+                }
+            ]
+        },
+        {
+            "resultId": "00000000-0000-4000-8000-000000000002",
+            "sessionId": "side-plank",
+            "programmeId": "quick-test",
+            "startedAtEpochMs": 1767000600000,
+            "finishedAtEpochMs": 1767000720000,
+            "activeSeconds": 100,
+            "completed": true,
+            "exercises": [
+                {
+                    "exerciseId": "side-plank",
+                    "setsCompleted": 2,
+                    "repsCompleted": 0,
+                    "workSeconds": 90,
+                    "skipped": false
+                }
+            ]
+        },
+        {
+            "resultId": "00000000-0000-4000-8000-000000000003",
+            "sessionId": "q1",
+            "programmeId": "quick-test",
+            "startedAtEpochMs": 1767003600000,
+            "finishedAtEpochMs": 1767003900000,
+            "activeSeconds": 240,
+            "completed": false,
+            "exercises": [
+                {
+                    "exerciseId": "squat",
+                    "setsCompleted": 2,
+                    "repsCompleted": 6,
+                    "workSeconds": 120,
+                    "skipped": false
+                },
+                {
+                    "exerciseId": "side-plank",
+                    "setsCompleted": 0,
+                    "repsCompleted": 0,
+                    "workSeconds": 0,
+                    "skipped": true
+                }
+            ]
+        }
+    ]
+}
