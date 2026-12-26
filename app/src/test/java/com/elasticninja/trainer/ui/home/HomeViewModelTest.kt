@@ -454,6 +454,23 @@ class HomeViewModelTest {
         assertFalse(vm.ui().setAside)
     }
 
+    @Test fun keptChangeDuringReloadTakesTheNewSetAsideState() = test {
+        val src = source()
+        src.readFails = true
+        val vm = vm(src)
+        repeat(FakeSource.SET_ASIDE_AFTER - 1) { vm.tryAgain(); advanceUntilIdle() }
+        assertTrue(vm.ui().setAside)
+        src.loadGate = CompletableDeferred()
+        vm.reload()
+        runCurrent() // reading the (now fresh) file, which equals the base
+        vm.setTick(0, true)
+        src.loadGate!!.complete(Unit)
+        advanceUntilIdle()
+        assertTrue(vm.ui().items[0].ticked)
+        assertFalse(vm.ui().setAside)
+        assertEquals(setOf(0), src.stored.state.ticks[0])
+    }
+
     @Test fun tryAgainOnlyActsWhenUnreadable() = test {
         val src = source()
         val vm = vm(src)

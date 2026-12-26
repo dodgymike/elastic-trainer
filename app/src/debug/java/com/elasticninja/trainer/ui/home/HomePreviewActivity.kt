@@ -12,6 +12,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.elasticninja.trainer.data.ProgrammeProgress
 import com.elasticninja.trainer.data.WriteError
 import com.elasticninja.trainer.data.handover.LoadedProgramme
+import com.elasticninja.trainer.domain.progress.CustomAchievement
 import com.elasticninja.trainer.domain.progress.ProgressState
 import com.elasticninja.trainer.domain.safety.SafetyCopy
 import com.elasticninja.trainer.domain.safety.SafetyPanel
@@ -19,6 +20,7 @@ import com.elasticninja.trainer.model.v2.Day
 import com.elasticninja.trainer.model.v2.Exercise
 import com.elasticninja.trainer.model.v2.Item
 import com.elasticninja.trainer.model.v2.Programme
+import com.elasticninja.trainer.model.v2.ResultTest
 import com.elasticninja.trainer.model.v2.Week
 import com.elasticninja.trainer.ui.theme.TrainerTheme
 import java.time.LocalDate
@@ -76,10 +78,15 @@ private class DemoSource(weeksDone: Boolean, private val panel: SafetyPanel) : H
             })
         },
         exercises = exercises,
+        tests = listOf(ResultTest("t1", "Sample hold", "Area one", "sec"), ResultTest("t2", "Sample reach", "Area two", "cm")),
+        testColumns = mapOf(0 to 0, 1 to 1, 3 to 2),
+        ownAchievements = listOf("Invented goal one", "Invented goal two"),
     )
     private var stored = ProgrammeProgress(
         if (weeksDone) ProgressState(programme.id, done = (0..13).toSet()).withStart(LocalDate.now().minusDays(13))
-        else ProgressState(programme.id, done = setOf(0, 1), ticks = mapOf(2 to setOf(0))).withStart(LocalDate.now().minusDays(2)),
+        else ProgressState(programme.id, done = setOf(0, 1), ticks = mapOf(2 to setOf(0)),
+            tests = mapOf("t1" to listOf("30", "", ""), "t2" to listOf("12", "", "")), own = setOf(0),
+            custom = listOf(CustomAchievement("Invented custom goal"))).withStart(LocalDate.now().minusDays(2)),
     )
 
     override suspend fun selectedDesigner() = LoadedProgramme(programme, null)

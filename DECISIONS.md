@@ -66,6 +66,19 @@ Numbered, dated, append-only.
   - The page's quirks are copied as they are.
   - (2026-12-26, ET-31) One deliberate departure: an impossible start date (e.g. month 13 or Feb 30) reads as
     no start date, instead of the page's JS Date rollover into a later month. Safer, and a date picker never sends one.
+  - (2026-12-26, ET-36) Backup is ON (`allowBackup=true`) by the owner's choice, for cloud backup and device
+    transfer (API 31+, `data-extraction-rules`) and full backup on API <= 30 (`backup_rules`). INCLUDED (domain
+    `file`): `user.json`, `bundle.json` and the `programmes/` folder (`progress-*.json`, `selection.json`).
+    Not included (so never backed up): `import.journal`, `tmp/`, `quarantine/`, databases, shared prefs, external
+    storage, cache, `no_backup`. An `<include>` turns the default off, and an `<exclude>` outside an include is a
+    lint-fatal no-op, so there are no excludes (`BackupRulesTest` pins that). Encryption: cloud backup sets
+    `disableIfNoEncryptionCapabilities="true"` (API 31+); the API 28-30 includes carry `requireFlags="clientSideEncryption"`.
+    On API 26-27 there is no platform flag, so cloud backups are not guaranteed end-to-end encrypted. Device transfer
+    has no encryption flag (a local copy the user starts); on API 28-30 the flag likely holds back device transfer
+    (the transfer transport does not report client-side encryption there). The upload keep-list (D5) is unchanged. `progress-*.json` holds pain scores and
+    notes (ET-41), which is the owner's choice: backed up, never uploaded. `UploadKeepListTest` and `BackupRulesTest`
+    pin both. A future auth token (ET-21) goes in `noBackupFilesDir` or a Keystore-encrypted file, never `user.json`
+    or `programmes/`.
 - **D12 (2026-12-26) SessionEngine stays the single engine; the timer service drives a `TimerCore`.**
   `timer/TimerCore` is the interface (start/stop/reset/tick/snapshot, msUntilNextCue, isRunning/isFinished).
   `TimerService` and `TimerHub` depend only on it. `StepClock` implements it for designer timer plans, and

@@ -1,11 +1,14 @@
 package com.elasticninja.trainer.ui.home
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -21,7 +24,9 @@ import androidx.compose.ui.unit.dp
 import com.elasticninja.trainer.R
 import com.elasticninja.trainer.data.PainCopy
 import com.elasticninja.trainer.data.handover.HandoverPoses
+import com.elasticninja.trainer.domain.progress.Achievements
 import com.elasticninja.trainer.domain.progress.ProgressState
+import com.elasticninja.trainer.domain.progress.TestScores
 import com.elasticninja.trainer.domain.safety.SafetyPanel
 import com.elasticninja.trainer.model.v2.Day
 import com.elasticninja.trainer.model.v2.Exercise
@@ -29,6 +34,11 @@ import com.elasticninja.trainer.model.v2.Item
 import com.elasticninja.trainer.model.v2.Mode
 import com.elasticninja.trainer.model.v2.Programme
 import com.elasticninja.trainer.timer.TimerState
+import com.elasticninja.trainer.ui.components.AchievementsSection
+import com.elasticninja.trainer.ui.components.SafetySection
+import com.elasticninja.trainer.ui.components.ScoreTable
+import com.elasticninja.trainer.ui.components.TrailMap
+import com.elasticninja.trainer.ui.components.autoAchievementLabel
 import com.elasticninja.trainer.ui.theme.TrainerColors
 
 /** Edits progress through [HomeViewModel.edit], which saves. */
@@ -42,10 +52,10 @@ fun DiagramSlot(diagramKey: String, mode: Mode, poses: HandoverPoses?, label: St
     Placeholder(R.string.home_slot_diagram, modifier.semantics { contentDescription = label }, minHeight = 96)
 }
 
-/** ET-39: TrailMap(programme, done, selectedDay, onDayTap); the rider position is computed inside. */
+/** ET-39's trail map; the rider position is computed inside. Capped at its default 260dp height. */
 @Composable
 fun TrailMapSlot(programme: Programme, done: Set<Int>, selectedDayIndex: Int, onSelectDay: (Int) -> Unit, modifier: Modifier = Modifier) {
-    Placeholder(R.string.home_slot_trail_map, modifier, minHeight = 120)
+    TrailMap(programme, done, selectedDay = selectedDayIndex, onDayTap = onSelectDay, modifier = modifier.fillMaxWidth())
 }
 
 /** ET-40: a card's tip, Start timer, How to, easier option and the weight/reps box with "Last time". */
@@ -83,10 +93,40 @@ fun TimerPanelSlot(timer: TimerState?, modifier: Modifier = Modifier, keepScreen
     if (timer != null) TimerPanel(timer, keepScreenOn, onSaveTest, modifier)
 }
 
-/** ET-43: test scores, achievements (automatic, own and custom) and the safety [panel]. */
+/**
+ * ET-43's sections: the score table, the safety [panel] straight after it, then achievements. Removing a goal
+ * offers Undo on [snackbar]. The programme has no scores intro text, so none is shown.
+ */
 @Composable
-fun ScoresAchievementsSafetySlot(programme: Programme, state: ProgressState, panel: SafetyPanel, onEdit: ProgressEdit, modifier: Modifier = Modifier) {
-    Placeholder(R.string.home_slot_scores, modifier, minHeight = 64)
+fun ScoresAchievementsSafetySlot(
+    programme: Programme,
+    state: ProgressState,
+    panel: SafetyPanel,
+    onEdit: ProgressEdit,
+    modifier: Modifier = Modifier,
+    snackbar: SnackbarHostState? = null,
+) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(24.dp)) {
+        if (programme.tests.isNotEmpty()) {
+            ScoreTable(TestScores.scoreTable(programme, state), onEdit = { key, column, text ->
+                onEdit { TestScores.setScore(it, key, column, text) }
+            })
+        }
+        SafetySection(panel)
+        AchievementsSection(
+            auto = Achievements.autoAchievements(programme, state),
+            autoLabel = { autoAchievementLabel(it) },
+            own = programme.ownAchievements,
+            ownTicked = state.own,
+            custom = state.custom,
+            onToggleOwn = { i -> onEdit { Achievements.toggleOwn(it, programme, i) } },
+            onAddCustom = { text -> onEdit { Achievements.addCustom(it, text) } },
+            onToggleCustom = { i -> onEdit { Achievements.toggleCustom(it, i) } },
+            onRemoveCustom = { i -> onEdit { Achievements.removeCustom(it, i) } },
+            snackbar = snackbar,
+            onUndoRemove = { i, goal -> onEdit { Achievements.restoreCustom(it, i, goal) } },
+        )
+    }
 }
 
 /** ET-44: opened from the header's gear: start date, programme choice, keep-screen-on and "Clear all" (confirmed). */
