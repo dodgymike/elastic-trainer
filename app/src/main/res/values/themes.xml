@@ -1,6 +1,7 @@
 <resources>
     <style name="Theme.Trainer" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#FF0E1A24</item>
-        <item name="android:statusBarColor">#FF0E1A24</item>
+        <item name="android:windowBackground">#FFE6EEF4</item>
+        <item name="android:statusBarColor">#FFE6EEF4</item>
+        <item name="android:windowLightStatusBar">true</item>
     </style>
 </resources>
