@@ -12,10 +12,10 @@ enum class MotionKind { STILL, REPS, LOOP, HOLD }
 
 /**
  * What the exercise figure does now. [cycleMs] is one full 1 -> 2 -> 1 cycle (one rep for REPS). [beat] changes at
- * each counted rep and each new step, which restarts the cycle at frame 1. Not [running] (paused, not started,
+ * each counted rep and each new step, which restarts the cycle at frame 1; [step] is the run's step number. Not [running] (paused, not started,
  * finished) freezes it where it is.
  */
-data class DiagramMotion(val kind: MotionKind, val cycleMs: Long, val running: Boolean, val beat: Long = 0) {
+data class DiagramMotion(val kind: MotionKind, val cycleMs: Long, val running: Boolean, val beat: Long = 0, val step: Long = 0) {
     val animates: Boolean get() = running && kind != MotionKind.STILL && cycleMs > 0
 }
 
@@ -46,10 +46,21 @@ object FigureMotion {
     fun frameDue(lastMs: Long, nowMs: Long): Boolean = lastMs == Long.MIN_VALUE || nowMs - lastMs >= FRAME_MS
 
     /**
-     * A tap on the figure: freezes [shown] where it is (held through later reps and steps), or unfreezes when
-     * [frozen] already holds it, so the live motion takes over again (re-synced at the next count).
+     * A tap on the figure: freezes the [live] motion where it is, or unfreezes when [frozen] already holds it, so the
+     * live motion takes over again (re-synced at the next count). A figure that is not moving ignores the tap.
      */
-    fun tapFreeze(frozen: DiagramMotion?, shown: DiagramMotion): DiagramMotion? = if (frozen != null) null else shown.copy(running = false)
+    fun tapFreeze(frozen: DiagramMotion?, live: DiagramMotion): DiagramMotion? = when {
+        frozen != null -> null
+        !live.animates -> null
+        else -> live.copy(running = false)
+    }
+
+    /**
+     * The freeze still in force under [live], or null: it holds through the reps of one work step, and ends at a
+     * new step or exercise, a rest, a get-ready, a pause or the end, so the next work starts moving again.
+     */
+    fun keepFreeze(frozen: DiagramMotion?, live: DiagramMotion): DiagramMotion? =
+        frozen?.takeIf { live.animates && live.step == it.step && live.kind == it.kind }
 
     /** Structures that cannot be morphed cross over in this middle part of the blend. */
     const val CROSSFADE_FROM = 0.4f
@@ -61,15 +72,16 @@ object FigureMotion {
      * rest, switch, easy, a day run's get-ready and the end are still.
      */
     fun from(s: TimerSnapshot, frames: Int): DiagramMotion {
-        val beat = s.stepIndex.toLong() * 1_000 + s.rep
+        val step = s.stepIndex.toLong()
+        val beat = step * 1_000 + s.rep
         val work = s.stepKind?.isWork ?: (s.isWork || s.countUp)
-        if (s.finished || frames <= 0 || !work || s.chain?.transition == true) return DiagramMotion(MotionKind.STILL, 0, running = false, beat)
+        if (s.finished || frames <= 0 || !work || s.chain?.transition == true) return DiagramMotion(MotionKind.STILL, 0, running = false, beat, step)
         val two = frames >= 2
         val repMs = (s.repSeconds * 1000).toLong()
         return when {
-            s.targetReps > 0 && repMs > 0 -> DiagramMotion(if (two) MotionKind.REPS else MotionKind.HOLD, repMs, s.running, beat)
-            two -> DiagramMotion(MotionKind.LOOP, if (s.stepMs > LONG_STEP_MS) SLOW_LOOP_MS else LOOP_MS, s.running, s.stepIndex.toLong())
-            else -> DiagramMotion(MotionKind.HOLD, HOLD_PULSE_MS, s.running, s.stepIndex.toLong())
+            s.targetReps > 0 && repMs > 0 -> DiagramMotion(if (two) MotionKind.REPS else MotionKind.HOLD, repMs, s.running, beat, step)
+            two -> DiagramMotion(MotionKind.LOOP, if (s.stepMs > LONG_STEP_MS) SLOW_LOOP_MS else LOOP_MS, s.running, step, step)
+            else -> DiagramMotion(MotionKind.HOLD, HOLD_PULSE_MS, s.running, step, step)
         }
     }
 
@@ -150,7 +162,7 @@ object FigureSizing {
     /**
      * The largest cell: portrait 120dp (the panel then gives it only the width the totals leave), 96dp on a short
      * portrait screen or from font 1.3 (taller than the totals, it would push them into a scroll), 64dp with large
-     * fonts on a wide one; landscape 96dp from 360dp tall, else 64dp. Hidden with
+     * fonts on a wide one; 72dp from font 1.3 on a narrow one (96dp still pushed the totals into a scroll there); landscape 96dp from 360dp tall, else 64dp. Hidden with
      * large fonts on a narrow screen and in landscape, where the controls need the room.
      */
     fun panelCellDp(widthDp: Int, heightDp: Int, fontScale: Float): Int {
@@ -161,6 +173,7 @@ object FigureSizing {
             large && widthDp < 400 -> 0
             landscape -> if (heightDp >= 360) 96 else 64
             large -> 64
+            fontScale >= 1.3f && widthDp < 400 -> 72
             heightDp < 600 || fontScale >= 1.3f -> 96
             else -> 120
         }

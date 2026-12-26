@@ -266,7 +266,7 @@ private fun Session(ui: DayRunUi, compact: Boolean) {
         }
         Column {
             Text(stringResource(R.string.dayrun_about), color = OnInkMuted, style = MaterialTheme.typography.labelLarge)
-            Text(stringResource(R.string.dayrun_to_go, left), color = OnInk, style = TrainerType.Stat, maxLines = 1, softWrap = false)
+            Text(left, color = OnInk, style = TrainerType.Stat, maxLines = 1, softWrap = false)
         }
     }
 }

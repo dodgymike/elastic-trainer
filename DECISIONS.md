@@ -390,13 +390,23 @@ Numbered, dated, append-only.
     drawn with the screen locked. Frame updates are capped at about 30 fps (28 ms apart), which is smooth for a
     stick figure and halves the work on 60 Hz screens. Coming back mid-rep re-syncs at the next count.
   - Size (`FigureSizing`): portrait up to 120dp, taking only the width the totals leave (never under 48dp); 96dp
-    on a short portrait screen and from font 1.3 (at 120dp it outgrew the totals and pushed them into a scroll); landscape 96dp from 360dp tall, else 64dp; 64dp from font 1.5 on 400dp and wider;
-    hidden from font 1.5 under 400dp wide and in landscape at font 1.5, where the controls need the room. It
-    stays 16dp clear of the controls below. The day run's totals read "Done" and "Left (about)" over bare clocks,
-    like the single panel, so they fit beside it on one line each (TalkBack still hears the full sentence).
-  - A tap on the moving figure freezes it and a second tap lets it go on (WCAG 2.2.2, pause moving content);
-    a freeze holds through later reps and steps. The tap is touch only: the figure stays decorative, so TalkBack
-    neither reads it nor puts it in the focus order; the panel's Pause stops the whole run for everyone.
+    on a short portrait screen and from font 1.3 on 400dp and wider (at 120dp it outgrew the totals and pushed
+    them into a scroll); 72dp from font 1.3 under 400dp wide (96dp still clipped there); landscape 96dp from
+    360dp tall, else 64dp; 64dp from font 1.5 on 400dp and wider; hidden from font 1.5 under 400dp wide and in
+    landscape at font 1.5, where the controls need the room. It stays 16dp clear of the controls below, and the
+    hold's swell is clipped to the light cell's rounded shape.
+  - The day run's totals are two short labels, "Done" and "Left (about)", each over a bare clock on one line, so
+    they fit beside the figure (the single panel keeps "Elapsed" and "Left"); the compact line reads
+    "Done 0:12 · Left (about) 17:02". TalkBack still hears the full sentence.
+  - The timer bar keeps its #5A7489 track (3.08:1 on the panel), but the fill (#FF8A5C) is only 2.11:1 against
+    it, and no single track colour reaches 3:1 against both the panel and the fill. So a 1dp panel-coloured edge
+    marks where the fill ends: 6.49:1 against the fill and 3.08:1 against the track.
+  - A tap on the moving figure freezes it and a second tap lets it go on (WCAG 2.2.2, pause moving content). A
+    figure that is not moving ignores taps. A freeze holds through the reps of one work step and ends at the next
+    step or exercise, a rest, a get-ready, a pause or the end, so the next work moves again unasked. While frozen a
+    16dp pause mark sits in the cell's bottom-right corner, in the far-limb grey #728B9B (3:1 on the cell; the
+    panel's light grey would vanish on the light cell). The tap is touch only: the figure stays decorative, so
+    TalkBack neither reads it nor puts it in the focus order; the panel's Pause stops the whole run for everyone.
   - "Remove animations" (animator scale 0) shows the frames still, side by side and smaller. The figure is
     decorative (no description, no live region), since the panel already names the exercise and the step.
   - One lookup serves the pager and the panel: `HomeViewModel.timerItem(tag)` gives a `TimerItemRef` (programme,

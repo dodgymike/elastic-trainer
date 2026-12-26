@@ -56,7 +56,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.withFrameNanos
@@ -198,7 +200,11 @@ fun MovingFigure(
         val phase = remember { mutableFloatStateOf(0f) }
         val holder = remember { arrayOfNulls<MotionAnchor>(1) }
         var frozen by remember(frames) { mutableStateOf<DiagramMotion?>(null) }
-        val shown = frozen ?: motion
+        val held = FigureMotion.keepFreeze(frozen, motion)
+        // A freeze ends at a new step, a rest, a pause or the end (D26).
+        if (held == null && frozen != null) SideEffect { frozen = null }
+        val shown = held ?: motion
+        val live by rememberUpdatedState(motion)
         val current by rememberUpdatedState(shown)
         val started = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.STARTED)
         LaunchedEffect(shown, started) {
@@ -212,18 +218,20 @@ fun MovingFigure(
             }
         }
         val morph = remember(shapes) { shapes.size == 2 && DiagramMorph.morphable(shapes[0], shapes[1]) }
-        Spacer(box.pointerInput(frames) { detectTapGestures { frozen = FigureMotion.tapFreeze(frozen, current) } }.drawWithCache {
+        Spacer(box.pointerInput(frames) { detectTapGestures { frozen = FigureMotion.tapFreeze(frozen, live) } }.drawWithCache {
             val side = this.size.minDimension
             val c = Cell(0f, 0f, side)
             val inks = shapes.map { f -> f.map { ink(it, side) } }
             val paths = if (morph) shapes[0].map { Path() } else emptyList()
+            val r = side * DiagramGeometry.CORNER_FRACTION
+            val cellShape = Path().apply { addRoundRect(RoundRect(0f, 0f, side, side, CornerRadius(r, r))) }
             onDrawBehind {
                 val m = current
                 val p = phase.floatValue
                 val w = FigureMotion.blend(m.kind, p)
                 drawCell(c)
-                // The pulse grows the figure from its feet.
-                scale(FigureMotion.pulse(m.kind, p), pivot = Offset(side / 2, side * 0.93f)) {
+                // The pulse grows the figure from its feet, clipped to the light cell's rounded shape.
+                clipPath(cellShape) { scale(FigureMotion.pulse(m.kind, p), pivot = Offset(side / 2, side * 0.93f)) {
                     when {
                         shapes.size < 2 || w <= 0f -> drawInks(c, inks[0], 1f)
                         w >= 1f -> drawInks(c, inks[1], 1f)
@@ -235,7 +243,8 @@ fun MovingFigure(
                         }
                         else -> FigureMotion.crossfade(w).let { a -> drawInks(c, inks[0], 1f - a); drawInks(c, inks[1], a) }
                     }
-                }
+                } }
+                if (frozen != null) drawPauseGlyph(side)
             }
         })
     }
@@ -311,6 +320,17 @@ private fun shapePath(sh: DiagramShape, s: Float, into: Path): Path = into.apply
                 is QuadTo -> quadraticTo(st.control.x * s, st.control.y * s, st.to.x * s, st.to.y * s)
             }
         }
+    }
+}
+
+/** A small pause mark (about 16dp) in the bottom-right corner while a tap holds the figure; decorative. */
+private fun DrawScope.drawPauseGlyph(side: Float) {
+    val u = 16.dp.toPx() / 16f
+    val inset = 6.dp.toPx()
+    val left = side - inset - 12 * u
+    val top = side - inset - 14 * u
+    for (x in listOf(left, left + 8 * u)) {
+        drawRoundRect(DiagramColors.Far, Offset(x, top), Size(4 * u, 14 * u), CornerRadius(u, u))
     }
 }
 

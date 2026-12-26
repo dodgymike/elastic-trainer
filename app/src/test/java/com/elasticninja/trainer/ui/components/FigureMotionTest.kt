@@ -203,7 +203,8 @@ class FigureMotionTest {
     @Test fun `panel figure size shrinks or hides where there is no room`() {
         assertEquals(120, FigureSizing.panelCellDp(411, 891, 1f))
         assertEquals(120, FigureSizing.panelCellDp(360, 740, 1.15f))
-        assertEquals(96, FigureSizing.panelCellDp(360, 740, 1.3f))
+        assertEquals(72, FigureSizing.panelCellDp(360, 740, 1.3f))
+        assertEquals(96, FigureSizing.panelCellDp(411, 891, 1.3f))
         assertEquals(64, FigureSizing.panelCellDp(411, 891, 1.5f))
         assertEquals(0, FigureSizing.panelCellDp(360, 740, 2f))
         assertEquals(96, FigureSizing.panelCellDp(891, 411, 1f))
@@ -258,14 +259,31 @@ class FigureMotionTest {
     }
 
     @Test fun `a tap freezes the figure through later reps and a second tap lets it go on`() {
-        val rep = DiagramMotion(MotionKind.REPS, 2_000, running = true, beat = 1)
+        val rep = DiagramMotion(MotionKind.REPS, 2_000, running = true, beat = 1_000, step = 1)
         val frozen = FigureMotion.tapFreeze(null, rep)!!
         assertFalse(frozen.animates)
         val a = FigureMotion.anchor(FigureMotion.anchor(null, rep, 0), frozen, 500)
         assertEquals(0.25f, a.phaseAt(10_000), 1e-4f) // held where it was
-        assertNull(FigureMotion.tapFreeze(frozen, frozen))
+        // Later reps of the same work step keep the freeze.
+        assertSame(frozen, FigureMotion.keepFreeze(frozen, rep.copy(beat = 1_003)))
+        assertNull(FigureMotion.tapFreeze(frozen, rep.copy(beat = 1_003)))
         // Back to the live motion: the next count (a new beat) restarts it at frame 1.
-        val live = FigureMotion.anchor(a, rep.copy(beat = 7), 10_000)
+        val live = FigureMotion.anchor(a, rep.copy(beat = 1_007), 10_000)
         assertEquals(0f, live.phaseAt(10_000), 0f)
+    }
+
+    @Test fun `a still figure ignores taps and a freeze ends at the next step, a rest or a pause`() {
+        val rep = DiagramMotion(MotionKind.REPS, 2_000, running = true, beat = 1_000, step = 1)
+        assertNull(FigureMotion.tapFreeze(null, rep.copy(running = false))) // paused
+        assertNull(FigureMotion.tapFreeze(null, DiagramMotion(MotionKind.STILL, 0, running = false, step = 2))) // rest
+        val frozen = FigureMotion.tapFreeze(null, rep)!!
+        assertNull(FigureMotion.keepFreeze(frozen, rep.copy(running = false))) // paused
+        assertNull(FigureMotion.keepFreeze(frozen, DiagramMotion(MotionKind.STILL, 0, running = false, beat = 2_000, step = 2))) // rest
+        assertNull(FigureMotion.keepFreeze(frozen, rep.copy(beat = 3_000, step = 3))) // the next set
+        assertNull(FigureMotion.keepFreeze(null, rep))
+        // The snapshot's step number is what ends it.
+        val clock = StepClock(TimerPlan.Steps(listOf(Step("Go", 20, true), Step("Rest", 10, false), Step("Go", 20, true)))).also { it.start(0) }
+        assertEquals(0L, FigureMotion.from(clock.snapshot(1_000), 2).step)
+        assertEquals(2L, FigureMotion.from(clock.snapshot(31_000), 2).step)
     }
 }

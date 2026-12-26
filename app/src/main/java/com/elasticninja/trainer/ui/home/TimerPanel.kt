@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -303,6 +304,10 @@ internal fun kindWord(kind: StepKind?): String = stringResource(
 internal fun Bar(progress: Float) {
     Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(BarTrack).clearAndSetSemantics { }) {
         Box(Modifier.fillMaxWidth(progress).height(6.dp).background(BarFill))
+        // A 1dp panel-coloured edge where the fill ends: fill and track alone are only 2.1:1 (D26).
+        if (progress > 0f && progress < 1f) Box(Modifier.fillMaxWidth(progress).height(6.dp), contentAlignment = Alignment.CenterEnd) {
+            Box(Modifier.width(1.dp).height(6.dp).background(Ink))
+        }
     }
 }
 
