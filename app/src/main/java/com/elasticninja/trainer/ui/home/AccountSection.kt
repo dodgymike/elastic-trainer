@@ -15,6 +15,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,6 +50,8 @@ internal fun AccountSection(host: SettingsHost) {
 private fun AccountSectionBody(host: SettingsHost, session: AccountSession, google: GoogleIdTokens) {
     val context = LocalContext.current
     val state by session.state.collectAsStateWithLifecycle()
+    // Idempotent; the app also loads it at start, but a screen opened another way must not wait forever.
+    LaunchedEffect(session) { session.load() }
     var working by remember { mutableStateOf(false) }
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
     val messages = AccountMessages(
