@@ -1,6 +1,7 @@
 package com.elasticninja.trainer.data
 
 import com.elasticninja.trainer.domain.progress.CustomAchievement
+import com.elasticninja.trainer.domain.progress.PainEntry
 import com.elasticninja.trainer.domain.progress.ProgressState
 import com.elasticninja.trainer.model.ExerciseLog
 import com.elasticninja.trainer.model.SessionResult
@@ -17,16 +18,17 @@ import org.junit.Test
  * The key walk and the pinned field sets are what prevent leaks; the ZZ markers are a sanity check.
  */
 class UploadKeepListTest {
-    /** The richest progress available; ET-41 extends this with pain scores and notes. */
+    /** The richest progress available; extend it whenever ProgressState gains a field. */
     private fun richProgressFixture() = ProgressState(
         programmeId = "d28", ticks = mapOf(1 to setOf(0, 2)), done = setOf(1), startDate = "2026-01-05",
         weights = mapOf(1 to mapOf("home:squat" to "ZZWEIGHT")),
         tests = mapOf("ZZTESTKEY" to listOf("ZZSCORE1", "ZZSCORE2", "ZZSCORE3")),
         own = setOf(3), custom = listOf(CustomAchievement("ZZCUSTOM", true)),
+        pain = mapOf(1 to PainEntry(area1 = 7, area2 = 3, note = "ZZPAINNOTE")),
     )
     private val progress = richProgressFixture()
     private val secrets = listOf("ZZWEIGHT", "ZZSCORE", "ZZTESTKEY", "ZZCUSTOM", "2026-01-05", "startDate",
-        "weights", "tests", "custom", "ticks", "own", "done", "pain", "notes", "name")
+        "weights", "tests", "custom", "ticks", "own", "done", "pain", "notes", "name", "area1", "area2", "note", "ZZPAINNOTE")
 
     private suspend fun results(): List<SessionResult> {
         val repo = FileTrainerRepository(createTempDirectory("keep").toFile(), { TestFixtures.seedText }, { 20000L })
@@ -39,7 +41,8 @@ class UploadKeepListTest {
     @Test fun uploadHasExactlyTheKeepListAndNoProgressValues() = runTest {
         // Progress exists next to the results but is not an input to the export.
         val stored = AppJson.encodeToString(ProgressState.serializer(), progress)
-        assertTrue(stored.contains("ZZWEIGHT") && stored.contains("ZZCUSTOM")) // the fixture really holds them
+        assertTrue(stored.contains("ZZWEIGHT") && stored.contains("ZZCUSTOM") &&
+            stored.contains("ZZPAINNOTE") && stored.contains("\"pain\"")) // the fixture really holds them
         val text = ResultExport.toUploadJson(results())
         val arr = Json.parseToJsonElement(text).jsonArray
         assertEquals(2, arr.size)
@@ -58,7 +61,7 @@ class UploadKeepListTest {
         walk(Json.parseToJsonElement(text))
         assertEquals(ResultExport.UPLOAD_FIELDS + ResultExport.EXERCISE_UPLOAD_FIELDS, keys)
         for (s in secrets) assertFalse("upload must not contain $s", text.contains("\"$s\"") || text.contains(s + "\""))
-        for (s in listOf("ZZWEIGHT", "ZZSCORE", "ZZCUSTOM", "ZZTESTKEY", "ZZRESULTID")) assertFalse(text.contains(s))
+        for (s in listOf("ZZWEIGHT", "ZZSCORE", "ZZCUSTOM", "ZZTESTKEY", "ZZRESULTID", "ZZPAINNOTE")) assertFalse(text.contains(s))
     }
 
     @Test fun keepListFieldSetIsPinned() {

@@ -74,8 +74,8 @@ Numbered, dated, append-only.
     lint-fatal no-op, so there are no excludes (`BackupRulesTest` pins that). Encryption: cloud backup sets
     `disableIfNoEncryptionCapabilities="true"` (API 31+); the API 28-30 includes carry `requireFlags="clientSideEncryption"`.
     On API 26-27 there is no platform flag, so cloud backups are not guaranteed end-to-end encrypted. Device transfer
-    has no encryption flag (a local copy the user starts); on API 28-30 the flag may also hold back device transfer
-    (the docs do not say). The upload keep-list (D5) is unchanged. `progress-*.json` will also hold pain scores and
+    has no encryption flag (a local copy the user starts); on API 28-30 the flag likely holds back device transfer
+    (the transfer transport does not report client-side encryption there). The upload keep-list (D5) is unchanged. `progress-*.json` holds pain scores and
     notes (ET-41), which is the owner's choice: backed up, never uploaded. `UploadKeepListTest` and `BackupRulesTest`
     pin both. A future auth token (ET-21) goes in `noBackupFilesDir` or a Keystore-encrypted file, never `user.json`
     or `programmes/`.
