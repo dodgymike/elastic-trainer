@@ -212,6 +212,13 @@ class HomeViewModel(
     /** Preference writes run one at a time and always write the newest value, so typing can't save out of order. */
     private val prefWrites = Mutex()
     private val latestName = AtomicReference<String?>(null)
+    private val inFlight = java.util.concurrent.atomic.AtomicInteger()
+    private val _busy = MutableStateFlow(false)
+    /** True while a programme switch or "Clear all" runs; held here so rotation can't leave the settings stuck. */
+    val busy: StateFlow<Boolean> = _busy.asStateFlow()
+    private val clears = java.util.concurrent.atomic.AtomicInteger()
+    /** Bumped when "Clear all" starts, so an Undo offered before it can tell it is stale. */
+    val clearGeneration: Int get() = clears.get()
 
     /** The item the open timer was started for; finishing ticks it, as on the page. Main thread only. */
     private var activeTimer: TimerStartRequest? = null
@@ -337,8 +344,9 @@ class HomeViewModel(
      * The caller clears focus first: a focused score cell ignores the stored value (see ScoreTable).
      */
     fun clearAll(onDone: (Boolean) -> Unit = {}) {
+        clears.incrementAndGet()
         viewModelScope.launch {
-            val ok = lock.withLock {
+            val ok = tracked { lock.withLock {
                 flushAll()
                 pending.set(null)
                 val cleared = try {
@@ -351,7 +359,7 @@ class HomeViewModel(
                 }
                 loadLocked()
                 cleared
-            }
+            } }
             onDone(ok)
         }
     }
@@ -393,12 +401,12 @@ class HomeViewModel(
     fun selectProgramme(choice: ProgrammeChoice, cautionConfirmed: Boolean, onDone: (Boolean) -> Unit = {}) {
         if (!ProgrammeSwitch.allowed(choice, cautionConfirmed)) { onDone(false); return }
         viewModelScope.launch {
-            val ok = lock.withLock {
+            val ok = tracked { lock.withLock {
                 if (!flushAll()) return@withLock false
                 val saved = safely("select") { source.selectProgramme(choice.id, cautionConfirmed) }
                 if (saved) loadLocked()
                 saved
-            }
+            } }
             refreshProgrammes()
             onDone(ok)
         }
@@ -418,6 +426,11 @@ class HomeViewModel(
             refreshProgrammes()
             onDone(r)
         }
+    }
+
+    private suspend fun <T> tracked(block: suspend () -> T): T {
+        _busy.value = inFlight.incrementAndGet() > 0
+        try { return block() } finally { _busy.value = inFlight.decrementAndGet() > 0 }
     }
 
     private suspend fun safely(what: String, block: suspend () -> Boolean): Boolean = try {

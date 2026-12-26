@@ -176,7 +176,7 @@ fun ScoresAchievementsSafetySlot(
     }
 }
 
-/** ET-44: opened from the header's gear: start date, programme choice, keep-screen-on and "Clear all" (confirmed). */
+/** ET-44: opened from the header's gear: programme choice and file import, start date, keep screen on, name, "Clear all" (confirmed), Done. */
 @Composable
 fun SettingsSlot(programme: Programme, state: ProgressState, onEdit: ProgressEdit, onProgrammeChanged: () -> Unit, modifier: Modifier = Modifier) {
     val host = LocalSettingsHost.current
