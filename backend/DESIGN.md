@@ -213,8 +213,7 @@ Afterwards, a second plan must show no changes. To roll back code, deploy the pr
 ### Domain and DNS
 - The Cloudflare provider (`~> 4.52`) reads the `elasticninja.com` zone through a data source and manages only our own
   records: the certificate validation record and the API's CNAME.
-- The provider's token is limited to our records' zone. It comes from the environment and is never in a file or in
-  state.
+- The provider's token comes from the environment and is never in a file or in state. It is checked before every plan.
 - The ACM certificate is in `eu-west-1`, one per hostname, validated by DNS. Its validation record stays for good, or
   renewal fails.
 - Records are DNS-only, not proxied, so the app talks to the API directly.
