@@ -665,4 +665,72 @@ class HomeViewModelTest {
         advanceUntilIdle()
         assertFalse(request!!.record)
     }
+
+    // --- ET-48: Run whole day ---
+
+    @Test fun dayRunTakesTheTimedAndRepItemsInOrderAndFollowsTheRecordFlag() = test {
+        val src = source().apply { records = false }
+        val vm = vm(src)
+        var request: DayRunRequest? = null
+        vm.startDayRun { request = it }
+        advanceUntilIdle()
+        assertEquals(listOf(0, 1), request!!.positions) // "1" has no timer and is left out
+        assertEquals("fx", request!!.programmeId)
+        assertFalse(request!!.record)
+        assertTrue(request!!.items.none { it.record })
+    }
+
+    @Test fun aDoneDayHasNoDayRun() = test {
+        val vm = vm(source(ProgressState("fx", done = setOf(0))))
+        vm.selectDay(0)
+        advanceUntilIdle()
+        val started = mutableListOf<DayRunRequest>()
+        vm.startDayRun(started::add)
+        advanceUntilIdle()
+        assertTrue(started.isEmpty())
+    }
+
+    @Test fun aDayRunTicksOnlyTheExercisesThatFinished() = test {
+        val vm = vm(source())
+        var request: DayRunRequest? = null
+        vm.startDayRun { request = it }
+        advanceUntilIdle()
+        val day = vm.ui().selectedDay
+        val r = request!!
+        val core = r.core()
+        core.start(0)
+        core.tick(10_000) // the first get-ready ends
+        core.tick(250_000) // "4 min" is done: the rep item's get-ready begins
+        timers.value = com.elasticninja.trainer.timer.TimerState(r.title, core.snapshot(250_000), "another-run")
+        advanceUntilIdle()
+        assertFalse(DayProgress.isTicked(vm.ui().state, day, 0)) // another run's state ticks nothing
+        timers.value = com.elasticninja.trainer.timer.TimerState(r.title, core.snapshot(250_000), r.tag)
+        advanceUntilIdle()
+        assertTrue(DayProgress.isTicked(vm.ui().state, day, 0))
+        assertNull(vm.tickedTimerTag.value) // the run is not over yet
+        core.skip(250_100) // the rep item is skipped: the run ends
+        timers.value = com.elasticninja.trainer.timer.TimerState(r.title, core.snapshot(250_100), r.tag)
+        advanceUntilIdle()
+        assertTrue(core.isFinished)
+        assertFalse(DayProgress.isTicked(vm.ui().state, day, 1))
+        assertEquals(r.tag, vm.tickedTimerTag.value)
+    }
+
+    @Test fun aSingleCardStartedAfterADayRunIsTrackedOnItsOwn() = test {
+        val vm = vm(source())
+        var run: DayRunRequest? = null
+        vm.startDayRun { run = it }
+        advanceUntilIdle()
+        var card: TimerStartRequest? = null
+        vm.startTimer(1) { card = it }
+        advanceUntilIdle()
+        val core = run!!.core()
+        core.start(0); core.tick(10_000); core.tick(250_000)
+        timers.value = com.elasticninja.trainer.timer.TimerState("T", core.snapshot(250_000), run!!.tag)
+        advanceUntilIdle()
+        assertTrue(vm.ui().state.ticks.isEmpty()) // the day run was replaced
+        timers.value = finished(card!!.core(), card!!.tag)
+        advanceUntilIdle()
+        assertTrue(DayProgress.isTicked(vm.ui().state, vm.ui().selectedDay, 1))
+    }
 }

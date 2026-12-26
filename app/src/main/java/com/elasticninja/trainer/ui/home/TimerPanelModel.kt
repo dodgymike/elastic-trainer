@@ -109,6 +109,8 @@ data class TimerPanelUi(
     /** "Save N seconds" for a stopped count-up; null when there is nothing to save. */
     val saveSeconds: Int?,
     val closeAsk: CloseAsk,
+    /** A whole-day run (D22): Skip skips the exercise and End ends the whole run. */
+    val dayRun: Boolean = false,
 )
 
 object TimerPanelModel {
@@ -151,7 +153,7 @@ object TimerPanelModel {
             remainingSeconds = if (s.finished) 0 else s.totalSecondsLeft.coerceAtLeast(0),
             progress = if (s.totalMs > 0) (s.elapsedMs.toFloat() / s.totalMs).coerceIn(0f, 1f) else if (s.finished) 1f else 0f,
             // Only the engine core skips; StepClock (the designer's timer) has Pause/Resume, Reset and Close, as on the page.
-            showSkip = s.itemCount > 0 && live,
+            showSkip = (s.itemCount > 0 || s.chain != null) && live,
             showPace = style == PanelStyle.REPS && s.paceAdjustable && live,
             repSeconds = s.repSeconds,
             showRest = style == PanelStyle.REPS && s.restAdjustable && live,
@@ -159,16 +161,17 @@ object TimerPanelModel {
             saveSeconds = save,
             closeAsk = when {
                 save != null -> CloseAsk.SAVE_FIRST
-                s.elapsedMs > 0 && live -> CloseAsk.END
+                (s.chain?.elapsedMs ?: s.elapsedMs) > 0 && live -> CloseAsk.END
                 else -> CloseAsk.NONE
             },
+            dayRun = s.chain != null,
         )
     }
 
     /** How much of the paused keep-screen-on grace is left, for a pause that began at [pausedAtMs]. */
     fun pausedGraceLeftMs(pausedAtMs: Long, nowMs: Long): Long = (PAUSED_SCREEN_ON_MS - (nowMs - pausedAtMs)).coerceIn(0L, PAUSED_SCREEN_ON_MS)
 
-    private fun isPaused(state: TimerState): Boolean = state.snapshot.let { !it.running && !it.finished && it.elapsedMs > 0 }
+    private fun isPaused(state: TimerState): Boolean = state.snapshot.let { !it.running && !it.finished && (it.chain?.elapsedMs ?: it.elapsedMs) > 0 }
 
     /**
      * The screen stays on while the timer runs, and while it is paused until [pausedLongEnough] (5 minutes), when the

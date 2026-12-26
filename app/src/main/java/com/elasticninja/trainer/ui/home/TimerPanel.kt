@@ -95,6 +95,8 @@ fun TimerPanel(
     saveState: TimerSaveState,
     onSaveTest: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    /** Shown under the figures; a whole-day run puts its overall line and the exercise's tip here (D22). */
+    extra: @Composable ColumnScope.() -> Unit = {},
 ) {
     val ui = TimerPanelModel.from(timer)
     val context = LocalContext.current
@@ -130,6 +132,7 @@ fun TimerPanel(
             Row(Modifier.weight(1f, fill = false).padding(end = 12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Figures(ui, tickedOff)
+                    extra()
                 }
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Adjusters(ui)
@@ -141,7 +144,7 @@ fun TimerPanel(
             Column(
                 Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(end = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) { Figures(ui, tickedOff) }
+            ) { Figures(ui, tickedOff); extra() }
             Column(Modifier.padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Adjusters(ui)
                 Actions(ui, saving, saveFailed, save)
@@ -152,9 +155,13 @@ fun TimerPanel(
     when (asking) {
         CloseAsk.END -> AlertDialog(
             onDismissRequest = { asking = CloseAsk.NONE },
-            title = { Text(stringResource(R.string.home_timer_end_title)) },
+            title = { Text(stringResource(if (ui.dayRun) R.string.dayrun_end_title else R.string.home_timer_end_title)) },
             text = {
-                val body = if (ui.style == PanelStyle.COUNT_UP) R.string.home_timer_end_text_test else R.string.home_timer_end_text
+                val body = when {
+                    ui.dayRun -> R.string.dayrun_end_text
+                    ui.style == PanelStyle.COUNT_UP -> R.string.home_timer_end_text_test
+                    else -> R.string.home_timer_end_text
+                }
                 Text(stringResource(body))
             },
             // Keep going is the filled, default choice; ending is the quiet one.
@@ -378,7 +385,7 @@ private fun Actions(ui: TimerPanelUi, saving: Boolean, saveFailed: Boolean, onSa
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (ui.showResume) InkButton(stringResource(R.string.home_timer_resume)) { TimerService.toggle(context) }
             if (ui.showReset) InkButton(stringResource(R.string.home_timer_reset)) { TimerService.reset(context) }
-            if (ui.showSkip) InkButton(stringResource(R.string.home_timer_skip)) { TimerService.skip(context) }
+            if (ui.showSkip) InkButton(stringResource(if (ui.dayRun) R.string.dayrun_skip else R.string.home_timer_skip)) { TimerService.skip(context) }
         }
     }
 }

@@ -36,7 +36,7 @@ import kotlinx.coroutines.flow.first
 /**
  * Debug builds only: the home screen on an INVENTED demo plan held in memory, for committed screenshots
  * (D9: no real programme text in git). `adb shell am start -n com.elasticninja.trainer/.ui.home.HomePreviewActivity
- * [--ez done true] [--ei timer N] [--ez notice true]`; `notice` offers the lock-screen notice again (in memory); `done` shows weeks 1 and 2 done, with today on week 2's rest day; `timer` starts the
+ * [--ez done true] [--ei timer N] [--ez dayrun true] [--ez notice true]`; `dayrun` starts "Run whole day" on today; `notice` offers the lock-screen notice again (in memory); `done` shows weeks 1 and 2 done, with today on week 2's rest day; `timer` starts the
  * timer for today's item N (0 timed, 1 reps, 3 sets, 5 a count-up test). Its runs and pace/rest edits are never stored.
  */
 class HomePreviewActivity : ComponentActivity() {
@@ -51,11 +51,16 @@ class HomePreviewActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
         val timerItem = intent.getIntExtra("timer", -1)
+        val dayRun = intent.getBooleanExtra("dayrun", false)
         setContent {
             TrainerTheme { HomeScreen(vm, onSelectionChanged = {}) }
             if (timerItem >= 0 && savedInstanceState == null) LaunchedEffect(Unit) {
                 vm.state.first { it is HomeState.Ready }
                 vm.startTimer(timerItem) { r -> TimerService.start(this@HomePreviewActivity, r.title, r.core(), r.programmeId, r.tag, r.record) }
+            }
+            if (dayRun && savedInstanceState == null) LaunchedEffect(Unit) {
+                vm.state.first { it is HomeState.Ready }
+                vm.startDayRun { r -> TimerService.start(this@HomePreviewActivity, r.title, r.core(), r.programmeId, r.tag, r.record) }
             }
         }
     }

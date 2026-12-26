@@ -222,6 +222,9 @@ class HomeViewModel(
 
     /** The item the open timer was started for; finishing ticks it, as on the page. Main thread only. */
     private var activeTimer: TimerStartRequest? = null
+    /** The open whole-day run (D22) and the positions its finishes already ticked. Main thread only. */
+    private var activeRun: DayRunRequest? = null
+    private val runTicked = mutableSetOf<Int>()
 
     private val _tickedTag = MutableStateFlow<String?>(null)
     /** The tag of the timer run whose finish ticked its item, for "Done. Ticked off."; null otherwise. */
@@ -268,17 +271,26 @@ class HomeViewModel(
         val u = ui ?: return
         if (u.selectedDay.items.getOrNull(position)?.timerPlan() == null) return
         viewModelScope.launch {
-            val overrides = try {
-                withContext(io) { source.timingOverrides() }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w(TAG, "overrides unavailable: ${e.javaClass.simpleName}")
-                emptyMap()
-            }
+            val overrides = overrides()
             val request = TimerStarts.build(u.programme, u.selectedDay, position, u.mode, overrides)
                 ?.copy(record = source.recordsTimerRuns) ?: return@launch
             activeTimer = request
+            activeRun = null
+            launch(request)
+        }
+    }
+
+    /** "Run whole day" (D22): every timed and rep item of the selected day in order, handed to [launch] as one run. */
+    fun startDayRun(launch: (DayRunRequest) -> Unit) {
+        val u = ui ?: return
+        if (!DayRun.shows(u.selectedDay, u.dayDone)) return
+        viewModelScope.launch {
+            val request = DayRun.build(u.programme, u.selectedDay, u.mode, overrides())
+                ?.let { r -> r.copy(record = source.recordsTimerRuns, items = r.items.map { it.copy(record = source.recordsTimerRuns) }) }
+                ?: return@launch
+            activeTimer = null
+            activeRun = request
+            runTicked.clear()
             launch(request)
         }
     }
@@ -286,6 +298,15 @@ class HomeViewModel(
     private val _testSave = MutableStateFlow(TimerSaveState())
     /** The latest test save, so the panel shows saving/failed and the screen closes the timer once it is saved. */
     val testSave: StateFlow<TimerSaveState> = _testSave.asStateFlow()
+
+    private suspend fun overrides(): Map<String, TimingOverride> = try {
+        withContext(io) { source.timingOverrides() }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "overrides unavailable: ${e.javaClass.simpleName}")
+        emptyMap()
+    }
 
     /**
      * "Save N seconds" on a stopped count-up: the week's score and a tick on the timed item. Succeeds (in [testSave] and
@@ -316,7 +337,8 @@ class HomeViewModel(
 
     /** Ticks the started item when its own run (same tag) finishes, as on the page. */
     private fun onTimerState(t: TimerState?) {
-        if (t == null) { activeTimer = null; return }
+        if (t == null) { activeTimer = null; activeRun = null; return }
+        activeRun?.let { r -> if (t.tag == r.tag) { onDayRunState(r, t); return } }
         val a = activeTimer ?: return
         if (t.tag != a.tag || !t.snapshot.finished || t.snapshot.countUp) return
         val u = ui ?: return
@@ -324,6 +346,20 @@ class HomeViewModel(
         val day = u.programme.days.firstOrNull { it.index == a.dayIndex } ?: return
         edit { DayProgress.setTick(it, day, a.position, true) }
         _tickedTag.value = a.tag
+    }
+
+    /** Ticks each exercise of the day run once it finishes; skipped ones never appear in finishedPositions. */
+    private fun onDayRunState(r: DayRunRequest, t: TimerState) {
+        val chain = t.snapshot.chain ?: return
+        val fresh = chain.finishedPositions.filter { it in r.positions && it !in runTicked }
+        val u = ui ?: return
+        if (u.programme.id != r.programmeId) return
+        val day = u.programme.days.firstOrNull { it.index == r.dayIndex } ?: return
+        if (fresh.isNotEmpty()) {
+            runTicked += fresh
+            edit { s -> fresh.fold(s) { acc, p -> DayProgress.setTick(acc, day, p, true) } }
+        }
+        if (t.snapshot.finished && runTicked.isNotEmpty()) _tickedTag.value = r.tag
     }
 
     /** Loads the selection again (e.g. after the programme changed), after saving any queued change. */

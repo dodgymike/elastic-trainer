@@ -271,3 +271,19 @@ Numbered, dated, append-only.
   - Switching saves any queued change first under the home lock and refuses if that save fails, so a tick is never
     left pending against the old programme. Name writes coalesce to the newest text under one mutex. A re-route
     after a switch only navigates when the route changes (the home reloads itself in place).
+- **D22 (2026-12-26) Run whole day (ET-48).** `timer/DayChain` is a `TimerCore` that wraps the per-card cores
+  (StepClock for timed doses, EngineCore for rep doses, built by the same `TimerStarts` requests as each card's Start),
+  so there is no second engine. It is pure with injected time: a get-ready (10 s, or 5 s before a rep dose, which keeps
+  its own 5 s "Get ready") beeps its last 3 s and speaks "First/Next: <name>. Get ready." for both styles. An item's own
+  Finished and "Done." are dropped, so the run ends once. Pause, Skip (the whole exercise; during a get-ready, the one
+  announced), Reset (paused; back to the first exercise) and End (with the confirm) act on the run. Count-up tests are left out because they need a Save by hand;
+  rest, pack and text-only items have no plan. The button is outlined, sits under the day head and hides for a done
+  day, a day with nothing to run, and while stop advice shows.
+  - `TimerSnapshot.chain` (ChainInfo) carries the exercise number, name, tip, the run's elapsed time (pauses excluded)
+    and an estimate of time left (the rest of this part, then each later get-ready plus its exercise's length at the
+    start). The wake lock covers the whole day left, not only the current item. The lock-screen line is unchanged
+    (step kind and counts only); the name appears in the panel and the voice.
+  - Only exercises that ran to their end are listed in `finishedPositions`; the home ticks those (same run tag and
+    programme checks as a card) and nothing for skipped ones. Rep results are queued one per exercise and the service
+    drains them through `RecordGate`, so the preview (record = false) still stores nothing. A late tick (the device
+    did not wake) starts the next get-ready late rather than shortening it.

@@ -319,7 +319,11 @@ class TimerService : Service() {
         }
         core?.let { syncSetFocus(it) }
         if (RecordGate.reportsRuns(record)) core?.let { c ->
-            TimerHub.reportIfFinished(c, runStartedEpochMs, System.currentTimeMillis(), programmeId)?.let { debugLog("completed $it") }
+            // A whole-day run can hand over more than one finished exercise at once.
+            while (true) {
+                val run = TimerHub.reportIfFinished(c, runStartedEpochMs, System.currentTimeMillis(), programmeId) ?: break
+                debugLog("completed $run")
+            }
         }
     }
 

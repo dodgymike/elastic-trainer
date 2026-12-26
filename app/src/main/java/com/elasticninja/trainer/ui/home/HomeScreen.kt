@@ -117,7 +117,8 @@ fun HomeScreen(vm: HomeViewModel, onSelectionChanged: () -> Unit) {
     val scope = rememberCoroutineScope()
     val keepOn by vm.keepScreenOn.collectAsStateWithLifecycle()
     val go: (Int) -> Unit = { position ->
-        vm.startTimer(position) { r -> TimerService.start(context, r.title, r.core(), r.programmeId, r.tag, r.record) }
+        if (position == DAY_RUN) vm.startDayRun { r -> TimerService.start(context, r.title, r.core(), r.programmeId, r.tag, r.record) }
+        else vm.startTimer(position) { r -> TimerService.start(context, r.title, r.core(), r.programmeId, r.tag, r.record) }
     }
     // The item waiting on the lock-screen notice; the timer starts only once the notice (and any request) returns.
     var noticeFor by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -196,6 +197,9 @@ fun HomeScreen(vm: HomeViewModel, onSelectionChanged: () -> Unit) {
     }
 }
 
+/** The start key for "Run whole day" (D22); card items use their position (0 and up). */
+private const val DAY_RUN = -1
+
 /** Asked once before the first timer: the notification lets the timer be paused or ended from the lock screen. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -265,6 +269,10 @@ private fun HomeContent(
                 DayHead(ui, fmt, vm::toggleMode, Modifier.padding(horizontal = 14.dp))
                 // Advice sits above the items, as on the page; its height changes animate.
                 PainAdviceSlot(advice, Modifier.padding(horizontal = 14.dp).animateContentSize())
+                // Hidden for a done day and while stop advice shows (D22); position DAY_RUN starts the whole-day run.
+                if (!stopActive && DayRun.shows(ui.selectedDay, ui.dayDone)) {
+                    DayRunButton(DayRun.positions(ui.selectedDay).size, { onStartTimer(DAY_RUN) }, Modifier.padding(horizontal = 14.dp))
+                }
             }
         }
         items(ui.items, key = { "item-${ui.selectedDay.index}-${it.position}" }) { row ->

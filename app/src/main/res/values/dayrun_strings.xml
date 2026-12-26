@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- "Run whole day" (ET-48, D22): chains the day's timed and rep cards hands-free. -->
+    <string name="dayrun_button">Run whole day</string>
+    <plurals name="dayrun_button_label">
+        <item quantity="one">Run whole day: %1$d exercise, hands-free</item>
+        <item quantity="other">Run whole day: %1$d exercises in a row, hands-free</item>
+    </plurals>
+    <string name="dayrun_exercise_n">Exercise %1$d of %2$d</string>
+    <string name="dayrun_up_next">Exercise %1$d of %2$d · up next</string>
+    <string name="dayrun_day_elapsed">Day elapsed</string>
+    <string name="dayrun_day_left">Day left (about)</string>
+    <string name="dayrun_overall_spoken">Exercise %1$d of %2$d. Day elapsed %3$s, about %4$s left.</string>
+    <plurals name="dayrun_done">
+        <item quantity="one">Day run done. %1$d of %2$d exercise ticked off.</item>
+        <item quantity="other">Day run done. %1$d of %2$d exercises ticked off.</item>
+    </plurals>
+    <string name="dayrun_skip">Skip exercise</string>
+    <string name="dayrun_end_title">End the whole-day run?</string>
+    <string name="dayrun_end_text">Exercises you finished stay ticked off. The one in progress won’t be saved.</string>
+</resources>
