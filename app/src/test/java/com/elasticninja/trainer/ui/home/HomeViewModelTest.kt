@@ -733,4 +733,37 @@ class HomeViewModelTest {
         advanceUntilIdle()
         assertTrue(DayProgress.isTicked(vm.ui().state, vm.ui().selectedDay, 1))
     }
+
+    @Test fun aDayRunIsRefusedWhileTodaysAdviceSaysStop() = test {
+        val src = source(ProgressState("fx", pain = mapOf(0 to com.elasticninja.trainer.domain.progress.PainEntry(area1 = 8))))
+        val vm = vm(src)
+        assertEquals(0, vm.ui().selectedDay.index)
+        val started = mutableListOf<DayRunRequest>()
+        vm.startDayRun(started::add)
+        advanceUntilIdle()
+        assertTrue(started.isEmpty())
+    }
+
+    @Test fun restartDayTicksAgainWhatFinishesAgain() = test {
+        val vm = vm(source())
+        var request: DayRunRequest? = null
+        vm.startDayRun { request = it }
+        advanceUntilIdle()
+        val r = request!!
+        val day = vm.ui().selectedDay
+        val core = r.core()
+        fun publish(now: Long) { timers.value = com.elasticninja.trainer.timer.TimerState(r.title, core.snapshot(now), r.tag) }
+        core.start(0); core.tick(10_000); core.tick(250_000)
+        publish(250_000)
+        advanceUntilIdle()
+        assertTrue(DayProgress.isTicked(vm.ui().state, day, 0))
+        vm.setTick(0, false) // the user unticks it
+        core.reset() // Restart day
+        publish(0)
+        advanceUntilIdle()
+        core.start(300_000); core.tick(310_000); core.tick(550_000)
+        publish(550_000)
+        advanceUntilIdle()
+        assertTrue(DayProgress.isTicked(vm.ui().state, day, 0))
+    }
 }

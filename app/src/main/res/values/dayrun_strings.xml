@@ -1,21 +1,38 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- "Run whole day" (ET-48, D22): chains the day's timed and rep cards hands-free. -->
-    <string name="dayrun_button">Run whole day</string>
-    <plurals name="dayrun_button_label">
-        <item quantity="one">Run whole day: %1$d exercise, hands-free</item>
-        <item quantity="other">Run whole day: %1$d exercises in a row, hands-free</item>
+    <plurals name="dayrun_button">
+        <item quantity="one">Run whole day · %1$d exercise, about %2$d min</item>
+        <item quantity="other">Run whole day · %1$d exercises, about %2$d min</item>
     </plurals>
-    <string name="dayrun_exercise_n">Exercise %1$d of %2$d</string>
-    <string name="dayrun_up_next">Exercise %1$d of %2$d · up next</string>
-    <string name="dayrun_day_elapsed">Day elapsed</string>
-    <string name="dayrun_day_left">Day left (about)</string>
-    <string name="dayrun_overall_spoken">Exercise %1$d of %2$d. Day elapsed %3$s, about %4$s left.</string>
-    <plurals name="dayrun_done">
-        <item quantity="one">Day run done. %1$d of %2$d exercise ticked off.</item>
-        <item quantity="other">Day run done. %1$d of %2$d exercises ticked off.</item>
+    <string name="dayrun_off">Whole-day run is off today. See the advice above.</string>
+    <string name="dayrun_position">Exercise %1$d of %2$d</string>
+    <string name="dayrun_next_up">Next up: exercise %1$d of %2$d</string>
+    <string name="dayrun_announce">Exercise %1$d of %2$d: %3$s</string>
+    <string name="dayrun_get_ready">Get ready · %1$s</string>
+    <string name="dayrun_get_ready_spoken">Get ready, %1$s left</string>
+    <string name="dayrun_session">Whole session</string>
+    <string name="dayrun_about">About</string>
+    <string name="dayrun_to_go">%1$s to go</string>
+    <string name="dayrun_session_line">Session: %1$s done · about %2$s to go</string>
+    <string name="dayrun_session_spoken">Exercise %1$d of %2$d. Session time %3$s, about %4$s to go.</string>
+    <string name="dayrun_over">Day run over</string>
+    <string name="dayrun_total_spoken">Total session time %1$s</string>
+    <plurals name="dayrun_all_done">
+        <item quantity="one">The %1$d exercise is done. Total time %2$s.</item>
+        <item quantity="other">All %1$d done. Total time %2$s.</item>
     </plurals>
-    <string name="dayrun_skip">Skip exercise</string>
+    <plurals name="dayrun_some_done">
+        <item quantity="one">%1$d of %2$d done. Skipped ones aren’t ticked. Tick any you did below.</item>
+        <item quantity="other">%1$d of %2$d done. Skipped ones aren’t ticked. Tick any you did below.</item>
+    </plurals>
+    <string name="dayrun_none_done">Nothing ticked off. Tick any you did below.</string>
+    <string name="dayrun_close">Close</string>
+    <string name="dayrun_skip">Skip this one</string>
+    <string name="dayrun_restart">Restart day</string>
+    <string name="dayrun_restart_title">Start again from exercise 1?</string>
+    <string name="dayrun_restart_text">Exercises already ticked stay ticked.</string>
+    <string name="dayrun_restart_confirm">Start again</string>
     <string name="dayrun_end_title">End the whole-day run?</string>
     <string name="dayrun_end_text">Exercises you finished stay ticked off. The one in progress won’t be saved.</string>
 </resources>

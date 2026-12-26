@@ -75,11 +75,12 @@ import com.elasticninja.trainer.ui.theme.TrainerType
 import java.util.Locale
 import kotlinx.coroutines.delay
 
-private val Ink = TrainerColors.Text
-private val OnInk = Color.White
-private val OnInkMuted = Color(0xFFC9D6DF)
+// Shared with the whole-day run panel (DayRunPanel.kt, D22).
+internal val Ink = TrainerColors.Text
+internal val OnInk = Color.White
+internal val OnInkMuted = Color(0xFFC9D6DF)
 private val BarTrack = Color(0xFF3B5367)
-private val BarFill = Color(0xFFFF8A5C)
+internal val BarFill = Color(0xFFFF8A5C)
 
 /**
  * The timer panel over the home screen while TimerHub has a timer open (ET-42, D20). Controls go to TimerService,
@@ -95,8 +96,6 @@ fun TimerPanel(
     saveState: TimerSaveState,
     onSaveTest: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    /** Shown under the figures; a whole-day run puts its overall line and the exercise's tip here (D22). */
-    extra: @Composable ColumnScope.() -> Unit = {},
 ) {
     val ui = TimerPanelModel.from(timer)
     val context = LocalContext.current
@@ -132,7 +131,6 @@ fun TimerPanel(
             Row(Modifier.weight(1f, fill = false).padding(end = 12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Figures(ui, tickedOff)
-                    extra()
                 }
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Adjusters(ui)
@@ -144,7 +142,7 @@ fun TimerPanel(
             Column(
                 Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(end = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) { Figures(ui, tickedOff); extra() }
+            ) { Figures(ui, tickedOff) }
             Column(Modifier.padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Adjusters(ui)
                 Actions(ui, saving, saveFailed, save)
@@ -155,13 +153,9 @@ fun TimerPanel(
     when (asking) {
         CloseAsk.END -> AlertDialog(
             onDismissRequest = { asking = CloseAsk.NONE },
-            title = { Text(stringResource(if (ui.dayRun) R.string.dayrun_end_title else R.string.home_timer_end_title)) },
+            title = { Text(stringResource(R.string.home_timer_end_title)) },
             text = {
-                val body = when {
-                    ui.dayRun -> R.string.dayrun_end_text
-                    ui.style == PanelStyle.COUNT_UP -> R.string.home_timer_end_text_test
-                    else -> R.string.home_timer_end_text
-                }
+                val body = if (ui.style == PanelStyle.COUNT_UP) R.string.home_timer_end_text_test else R.string.home_timer_end_text
                 Text(stringResource(body))
             },
             // Keep going is the filled, default choice; ending is the quiet one.
@@ -186,7 +180,7 @@ fun TimerPanel(
 
 /** On while running, and while paused for up to five minutes, if the toggle allows. */
 @Composable
-private fun KeepScreenOn(timer: TimerState, paused: Boolean, enabled: Boolean) {
+internal fun KeepScreenOn(timer: TimerState, paused: Boolean, enabled: Boolean) {
     // When the pause began survives a rotation, so the five minutes are not restarted.
     val pausedAt = rememberSaveable(paused) { if (paused) SystemClock.elapsedRealtime() else 0L }
     var pausedLongEnough by remember(pausedAt) {
@@ -257,7 +251,7 @@ private fun Status(ui: TimerPanelUi, tickedOff: Boolean) {
 }
 
 @Composable
-private fun kindWord(kind: StepKind?): String = stringResource(
+internal fun kindWord(kind: StepKind?): String = stringResource(
     when (kind) {
         StepKind.GET_READY -> R.string.timer_kind_get_ready
         StepKind.SWITCH -> R.string.timer_kind_switch
@@ -268,7 +262,7 @@ private fun kindWord(kind: StepKind?): String = stringResource(
 )
 
 @Composable
-private fun Bar(progress: Float) {
+internal fun Bar(progress: Float) {
     Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(BarTrack).clearAndSetSemantics { }) {
         Box(Modifier.fillMaxWidth(progress).height(6.dp).background(BarFill))
     }
@@ -297,7 +291,7 @@ private fun Figure(label: String, value: String) {
 
 /** Pace and rest steppers. With large fonts they fold into one 48dp row that opens them, so neither is lost. */
 @Composable
-private fun Adjusters(ui: TimerPanelUi) {
+internal fun Adjusters(ui: TimerPanelUi) {
     if (!ui.showPace && !ui.showRest) return
     val context = LocalContext.current
     val pace = String.format(Locale.getDefault(), "%.1f", ui.repSeconds)
@@ -385,13 +379,13 @@ private fun Actions(ui: TimerPanelUi, saving: Boolean, saveFailed: Boolean, onSa
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (ui.showResume) InkButton(stringResource(R.string.home_timer_resume)) { TimerService.toggle(context) }
             if (ui.showReset) InkButton(stringResource(R.string.home_timer_reset)) { TimerService.reset(context) }
-            if (ui.showSkip) InkButton(stringResource(if (ui.dayRun) R.string.dayrun_skip else R.string.home_timer_skip)) { TimerService.skip(context) }
+            if (ui.showSkip) InkButton(stringResource(R.string.home_timer_skip)) { TimerService.skip(context) }
         }
     }
 }
 
 @Composable
-private fun InkButton(text: String, onClick: () -> Unit) {
+internal fun InkButton(text: String, onClick: () -> Unit) {
     OutlinedButton(
         onClick = onClick, modifier = Modifier.heightIn(min = 52.dp), shape = RoundedCornerShape(8.dp),
         border = BorderStroke(1.dp, OnInkMuted),

@@ -52,6 +52,8 @@ class DayChain(private val links: List<ChainLink>) : TimerCore {
     private var startedAtMs = 0L
     private var transitionStartMs = 0L
     private var cueSec = -1
+    // Clock reading when the current exercise began, stamped on its result.
+    private var itemStartClockMs = 0L
 
     override var isRunning = false
         private set
@@ -82,6 +84,9 @@ class DayChain(private val links: List<ChainLink>) : TimerCore {
             beginTransition(0, nowMs, out, first = true)
         } else if (!inTransition) {
             out += inner(link!!.core.start(nowMs))
+        } else if (!done) {
+            // Pausing flushes the voice, so the get-ready names the exercise again on resume.
+            out += TimerCue.Speak(SpeechScript.nextExerciseLine(link!!.name, first = index == 0), flush = false)
         }
         return advance(nowMs, out)
     }
@@ -128,7 +133,7 @@ class DayChain(private val links: List<ChainLink>) : TimerCore {
             c.stop(nowMs) // its cues are dropped: the exercise is abandoned
             c.reset()
         }
-        next(nowMs, out)
+        next(nowMs, out, skipped = true)
         return if (isRunning) advance(nowMs, out) else out
     }
 
@@ -203,7 +208,8 @@ class DayChain(private val links: List<ChainLink>) : TimerCore {
             val r = left % 1000
             return if (r == 0L) minOf(1000L, left) else r
         }
-        return l.core.msUntilNextCue(nowMs) ?: 0
+        // An exercise core that reports nothing while the run goes on is polled each second rather than spun.
+        return l.core.msUntilNextCue(nowMs) ?: 1000
     }
 
     // --- internals ---
@@ -227,6 +233,7 @@ class DayChain(private val links: List<ChainLink>) : TimerCore {
                 inTransition = false
                 val at = maxOf(nowMs + left, startedAtMs)
                 val c = l.core
+                itemStartClockMs = at
                 c.start(at).let { out += inner(it) }
                 out += TimerCue.StepChange(index * STEP_STRIDE + 1, c.snapshot(at).isWork)
                 out += inner(c.tick(nowMs))
@@ -235,7 +242,7 @@ class DayChain(private val links: List<ChainLink>) : TimerCore {
                 out += inner(c.tick(nowMs))
                 if (!c.isFinished) break
                 finished += l.position
-                generateSequence { c.takeResult() }.forEach { results.addLast(it) }
+                generateSequence { c.takeResult() }.forEach { results.addLast(it.copy(startedAtClockMs = itemStartClockMs)) }
                 next(nowMs, out)
             }
         }
@@ -243,20 +250,23 @@ class DayChain(private val links: List<ChainLink>) : TimerCore {
     }
 
     /** Moves on to the next exercise's get-ready, or finishes the run after the last. */
-    private fun next(nowMs: Long, out: MutableList<TimerCue>) {
+    private fun next(nowMs: Long, out: MutableList<TimerCue>, skipped: Boolean = false) {
         if (index + 1 >= links.size) {
             index = links.size
             finish(out)
-        } else beginTransition(index + 1, nowMs, out, first = false)
+        } else beginTransition(index + 1, nowMs, out, first = false, skipped = skipped)
     }
 
-    private fun beginTransition(i: Int, nowMs: Long, out: MutableList<TimerCue>, first: Boolean) {
+    /** The get-ready's line is spoken only while running; a paused run says it on resume (see [start]). */
+    private fun beginTransition(i: Int, nowMs: Long, out: MutableList<TimerCue>, first: Boolean, skipped: Boolean = false) {
         index = i
         inTransition = true
         transitionStartMs = runMs(nowMs)
         cueSec = ceilSeconds(links[i].transitionMs)
+        if (!isRunning) return
         if (!first) out += TimerCue.StepChange(i * STEP_STRIDE, isWork = false)
-        out += TimerCue.Speak(SpeechScript.nextExerciseLine(links[i].name, first), flush = false)
+        val line = if (skipped) SpeechScript.skippedNextLine(links[i].name) else SpeechScript.nextExerciseLine(links[i].name, first)
+        out += TimerCue.Speak(line, flush = skipped)
     }
 
     private fun finish(out: MutableList<TimerCue>): List<TimerCue> {

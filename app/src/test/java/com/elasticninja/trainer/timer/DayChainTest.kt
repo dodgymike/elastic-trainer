@@ -126,7 +126,7 @@ class DayChainTest {
         core.start(0)
         core.run(100, 3_000)
         val cues = core.skip(3_000)
-        assertEquals(listOf("Next: B. Get ready."), spoken(cues))
+        assertEquals(listOf("Skipped. Next: B."), spoken(cues))
         assertTrue(core.snapshot(3_000).c().transition)
         assertEquals(1, core.snapshot(3_000).c().index)
         core.run(3_100, 8_000)
@@ -259,5 +259,94 @@ class DayChainTest {
         val seen = mutableSetOf<Int>()
         for (t in listOf(1_000L, 3_000L, 8_000L, 10_000L)) { core.run(t, t); seen += core.snapshot(t).stepIndex }
         assertEquals(4, seen.size)
+    }
+
+    // --- review follow-ups ---
+
+    @Test fun aPausedSkipSaysNothingAndResumeNamesTheExercise() {
+        val core = ab()
+        core.start(0)
+        core.run(100, 3_000)
+        core.stop(3_000)
+        assertTrue(spoken(core.skip(10_000)).isEmpty()) // nothing is spoken while paused
+        assertEquals(listOf("Next: B. Get ready."), spoken(core.start(20_000)))
+    }
+
+    @Test fun resumingInsideAGetReadyNamesTheExerciseAgain() {
+        val core = ab()
+        core.start(0)
+        core.stop(1_000) // pausing flushes the voice
+        assertEquals(listOf("First: A. Get ready."), spoken(core.start(5_000)))
+    }
+
+    @Test fun aLateTickKeepsTheFullNextGetReady() {
+        val core = ab()
+        core.start(0)
+        core.run(100, 6_900)
+        core.tick(7_600) // A ended at 7 s; the device woke late
+        assertTrue(core.snapshot(7_600).c().transition)
+        assertEquals(2, core.snapshot(7_600).stepSecondsLeft)
+        val starts = core.run(7_700, 9_700).filter { it.second is TimerCue.StepChange }.map { it.first }
+        assertEquals(listOf(9_600L), starts) // a full 2 s after the late tick
+    }
+
+    @Test fun aLateTickAcrossPauseAndResumeInsideAGetReady() {
+        val core = ab()
+        core.start(0)
+        core.tick(500)
+        core.stop(1_500) // 0.5 s of A's get-ready left
+        core.start(50_000)
+        val cues = core.tick(52_000) // late: the get-ready ended at 50.5 s
+        assertTrue(cues.any { it is TimerCue.StepChange && it.isWork })
+        // A started when its get-ready ended, so 1.5 s of its 5 s have run.
+        assertEquals(4, core.snapshot(52_000).stepSecondsLeft)
+        assertEquals(3_500L, core.snapshot(52_000).c().elapsedMs)
+    }
+
+    @Test fun paceEditsGoToTheRepExerciseRunningNowNotALaterOne() {
+        val one = Exercise(id = "r1", name = "One", howTo = "", kind = ExerciseKind.REPS, defaultRepSeconds = 2.0)
+        val two = Exercise(id = "r2", name = "Two", howTo = "", kind = ExerciseKind.REPS, defaultRepSeconds = 2.0)
+        val core = chain(
+            ChainLink(0, "One", null, TimerCore.of(TimerPlan.Reps(1, 2, false), one), 1_000),
+            ChainLink(1, "Two", null, TimerCore.of(TimerPlan.Reps(1, 2, false), two), 1_000),
+        )
+        core.start(0)
+        core.run(100, 7_000) // One's get-ready (1 s) and its own 5 s "Get ready": counting now
+        assertEquals("r1", core.adjustPace(1, 7_000).edit!!.exerciseId)
+        core.run(7_100, 17_000) // One ends at 10 s; Two counts from 16 s
+        assertEquals(1, core.snapshot(17_000).c().index)
+        assertEquals("r2", core.adjustPace(1, 17_000).edit!!.exerciseId)
+    }
+
+    @Test fun focusIsHeldOnlyDuringARepCountedSetOfTheRun() {
+        val ex = Exercise(id = "r", name = "Reps", howTo = "", kind = ExerciseKind.REPS, defaultRepSeconds = 2.0)
+        val core = chain(ChainLink(0, "Reps", null, TimerCore.of(TimerPlan.Reps(1, 3, false), ex), 1_000))
+        core.start(0)
+        assertFalse(FocusPlan.shouldHold(core, 500)) // the run's get-ready
+        core.run(600, 4_000)
+        assertFalse(FocusPlan.shouldHold(core, 4_000)) // the exercise's own "Get ready"
+        core.run(4_100, 7_000)
+        assertTrue(FocusPlan.shouldHold(core, 7_000)) // counting reps
+        core.stop(7_000)
+        assertFalse(FocusPlan.shouldHold(core, 7_000))
+    }
+
+    @Test fun anOversizedDayCapsTheWakeLock() {
+        val links = (0 until 40).map { ChainLink(it, "L$it", null, timed(600), 10_000) } // over 6 hours
+        val core = DayChain(links)
+        core.start(0)
+        assertEquals(TimerCore.MAX_WAKE_LOCK_MS, TimerCore.wakeLockMsFor(core.snapshot(0)))
+    }
+
+    @Test fun aChainedResultCarriesItsOwnStartTime() {
+        val ex = Exercise(id = "r", name = "Reps", howTo = "", kind = ExerciseKind.REPS, defaultRepSeconds = 1.0)
+        val core = chain(link(0, "A", 2), ChainLink(1, "Reps", null, TimerCore.of(TimerPlan.Reps(1, 2, false), ex), 1_000))
+        core.start(1_000)
+        core.run(1_100, 30_000)
+        // A's get-ready 2 s + A 2 s + the rep get-ready 1 s: the rep exercise began at 6 s on the clock.
+        assertEquals(6_000L, core.takeResult()!!.startedAtClockMs)
+        val r = RunResult(null, null, 0, true, emptyList(), startedAtClockMs = 6_000L)
+        assertEquals(1_000_000L - 24_000L, CompletedRun.startEpochMs(r, 900_000L, 1_000_000L, 30_000L))
+        assertEquals(900_000L, CompletedRun.startEpochMs(r.copy(startedAtClockMs = null), 900_000L, 1_000_000L, 30_000L))
     }
 }

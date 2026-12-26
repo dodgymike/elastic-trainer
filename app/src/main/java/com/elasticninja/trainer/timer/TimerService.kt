@@ -46,6 +46,15 @@ data class CompletedRun(
     val programmeId: String = "",
 ) {
     val groupId: String? get() = result.groupId
+
+    companion object {
+        /** A whole-day exercise's own start: its clock reading mapped to wall time; otherwise the run's start. */
+        fun startEpochMs(result: RunResult, runStartEpochMs: Long, nowEpochMs: Long, nowClockMs: Long?): Long {
+            val at = result.startedAtClockMs ?: return runStartEpochMs
+            if (nowClockMs == null) return runStartEpochMs
+            return nowEpochMs - (nowClockMs - at).coerceAtLeast(0)
+        }
+    }
 }
 
 /** What a run with `record = false` (the debug preview) keeps out of storage: its result and its pace/rest edits. */
@@ -100,8 +109,12 @@ object TimerHub {
         restEdits.update { if (it[target] == restSeconds) it - target else it }
 
     /** Queues [core]'s result if its run just finished; a core gives it once per run. */
-    internal fun reportIfFinished(core: TimerCore, startedAtEpochMs: Long, nowEpochMs: Long, programmeId: String = ""): CompletedRun? =
-        core.takeResult()?.let { CompletedRun(UUID.randomUUID().toString(), it, startedAtEpochMs, nowEpochMs, programmeId) }
+    internal fun reportIfFinished(
+        core: TimerCore, startedAtEpochMs: Long, nowEpochMs: Long, programmeId: String = "", nowClockMs: Long? = null,
+    ): CompletedRun? =
+        core.takeResult()?.let {
+            CompletedRun(UUID.randomUUID().toString(), it, CompletedRun.startEpochMs(it, startedAtEpochMs, nowEpochMs, nowClockMs), nowEpochMs, programmeId)
+        }
             ?.also { run ->
                 results.update { list ->
                     (list + run).also { all ->
@@ -203,6 +216,8 @@ class TimerService : Service() {
     // The one FocusHolder count this service keeps across a rep-counted work step (FocusPlan).
     private var setFocusHeld = false
     private var shownKey: List<Any?>? = null
+    // The day-run part (exercise index, get-ready or not) the wake lock was last taken for.
+    private var chainPart: Pair<Int, Boolean>? = null
     private val debuggable by lazy { (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0 }
 
     private val ticker = object : Runnable {
@@ -210,6 +225,10 @@ class TimerService : Service() {
             val c = core ?: return
             play(c.tick(now()))
             if (c.isFinished) releaseWakeLock()
+            // A day run's lock is capped (MAX_WAKE_LOCK_MS), so it is re-taken at each exercise boundary.
+            val part = c.snapshot(now()).chain?.let { it.index to it.transition }
+            if (part != null && part != chainPart && !c.isFinished) holdWakeLock(c)
+            chainPart = part
             render()
             c.msUntilNextCue(now())?.let { handler.postDelayed(this, it + TICK_SLACK_MS) }
         }
@@ -321,7 +340,7 @@ class TimerService : Service() {
         if (RecordGate.reportsRuns(record)) core?.let { c ->
             // A whole-day run can hand over more than one finished exercise at once.
             while (true) {
-                val run = TimerHub.reportIfFinished(c, runStartedEpochMs, System.currentTimeMillis(), programmeId) ?: break
+                val run = TimerHub.reportIfFinished(c, runStartedEpochMs, System.currentTimeMillis(), programmeId, now()) ?: break
                 debugLog("completed $run")
             }
         }
@@ -350,7 +369,7 @@ class TimerService : Service() {
 
     private fun resume() {
         val c = core ?: return
-        if (c.isFinished || c.snapshot(now()).elapsedMs == 0L) runStartedEpochMs = System.currentTimeMillis()
+        if (c.isFinished || c.snapshot(now()).let { it.chain?.elapsedMs ?: it.elapsedMs } == 0L) runStartedEpochMs = System.currentTimeMillis()
         play(c.start(now()))
         holdWakeLock(c)
         handler.removeCallbacks(ticker)

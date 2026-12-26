@@ -232,6 +232,8 @@ private fun HomeContent(
     val stopActive = advice.any { it.stop }
     DayStopAnnouncer(advice, ui.selectedDay.index)
     val listState = rememberLazyListState()
+    val overrides by vm.timingOverrides.collectAsStateWithLifecycle()
+    val runMinutes = remember(ui.programme, ui.selectedDay, ui.mode, overrides) { DayRun.minutes(ui.programme, ui.selectedDay, ui.mode, overrides) }
     LazyColumn(Modifier.fillMaxSize(), state = listState) {
         item(key = "header") {
             Column(Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -269,9 +271,10 @@ private fun HomeContent(
                 DayHead(ui, fmt, vm::toggleMode, Modifier.padding(horizontal = 14.dp))
                 // Advice sits above the items, as on the page; its height changes animate.
                 PainAdviceSlot(advice, Modifier.padding(horizontal = 14.dp).animateContentSize())
-                // Hidden for a done day and while stop advice shows (D22); position DAY_RUN starts the whole-day run.
-                if (!stopActive && DayRun.shows(ui.selectedDay, ui.dayDone)) {
-                    DayRunButton(DayRun.positions(ui.selectedDay).size, { onStartTimer(DAY_RUN) }, Modifier.padding(horizontal = 14.dp))
+                // Hidden for a done day; while stop advice shows a note takes its place (D22). DAY_RUN starts the run.
+                if (DayRun.shows(ui.selectedDay, ui.dayDone)) {
+                    if (stopActive) DayRunOffNote(Modifier.padding(horizontal = 14.dp))
+                    else DayRunButton(DayRun.positions(ui.selectedDay).size, runMinutes, { onStartTimer(DAY_RUN) }, Modifier.padding(horizontal = 14.dp))
                 }
             }
         }

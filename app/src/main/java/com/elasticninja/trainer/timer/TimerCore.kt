@@ -30,6 +30,8 @@ data class RunResult(
     /** True when no work step or set was skipped. */
     val completed: Boolean,
     val exercises: List<ExerciseLog>,
+    /** Whole-day runs: the injected clock reading when this exercise began (its own start time); null otherwise. */
+    val startedAtClockMs: Long? = null,
 )
 
 /**
@@ -72,7 +74,10 @@ interface TimerCore {
         /** Wake-lock timeout for a running timer: time left (the whole day's for a day run) plus [WAKE_LOCK_MARGIN_MS]; null when it is not running. */
         fun wakeLockMsFor(s: TimerSnapshot): Long? =
             if (!s.running || s.finished) null
-            else (s.chain?.leftMs ?: (s.totalMs - s.elapsedMs)).coerceAtLeast(0) + WAKE_LOCK_MARGIN_MS
+            else ((s.chain?.leftMs ?: (s.totalMs - s.elapsedMs)).coerceAtLeast(0) + WAKE_LOCK_MARGIN_MS).coerceAtMost(MAX_WAKE_LOCK_MS)
+
+        /** No wake lock is held longer than this; a day run re-takes it at each exercise boundary (D22). */
+        const val MAX_WAKE_LOCK_MS = 3 * 60 * 60_000L
 
         /** A rest-change request from an intent: null for a missing or zero delta, else clamped to ±600 s. */
         fun restDelta(raw: Int?): Int? = raw?.takeIf { it != 0 }?.coerceIn(-StepCompiler.MAX_REST_SECONDS, StepCompiler.MAX_REST_SECONDS)

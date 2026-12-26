@@ -225,6 +225,10 @@ class HomeViewModel(
     /** The open whole-day run (D22) and the positions its finishes already ticked. Main thread only. */
     private var activeRun: DayRunRequest? = null
     private val runTicked = mutableSetOf<Int>()
+    private val _overrides = MutableStateFlow<Map<String, TimingOverride>>(emptyMap())
+    /** The saved pace and rest choices as last read, for the day run's time estimate; refreshed when a timer closes. */
+    val timingOverrides: StateFlow<Map<String, TimingOverride>> = _overrides.asStateFlow()
+
 
     private val _tickedTag = MutableStateFlow<String?>(null)
     /** The tag of the timer run whose finish ticked its item, for "Done. Ticked off."; null otherwise. */
@@ -284,6 +288,8 @@ class HomeViewModel(
     fun startDayRun(launch: (DayRunRequest) -> Unit) {
         val u = ui ?: return
         if (!DayRun.shows(u.selectedDay, u.dayDone)) return
+        // Off while today's advice says stop, whatever the screen shows.
+        if (DayRun.stopAdvice(u.state, u.selectedDay, u.safety.copy)) return
         viewModelScope.launch {
             val request = DayRun.build(u.programme, u.selectedDay, u.mode, overrides())
                 ?.let { r -> r.copy(record = source.recordsTimerRuns, items = r.items.map { it.copy(record = source.recordsTimerRuns) }) }
@@ -300,7 +306,7 @@ class HomeViewModel(
     val testSave: StateFlow<TimerSaveState> = _testSave.asStateFlow()
 
     private suspend fun overrides(): Map<String, TimingOverride> = try {
-        withContext(io) { source.timingOverrides() }
+        withContext(io) { source.timingOverrides() }.also { _overrides.value = it }
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -337,7 +343,11 @@ class HomeViewModel(
 
     /** Ticks the started item when its own run (same tag) finishes, as on the page. */
     private fun onTimerState(t: TimerState?) {
-        if (t == null) { activeTimer = null; activeRun = null; return }
+        if (t == null) {
+            activeTimer = null; activeRun = null
+            viewModelScope.launch { overrides() }
+            return
+        }
         activeRun?.let { r -> if (t.tag == r.tag) { onDayRunState(r, t); return } }
         val a = activeTimer ?: return
         if (t.tag != a.tag || !t.snapshot.finished || t.snapshot.countUp) return
@@ -351,6 +361,8 @@ class HomeViewModel(
     /** Ticks each exercise of the day run once it finishes; skipped ones never appear in finishedPositions. */
     private fun onDayRunState(r: DayRunRequest, t: TimerState) {
         val chain = t.snapshot.chain ?: return
+        // Restart day (reset) starts the run again, so its finishes tick again.
+        if (chain.elapsedMs == 0L && chain.finishedPositions.isEmpty()) runTicked.clear()
         val fresh = chain.finishedPositions.filter { it in r.positions && it !in runTicked }
         val u = ui ?: return
         if (u.programme.id != r.programmeId) return

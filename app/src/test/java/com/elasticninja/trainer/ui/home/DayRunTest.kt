@@ -1,6 +1,8 @@
 package com.elasticninja.trainer.ui.home
 
 import com.elasticninja.trainer.audio.SpeechScript
+import com.elasticninja.trainer.domain.progress.PainEntry
+import com.elasticninja.trainer.domain.progress.ProgressState
 import com.elasticninja.trainer.engine.Step
 import com.elasticninja.trainer.engine.TimerPlan
 import com.elasticninja.trainer.model.v2.Day
@@ -9,7 +11,6 @@ import com.elasticninja.trainer.model.v2.Item
 import com.elasticninja.trainer.model.v2.Mode
 import com.elasticninja.trainer.model.v2.Programme
 import com.elasticninja.trainer.model.v2.Week
-import com.elasticninja.trainer.timer.ChainInfo
 import com.elasticninja.trainer.timer.ChainLink
 import com.elasticninja.trainer.timer.DayChain
 import com.elasticninja.trainer.timer.StepClock
@@ -33,6 +34,10 @@ class DayRunTest {
     ))
     private val programme = Programme(id = "fx", title = "Fixture", weeks = listOf(Week("W", days = listOf(day))), exercises = exercises)
 
+    private fun timed(s: Int) = StepClock(TimerPlan.Steps(listOf(Step("Go", s, true))))
+    private fun chain(vararg seconds: Int) = DayChain(seconds.mapIndexed { i, s -> ChainLink(i, "Move $i", "Tip $i", timed(s), 2_000) })
+    private fun ui(core: DayChain, now: Long) = DayRunPanelModel.from(TimerState("Day", core.snapshot(now)))!!
+
     @Test fun takesTimedAndRepItemsInOrderAndLeavesOutTextItemsAndTests() {
         assertTrue(day.items[3].timerPlan() is TimerPlan.CountUp)
         assertNull(day.items[1].timerPlan())
@@ -43,6 +48,12 @@ class DayRunTest {
         assertTrue(DayRun.shows(day, dayDone = false))
         assertFalse(DayRun.shows(day, dayDone = true))
         assertFalse(DayRun.shows(day.copy(items = listOf(Item("cc", "1"))), dayDone = false))
+    }
+
+    @Test fun stopAdviceTurnsTheRunOff() {
+        assertFalse(DayRun.stopAdvice(ProgressState("fx"), day, null))
+        assertFalse(DayRun.stopAdvice(ProgressState("fx", pain = mapOf(0 to PainEntry(area1 = 2))), day, null))
+        assertTrue(DayRun.stopAdvice(ProgressState("fx", pain = mapOf(0 to PainEntry(area1 = 8))), day, null))
     }
 
     @Test fun buildsEachExerciseAsItsCardWouldWithTheModesNameAndTip() {
@@ -57,37 +68,102 @@ class DayRunTest {
         assertEquals("Gym tip A", s.chain!!.tip)
     }
 
-    @Test fun repExercisesGetTheShortGetReady() {
+    @Test fun theButtonsMinutesAreTheRunsOwnEstimate() {
         val r = DayRun.build(programme, day, Mode.HOME, emptyMap())!!
-        val core = r.core()
-        // Whole-day estimate: three get-readies (10 + 5 + 10 s) plus each exercise's own length.
         val parts = r.items.sumOf { it.core().snapshot(0).totalMs }
-        assertEquals(parts + DayChain.TRANSITION_MS * 2 + DayChain.REP_TRANSITION_MS, core.snapshot(0).chain!!.leftMs)
+        val total = parts + DayChain.TRANSITION_MS * 2 + DayChain.REP_TRANSITION_MS
+        assertEquals(total, r.core().snapshot(0).chain!!.leftMs)
+        assertEquals(((total + 59_999) / 60_000).toInt(), DayRun.minutes(programme, day, Mode.HOME, emptyMap()))
     }
 
-    @Test fun overallRoundsTimeLeftUpAndCountsFromOne() {
-        val c = ChainInfo(index = 1, count = 6, position = 3, name = "X", tip = null, transition = false,
-            elapsedMs = 61_900, leftMs = 120_001, finishedPositions = listOf(0))
-        assertEquals(DayRun.Overall(2, 6, 61, 121, 1), DayRun.overall(c))
-    }
-
-    @Test fun thePanelSkipsTheExerciseAndAsksBeforeEndingTheRun() {
-        val core = DayChain(listOf(ChainLink(0, "A", null, StepClock(TimerPlan.Steps(listOf(Step("Go", 5, true)))), 2_000)))
-        val before = TimerPanelModel.from(TimerState("Day", core.snapshot(0)))
-        assertTrue(before.dayRun)
+    @Test fun theGetReadyShowsTheNextExerciseAndTheSessionTime() {
+        val core = chain(5, 3)
+        val before = ui(core, 0)
+        assertEquals(DayRunPrimary.START, before.primary)
         assertEquals(CloseAsk.NONE, before.closeAsk)
         core.start(0)
         core.tick(1_000)
-        val ui = TimerPanelModel.from(TimerState("Day", core.snapshot(1_000)))
-        assertTrue(ui.showSkip) // a timed exercise skips too in a day run
-        assertEquals(CloseAsk.END, ui.closeAsk) // during a get-ready, once the run has time on it
-        core.stop(1_000)
-        assertEquals(PrimaryAction.RESUME, TimerPanelModel.from(TimerState("Day", core.snapshot(1_000))).primary)
+        val u = ui(core, 1_000)
+        assertEquals(DayRunPhase.READY, u.phase)
+        assertEquals("Move 0", u.name)
+        assertEquals(1, u.bigSeconds)
+        assertNull(u.stepLabel)
+        assertEquals(1, u.sessionSeconds)
+        assertEquals(11, u.leftSeconds)
+        assertEquals(CloseAsk.END, u.closeAsk)
+        assertTrue(u.showSkip)
+        assertEquals(DayRunPrimary.PAUSE, u.primary)
+        assertEquals(("0:01" to "0:11"), DayRunPanelModel.sessionClocks(u))
     }
 
-    @Test fun theVoiceNamesTheFirstAndNextExercise() {
+    @Test fun pausedOffersRestartAndResume() {
+        val core = chain(5, 3)
+        core.start(0)
+        core.tick(3_000)
+        core.stop(3_000)
+        val u = ui(core, 3_000)
+        assertTrue(u.paused)
+        assertTrue(u.showRestart)
+        assertEquals(DayRunPrimary.RESUME, u.primary)
+        assertEquals(DayRunPhase.EXERCISE, u.phase)
+    }
+
+    @Test fun theLiveRegionChangesOncePerExerciseAndAtTheEnd() {
+        val core = chain(5, 3, 2)
+        core.start(0)
+        val seen = mutableListOf<DayRunAnnounce>()
+        var t = 0L
+        while (t <= 20_000) {
+            core.tick(t)
+            val a = ui(core, t).announce
+            if (seen.lastOrNull() != a) seen += a
+            t += 100
+        }
+        assertEquals(
+            listOf(
+                DayRunAnnounce(DayRunPhase.EXERCISE, 1, 3, "Move 0", 0),
+                DayRunAnnounce(DayRunPhase.EXERCISE, 2, 3, "Move 1", 0),
+                DayRunAnnounce(DayRunPhase.EXERCISE, 3, 3, "Move 2", 0),
+                DayRunAnnounce(DayRunPhase.DONE, 3, 3, "", 3),
+            ),
+            seen,
+        )
+    }
+
+    @Test fun theEndSaysHowManyWereDoneWithTheTotalTime() {
+        val all = chain(1, 1)
+        all.start(0)
+        for (t in 100L..10_000L step 100) all.tick(t)
+        val a = ui(all, 10_000)
+        assertEquals(DayRunPhase.DONE, a.phase)
+        assertEquals(DayRunEnding.ALL, a.ending)
+        assertEquals(DayRunPrimary.CLOSE, a.primary)
+        assertEquals(6, a.bigSeconds) // the whole session: 2 + 1 + 2 + 1 s
+        assertFalse(a.showSkip)
+        assertFalse(a.showRestart)
+        assertEquals(CloseAsk.NONE, a.closeAsk)
+
+        val some = chain(1, 1)
+        some.start(0)
+        some.skip(100)
+        for (t in 200L..10_000L step 100) some.tick(t)
+        assertEquals(DayRunEnding.SOME, ui(some, 10_000).ending)
+        assertEquals(1, ui(some, 10_000).ticked)
+
+        val none = chain(1)
+        none.start(0)
+        none.skip(100)
+        assertEquals(DayRunEnding.NONE, ui(none, 100).ending)
+    }
+
+    @Test fun aSingleCardHasNoDayRunModel() {
+        assertNull(DayRunPanelModel.from(TimerState("T", timed(5).snapshot(0))))
+    }
+
+    @Test fun theVoiceNamesTheFirstNextAndSkipped() {
         assertEquals("First: Move A. Get ready.", SpeechScript.nextExerciseLine("Move A", first = true))
         assertEquals("Next: Move B. Get ready.", SpeechScript.nextExerciseLine(" Move B ", first = false))
         assertEquals("Next: exercise. Get ready.", SpeechScript.nextExerciseLine("", first = false))
+        assertEquals("Skipped. Next: Move C.", SpeechScript.skippedNextLine("Move C"))
     }
 }
