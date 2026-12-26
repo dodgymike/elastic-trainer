@@ -11,6 +11,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -22,23 +23,32 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.elasticninja.trainer.R
+import com.elasticninja.trainer.data.PainAdviceLine
 import com.elasticninja.trainer.data.PainCopy
 import com.elasticninja.trainer.data.handover.HandoverPoses
 import com.elasticninja.trainer.domain.progress.Achievements
+import com.elasticninja.trainer.domain.progress.PainLog
 import com.elasticninja.trainer.domain.progress.ProgressState
 import com.elasticninja.trainer.domain.progress.TestScores
+import com.elasticninja.trainer.domain.safety.DayAdvice
 import com.elasticninja.trainer.domain.safety.SafetyPanel
 import com.elasticninja.trainer.model.v2.Day
 import com.elasticninja.trainer.model.v2.Exercise
 import com.elasticninja.trainer.model.v2.Item
 import com.elasticninja.trainer.model.v2.Mode
 import com.elasticninja.trainer.model.v2.Programme
+import com.elasticninja.trainer.model.v2.how
 import com.elasticninja.trainer.timer.TimerState
 import com.elasticninja.trainer.ui.components.AchievementsSection
+import com.elasticninja.trainer.ui.components.ExerciseDiagram
+import com.elasticninja.trainer.ui.components.PainAdviceBanner
+import com.elasticninja.trainer.ui.components.PainLogCard
+import com.elasticninja.trainer.ui.components.PainStopAnnouncer
 import com.elasticninja.trainer.ui.components.SafetySection
 import com.elasticninja.trainer.ui.components.ScoreTable
 import com.elasticninja.trainer.ui.components.TrailMap
 import com.elasticninja.trainer.ui.components.autoAchievementLabel
+import com.elasticninja.trainer.ui.components.diagramFor
 import com.elasticninja.trainer.ui.theme.TrainerColors
 
 /** Edits progress through [HomeViewModel.edit], which saves. */
@@ -46,10 +56,14 @@ typealias ProgressEdit = ((ProgressState) -> ProgressState) -> Unit
 
 // Placeholders for components other tasks build. Each takes the parameters the real one needs.
 
-/** ET-38: ui/components/ExerciseDiagram for [diagramKey] (gym variant in GYM mode). [label] is the exercise name, for TalkBack. */
+/**
+ * ET-38: ui/components/ExerciseDiagram for [diagramKey] (gym variant in GYM mode), static. Decorative for TalkBack:
+ * the card already names the exercise and the pose has no words. [label] is kept for the hosts' call shape.
+ */
 @Composable
 fun DiagramSlot(diagramKey: String, mode: Mode, poses: HandoverPoses?, label: String, modifier: Modifier = Modifier) {
-    Placeholder(R.string.home_slot_diagram, modifier.semantics { contentDescription = label }, minHeight = 96)
+    val frames = diagramFor(poses, diagramKey, mode) ?: return
+    ExerciseDiagram(frames, modifier, animate = false, contentDescription = null)
 }
 
 /** ET-39's trail map; the rider position is computed inside. Capped at its default 260dp height. */
@@ -58,7 +72,11 @@ fun TrailMapSlot(programme: Programme, done: Set<Int>, selectedDayIndex: Int, on
     TrailMap(programme, done, selectedDay = selectedDayIndex, onDayTap = onSelectDay, modifier = modifier.fillMaxWidth())
 }
 
-/** ET-40: a card's tip, Start timer, How to, easier option and the weight/reps box with "Last time". */
+/**
+ * ET-40: a card's tip, "Last time", the Start timer / Count reps action, and the How to sheet (easier option, weight
+ * box). The action is hidden while [onStartTimer] is null and drawn outlined while [stopActive]. Hosts clear focus
+ * before replacing progress (Clear all, programme switch): a focused weight box keeps showing what was typed.
+ */
 @Composable
 fun DayCardDetailsSlot(
     programme: Programme,
@@ -68,23 +86,46 @@ fun DayCardDetailsSlot(
     exercise: Exercise,
     mode: Mode,
     state: ProgressState,
-    onStartTimer: () -> Unit,
     onEdit: ProgressEdit,
     modifier: Modifier = Modifier,
+    onStartTimer: (() -> Unit)? = null,
+    stopActive: Boolean = false,
 ) {
-    Placeholder(R.string.home_slot_details, modifier, minHeight = 40)
+    val details = DayCardRules.details(state, day, item, exercise, mode)
+    DayCardDetails(details, exercise.how(mode).name, day, position, exercise, mode, onEdit, modifier, onStartTimer, stopActive)
 }
 
-/** ET-41: PainAdviceBanner(DayAdvice lines from PainLog.adviceFor(state, day.index, copy, ...)); sits above the items. */
+/** The day's advice lines (generic stop line and heading when [copy] is missing); empty when none. */
 @Composable
-fun PainAdviceSlot(copy: PainCopy?, state: ProgressState, day: Day, modifier: Modifier = Modifier) {
-    Placeholder(R.string.home_slot_pain_advice, modifier, minHeight = 40)
+fun dayAdviceLines(copy: PainCopy?, state: ProgressState, day: Day): List<PainAdviceLine> {
+    val stop = stringResource(R.string.safety_generic_stop)
+    val heading = stringResource(R.string.pain_generic_heading)
+    val advice = PainLog.adviceFor(state, day.index, copy, stop) { area, score -> String.format(heading, area, score) }
+    return (advice as? DayAdvice.Lines)?.lines.orEmpty()
+}
+
+/**
+ * ET-41: PainAdviceBanner above the items, without its own announcement: it can scroll out of the list's
+ * composition, so the host runs [DayStopAnnouncer] outside the LazyColumn.
+ */
+@Composable
+fun PainAdviceSlot(lines: List<PainAdviceLine>, modifier: Modifier = Modifier) {
+    PainAdviceBanner(lines, modifier, announce = false)
+}
+
+/** Announces new stop advice wherever the user is scrolled. Keyed by day, so one day's state never carries over. */
+@Composable
+fun DayStopAnnouncer(lines: List<PainAdviceLine>, dayIndex: Int) {
+    key(dayIndex) { PainStopAnnouncer(lines) }
 }
 
 /** ET-41: PainLogCard(copy, PainLog.entry(state, day.index), PainLog.previous(state, day.index)) { onEdit { PainLog.setPain(...) } }. */
 @Composable
 fun PainLogSlot(copy: PainCopy?, state: ProgressState, day: Day, onEdit: ProgressEdit, modifier: Modifier = Modifier) {
-    Placeholder(R.string.home_slot_pain_log, modifier, minHeight = 64)
+    key(day.index) {
+        PainLogCard(copy, PainLog.entry(state, day.index), PainLog.previous(state, day.index),
+            onChange = { entry -> onEdit { PainLog.setPain(it, day.index, entry) } }, modifier, dayIndex = day.index)
+    }
 }
 
 /** ET-42: the timer panel over the screen while [timer] is open (from TimerHub.state). [keepScreenOn] is ET-44's toggle. */

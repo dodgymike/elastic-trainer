@@ -46,6 +46,23 @@ object DiagramFixtures {
         nearLeg = p(50, 60, 32, 74, 22, 90), farLeg = p(50, 60, 68, 74, 78, 90),
     )
 
+    private val box = PoseProp(shape = "rect", style = "prop", x = 46.0, y = 74.0, width = 34.0, height = 16.0, rx = 2.0)
+    private val stepOn = PoseFrame(
+        head = head(40, 16), torso = p(40, 24, 40, 54),
+        nearArm = p(40, 28, 46, 42, 48, 54), farArm = p(40, 28, 34, 42, 32, 54),
+        nearLeg = p(40, 54, 54, 62, 56, 74, 62, 74), farLeg = p(40, 54, 38, 72, 36, 90, 42, 90),
+        props = listOf(box),
+    )
+    private val stepUp = PoseFrame(
+        head = head(60, 12), torso = p(60, 20, 60, 44),
+        nearArm = p(60, 23, 55, 34, 56, 44), farArm = p(60, 23, 65, 34, 64, 44),
+        nearLeg = p(60, 44, 58, 60, 58, 74, 64, 74), farLeg = p(60, 44, 66, 60, 70, 72, 74, 74),
+        props = listOf(box),
+    )
+
+    /** Two frames of an invented step onto a box, for the home preview's demo step-up. */
+    val stepUpFrames: List<PoseFrame> = listOf(stepOn, stepUp)
+
     /** Label -> frames, covering one and two frames, every prop style and the top-down caption. */
     val all: List<Pair<String, List<PoseFrame>>> = listOf(
         "Two frames" to listOf(stand, reach),

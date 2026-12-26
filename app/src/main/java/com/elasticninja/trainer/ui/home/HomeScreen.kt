@@ -57,6 +57,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import kotlinx.coroutines.launch
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
@@ -204,7 +208,13 @@ private fun HomeContent(ui: HomeUi, vm: HomeViewModel, onSelectionChanged: () ->
     val weekColor = WeekStyle.forWeek(ui.weekIndex + 1).color
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     val focus = LocalFocusManager.current
-    LazyColumn(Modifier.fillMaxSize()) {
+    // Advice is worked out once; the announcer sits outside the list so it runs wherever the user is scrolled.
+    val advice = dayAdviceLines(ui.safety.copy, ui.state, ui.selectedDay)
+    val stopActive = advice.any { it.stop }
+    DayStopAnnouncer(advice, ui.selectedDay.index)
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    LazyColumn(Modifier.fillMaxSize(), state = listState) {
         item(key = "header") {
             Column(Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -237,15 +247,18 @@ private fun HomeContent(ui: HomeUi, vm: HomeViewModel, onSelectionChanged: () ->
                 DayStrip(ui, weekColor, vm::selectDay)
                 DayHead(ui, fmt, vm::toggleMode, Modifier.padding(horizontal = 14.dp))
                 // Advice sits above the items, as on the page; its height changes animate.
-                PainAdviceSlot(ui.safety.copy, ui.state, ui.selectedDay, Modifier.padding(horizontal = 14.dp).animateContentSize())
+                PainAdviceSlot(advice, Modifier.padding(horizontal = 14.dp).animateContentSize())
             }
         }
         items(ui.items, key = { "item-${ui.selectedDay.index}-${it.position}" }) { row ->
-            ItemCard(ui, row, weekColor, onTick = { vm.setTick(row.position, it) }, onEdit = vm::edit, onStartTimer = { onStartTimer(row.position) })
+            ItemCard(ui, row, weekColor, onTick = { vm.setTick(row.position, it) }, onEdit = vm::edit, stopActive = stopActive,
+                onStartTimer = { onStartTimer(row.position) })
         }
         item(key = "sheet-bottom") {
             Column(Modifier.background(TrainerColors.Surface).padding(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 PainLogSlot(ui.safety.copy, ui.state, ui.selectedDay, vm::edit)
+                // Index 2 is the "sheet-top" item (after header and weeks), where the advice is.
+                if (stopActive) StopAdviceNotice(onShow = { scope.launch { listState.animateScrollToItem(2) } })
                 DoneSection(ui.dayDone, vm::toggleDayDone)
             }
         }
@@ -378,7 +391,7 @@ private fun DoneSection(done: Boolean, onToggle: () -> Unit) {
 }
 
 @Composable
-private fun ItemCard(ui: HomeUi, row: ItemRow, color: Color, onTick: (Boolean) -> Unit, onEdit: ProgressEdit, onStartTimer: () -> Unit) {
+private fun ItemCard(ui: HomeUi, row: ItemRow, color: Color, onTick: (Boolean) -> Unit, onEdit: ProgressEdit, stopActive: Boolean, onStartTimer: () -> Unit) {
     val name = row.text?.name ?: row.item.exerciseKey
     Column(Modifier.background(TrainerColors.Surface).padding(horizontal = 14.dp)) {
         HorizontalDivider(color = TrainerColors.Track)
@@ -390,16 +403,24 @@ private fun ItemCard(ui: HomeUi, row: ItemRow, color: Color, onTick: (Boolean) -
         ) {
             Checkbox(checked = row.ticked, onCheckedChange = null, colors = CheckboxDefaults.colors(checkedColor = color))
             Spacer(Modifier.width(12.dp))
-            Text(name, Modifier.weight(1f), fontWeight = FontWeight.Bold,
-                color = if (row.ticked) TrainerColors.TextMuted else TrainerColors.Text)
-            Text(row.item.dose.replaceFirst(", ", "\n"), style = TrainerType.Stat.copy(fontSize = MaterialTheme.typography.titleMedium.fontSize),
-                textAlign = TextAlign.End, modifier = Modifier.padding(start = 8.dp))
+            val nameColor = if (row.ticked) TrainerColors.TextMuted else TrainerColors.Text
+            val doseStyle = TrainerType.Stat.copy(fontSize = MaterialTheme.typography.titleMedium.fontSize)
+            // From font scale 1.5 the dose goes under the name, so long names never break mid-word.
+            if (LocalDensity.current.fontScale >= 1.5f) {
+                Column(Modifier.weight(1f)) {
+                    Text(name, fontWeight = FontWeight.Bold, color = nameColor)
+                    Text(row.item.dose, style = doseStyle)
+                }
+            } else {
+                Text(name, Modifier.weight(1f), fontWeight = FontWeight.Bold, color = nameColor)
+                Text(row.item.dose.replaceFirst(", ", "\n"), style = doseStyle, textAlign = TextAlign.End, modifier = Modifier.padding(start = 8.dp))
+            }
         }
         if (row.exercise != null) {
             Column(Modifier.padding(start = 48.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.exercise.diagramKey?.let { DiagramSlot(it, ui.mode, ui.loaded.poses, name) }
                 DayCardDetailsSlot(ui.programme, ui.selectedDay, row.position, row.item, row.exercise, ui.mode, ui.state,
-                    onStartTimer = onStartTimer, onEdit = onEdit)
+                    onEdit = onEdit, onStartTimer = onStartTimer, stopActive = stopActive)
             }
         }
     }
