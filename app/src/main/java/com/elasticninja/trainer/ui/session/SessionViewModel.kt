@@ -4,6 +4,7 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.elasticninja.trainer.audio.SpeechBatch
 import com.elasticninja.trainer.audio.SpeechScript
 import com.elasticninja.trainer.audio.Voice
 import com.elasticninja.trainer.data.TrainerRepository
@@ -34,7 +35,9 @@ data class RunnerUi(
     val engine: EngineState,
     /** 0..1 through the current rep interval (REPS work only). */
     val repFraction: Float,
+    /** Pace shown on the stepper: of [pace]'s item, which may be the upcoming one during REST. */
     val repSeconds: Double,
+    val pace: SessionText.PaceTarget?,
     val restSeconds: Int,
     val muted: Boolean,
     val summary: SessionText.Summary? = null,
@@ -65,6 +68,9 @@ class SessionViewModel(
     private val _engineState = MutableStateFlow(engine?.state)
     val engineState: StateFlow<EngineState?> = _engineState.asStateFlow()
 
+    /** Last persistence failure from the repository, shown as a snackbar. */
+    val writeError: StateFlow<String?> = repository.writeError
+
     private val _ui = MutableStateFlow<RunnerUi?>(null)
     val ui: StateFlow<RunnerUi?> = _ui.asStateFlow()
 
@@ -84,6 +90,8 @@ class SessionViewModel(
             viewModelScope.launch {
                 while (isActive && e.state.phase != Phase.DONE) {
                     delay(tickMs)
+                    // Paused: nothing to advance (resume re-bases the clock, so no catch-up burst).
+                    if (e.state.paused) continue
                     handle(e.tick(clock()))
                     publish()
                 }
@@ -98,6 +106,14 @@ class SessionViewModel(
         emptyList()
     }
 
+    /** The app went to the background: pause, so the user resumes it on return. */
+    fun pauseForBackground() {
+        val e = engine ?: return
+        if (e.state.phase == Phase.DONE || e.state.paused) return
+        e.pause(clock())
+        publish()
+    }
+
     fun skip() = act { it.skip(clock()) }
     fun previous() = act { it.previous(clock()) }
 
@@ -108,7 +124,9 @@ class SessionViewModel(
 
     fun changeRepSeconds(delta: Int) {
         val e = engine ?: return
-        val item = e.state.item ?: return
+        if (e.state.phase == Phase.DONE) return
+        // During the REST before a different item, the pace applies to that upcoming item.
+        val item = SessionText.paceTarget(e.state)?.item ?: return
         if (item.exercise.kind != ExerciseKind.REPS) return
         val next = SessionText.stepRep(repSecondsFor(item), delta)
         repOverride[item.exercise.id] = next
@@ -163,6 +181,9 @@ class SessionViewModel(
                 EngineEvent.Finished -> onFinished(e)
                 is EngineEvent.Countdown -> Unit
             }
+        }
+        // State follows every event; speech only the latest ones, so a burst is not read out.
+        for (event in SpeechBatch.latestOnly(events)) {
             SpeechScript.forEvent(event)?.let { voice.speak(it.text, it.flush) }
         }
     }
@@ -224,11 +245,13 @@ class SessionViewModel(
             if (s.currentRep >= s.targetReps) 1f
             else ((s.phaseElapsedMs - lastRepAtPhaseMs) / (repSeconds * 1000)).toFloat().coerceIn(0f, 1f)
         } else 0f
+        val pace = SessionText.paceTarget(s)
         _ui.value = RunnerUi(
             title = session?.title.orEmpty(),
             engine = s,
             repFraction = fraction,
-            repSeconds = repSeconds,
+            repSeconds = pace?.item?.let(::repSecondsFor) ?: 0.0,
+            pace = pace,
             restSeconds = item?.let(::restSecondsFor) ?: 0,
             muted = voice.muted,
             summary = summary,

@@ -39,6 +39,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -46,6 +48,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -61,11 +64,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.elasticninja.trainer.engine.EngineState
 import com.elasticninja.trainer.engine.Phase
 import com.elasticninja.trainer.engine.PlanItem
 import com.elasticninja.trainer.model.ExerciseKind
+import com.elasticninja.trainer.ui.SaveErrorEffect
 import com.elasticninja.trainer.ui.theme.TrainerColors
 import com.elasticninja.trainer.ui.theme.TrainerType
 import kotlinx.coroutines.launch
@@ -76,6 +82,10 @@ fun SessionScreen(viewModel: SessionViewModel, onExit: () -> Unit) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var confirmEnd by rememberSaveable { mutableStateOf(false) }
+    val snackbar = remember { SnackbarHostState() }
+    SaveErrorEffect(viewModel.writeError, snackbar)
+    // Leaving the app pauses the session; it shows paused on return and the user resumes it.
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.pauseForBackground() }
 
     val requestClose: () -> Unit = {
         if (viewModel.isRunning) confirmEnd = true
@@ -99,6 +109,10 @@ fun SessionScreen(viewModel: SessionViewModel, onExit: () -> Unit) {
                 onRep = viewModel::changeRepSeconds,
                 onRest = viewModel::changeRestSeconds,
             )
+        }
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+            // Sits above the 80 dp control row.
+            SnackbarHost(snackbar, Modifier.navigationBarsPadding().padding(bottom = 104.dp))
         }
     }
 
@@ -135,6 +149,7 @@ private fun Runner(
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         TopBar(s, ui.muted, onClose, onToggleMute)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
+            if (s.paused) PhaseLabel("Paused", TrainerColors.Accent)
             val item = s.item
             when (s.phase) {
                 Phase.READY -> {
@@ -158,23 +173,23 @@ private fun Runner(
                     PhaseLabel("Rest", TrainerColors.Ice)
                     BigTimer(SessionText.countdown(s.phaseRemainingMs), TrainerColors.Ice, "Rest, time left")
                     Bar(fraction(s.phaseElapsedMs, s.phaseDurationMs), TrainerColors.Ice)
-                    // During REST, item/setNumber are the set that just finished.
-                    val sameItemNext = item != null && s.setNumber < s.totalSets
-                    val upNext = if (sameItemNext) item else s.nextItem
-                    if (upNext != null) {
+                    SessionText.upNext(s)?.let { next ->
                         Spacer(Modifier.height(16.dp))
-                        Text("Up next: ${upNext.exercise.name}", style = MaterialTheme.typography.headlineMedium)
-                        val nextSet = if (sameItemNext) s.setNumber + 1 else 1
-                        Text("Set $nextSet of ${upNext.sets}", style = MaterialTheme.typography.titleLarge, color = TrainerColors.Ice)
-                        HowTo(upNext)
+                        Text(next.heading, style = MaterialTheme.typography.headlineMedium)
+                        Text(
+                            SessionText.setLine(next.item, next.setNumber, next.item.sets),
+                            style = MaterialTheme.typography.titleLarge, color = TrainerColors.Ice,
+                        )
+                        HowTo(next.item)
                     }
                 }
                 Phase.DONE -> Unit
             }
             Spacer(Modifier.height(12.dp))
             if (item != null) {
-                if (item.exercise.kind == ExerciseKind.REPS) {
-                    Stepper("Rep pace", SessionText.repPace(ui.repSeconds), "rep pace", onRep)
+                val pace = ui.pace
+                if (pace != null && pace.item.exercise.kind == ExerciseKind.REPS) {
+                    Stepper("Rep pace", SessionText.repPace(ui.repSeconds), "rep pace", onRep, detail = SessionText.paceFor(pace))
                 }
                 Stepper("Rest", SessionText.rest(ui.restSeconds), "rest", onRest)
             }
@@ -232,9 +247,8 @@ private fun PhaseLabel(text: String, color: Color) {
 
 @Composable
 private fun ExerciseTitle(item: PlanItem, setNumber: Int, totalSets: Int) {
-    Text(item.exercise.name, style = MaterialTheme.typography.headlineLarge, modifier = Modifier.padding(top = 8.dp))
-    val side = if (item.exercise.perSide) " · each side" else ""
-    Text("Set $setNumber of $totalSets$side", style = MaterialTheme.typography.titleLarge, color = TrainerColors.Accent)
+    Text(SessionText.exerciseLabel(item), style = MaterialTheme.typography.headlineLarge, modifier = Modifier.padding(top = 8.dp))
+    Text(SessionText.setLine(item, setNumber, totalSets), style = MaterialTheme.typography.titleLarge, color = TrainerColors.Accent)
 }
 
 @Composable
@@ -288,18 +302,25 @@ private fun HowTo(item: PlanItem) {
 }
 
 @Composable
-private fun Stepper(label: String, value: String, what: String, onStep: (Int) -> Unit) {
+private fun Stepper(label: String, value: String, what: String, onStep: (Int) -> Unit, detail: String? = null) {
+    // [detail] names the exercise affected when it is not the current one (REST before the next item).
+    val target = detail?.let { " ${it.replaceFirstChar(Char::lowercase)}" }.orEmpty()
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.titleMedium)
+            if (detail != null) {
+                Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
         FilledTonalIconButton(onClick = { onStep(-1) }, modifier = Modifier.size(56.dp)) {
-            Icon(Icons.Filled.Remove, contentDescription = "Decrease $what")
+            Icon(Icons.Filled.Remove, contentDescription = "Decrease $what$target")
         }
         Text(
             value, style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
             textAlign = TextAlign.Center, modifier = Modifier.width(112.dp),
         )
         FilledTonalIconButton(onClick = { onStep(1) }, modifier = Modifier.size(56.dp)) {
-            Icon(Icons.Filled.Add, contentDescription = "Increase $what")
+            Icon(Icons.Filled.Add, contentDescription = "Increase $what$target")
         }
     }
 }

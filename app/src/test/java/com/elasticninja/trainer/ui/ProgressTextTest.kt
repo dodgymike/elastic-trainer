@@ -61,4 +61,31 @@ class ProgressTextTest {
     @Test fun readCappedAcceptsExactlyOneMegabyte() {
         assertEquals(1_000_000, ProgressText.readCapped(ByteArrayInputStream(ByteArray(1_000_000) { 'x'.code.toByte() })).length)
     }
+
+    @Test fun declaredSizeOverOneMegabyteIsRefused() {
+        ProgressText.checkDeclaredSize(null)
+        ProgressText.checkDeclaredSize(1_000_000)
+        try {
+            ProgressText.checkDeclaredSize(1_000_001)
+            org.junit.Assert.fail("expected TooLargeException")
+        } catch (e: ProgressText.TooLargeException) {
+            assertEquals("File is larger than 1 MB", e.message)
+        }
+    }
+
+    @Test fun readerStopsAfterLimitPlusOneChars() {
+        var served = 0L
+        val endless = object : java.io.Reader() {
+            override fun read(cbuf: CharArray, off: Int, len: Int): Int {
+                java.util.Arrays.fill(cbuf, off, off + len, 'x'); served += len; return len
+            }
+            override fun close() = Unit
+        }
+        try {
+            ProgressText.readCapped(endless)
+            org.junit.Assert.fail("expected TooLargeException")
+        } catch (_: ProgressText.TooLargeException) {
+        }
+        assertEquals(1_000_001L, served)
+    }
 }

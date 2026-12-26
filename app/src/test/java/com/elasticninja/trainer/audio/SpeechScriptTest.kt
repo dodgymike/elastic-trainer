@@ -20,9 +20,10 @@ class SpeechScriptTest {
         reps: Int = 10,
         hold: Int = 30,
         perSide: Boolean = false,
+        side: String? = null,
     ) = PlanItem(
         exercise = Exercise(id = name.lowercase(), name = name, howTo = "", kind = kind, perSide = perSide),
-        sets = sets, reps = reps, holdSeconds = hold, repSeconds = 3.0, restSeconds = 45,
+        sets = sets, reps = reps, holdSeconds = hold, repSeconds = 3.0, restSeconds = 45, side = side,
     )
 
     private fun started(phase: Phase, item: PlanItem?, set: Int) =
@@ -80,5 +81,20 @@ class SpeechScriptTest {
         assertEquals("Session complete. Great work.", done.text)
         assertFalse(done.flush)
         assertNull(started(Phase.DONE, null, 0))
+    }
+
+    @Test fun splitSideIsAnnouncedOnFirstSetOnly() {
+        val left = item(name = "Side plank", kind = ExerciseKind.HOLD, sets = 2, hold = 30, perSide = true, side = "left")
+        assertEquals("Side plank. Left side. Set 1 of 2. Hold for 30 seconds.", started(Phase.WORK, left, 1)!!.text)
+        assertEquals("Last set. Hold for 30 seconds.", started(Phase.WORK, left, 2)!!.text)
+        val right = left.copy(side = "right", sets = 1)
+        assertEquals("Side plank. Right side. Hold for 30 seconds.", started(Phase.WORK, right, 1)!!.text)
+    }
+
+    @Test fun sideLabels() {
+        assertEquals("Left side", SpeechScript.sideLabel("left"))
+        assertEquals("Right side", SpeechScript.sideLabel("RIGHT"))
+        assertNull(SpeechScript.sideLabel(null))
+        assertNull(SpeechScript.sideLabel(" "))
     }
 }
