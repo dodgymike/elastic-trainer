@@ -18,4 +18,6 @@ data class Step(
     val seconds: Int,
     val isWork: Boolean,
     val kind: StepKind = if (isWork) StepKind.WORK else StepKind.REST,
-)
+) {
+    init { require(kind.isWork == isWork) { "Step kind $kind does not match isWork=$isWork" } }
+}

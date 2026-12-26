@@ -12,9 +12,19 @@ object SessionPlanner {
     /** Overrides are keyed per programme, since two programmes can share an exercise id. */
     fun overrideKey(programmeId: String, exerciseId: String): String = "$programmeId:$exerciseId"
 
-    /** The per-programme override, else the old bare-id key saved before overrides were per programme. */
-    fun override(overrides: Map<String, TimingOverride>, programmeId: String?, exerciseId: String): TimingOverride? =
-        programmeId?.let { overrides[overrideKey(it, exerciseId)] } ?: overrides[exerciseId]
+    /**
+     * Field by field: the per-programme value, else the old bare-id value saved before overrides were
+     * per programme. A keyed rest alone does not hide a bare pace. A non-finite pace counts as unset.
+     */
+    fun override(overrides: Map<String, TimingOverride>, programmeId: String?, exerciseId: String): TimingOverride? {
+        val keyed = programmeId?.let { overrides[overrideKey(it, exerciseId)] }
+        val bare = overrides[exerciseId]
+        if (keyed == null || bare == null) return keyed ?: bare
+        return TimingOverride(
+            repSeconds = keyed.repSeconds?.takeIf { it.isFinite() } ?: bare.repSeconds,
+            restSeconds = keyed.restSeconds ?: bare.restSeconds,
+        )
+    }
 
     fun plan(
         session: PlannedSession,
