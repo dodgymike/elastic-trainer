@@ -42,10 +42,12 @@ EventBridge, daily -----------------------------> Lambda "sweep" (same code) -->
    `iss` is `accounts.google.com` or `https://accounts.google.com`; `alg` is RS256; `sub` is present; the nonce has
    our HMAC and has not expired.
 4. Only after all of those pass is the nonce recorded as used, with a conditional write, so an ID token works once.
-5. The user is found or created by a keyed hash of `sub` (see MACs), in one transaction so that two sign-ins cannot create two users.
+5. The user is found or created by a keyed hash of `sub` (see MACs), in one transaction so that two sign-ins cannot
+   create two users.
 
-Google's token also carries the email, name and picture by default. Only `sub` and the fields
-needed for checking are used; the rest is dropped at once, and `sub` itself is never stored. A test with a made-up email and name shows that neither reaches the database or logs.
+Google's token also carries the email, name and picture by default. Only `sub` and the fields needed for checking are
+used; the rest is dropped at once, and `sub` itself is never stored. A test with a made-up email, name and `sub` shows
+that none of them reaches the database or logs, only the keyed hash of `sub`.
 
 Sign-in and refresh are refused while an account is being deleted, and a new sign-in never attaches to one.
 
@@ -98,8 +100,8 @@ The key id is in every token. To rotate: add the new key, sign with it, accept b
 tokens have expired (15 minutes for access tokens, up to 365 days for refresh tokens). If a signing or
 token key is suspected of misuse, retire it at once; everyone signs in again.
 
-The key behind `googleKey` is the exception. It is the same HMAC key today, but has its own setting, because replacing it
-would cut every user off from their account. That key is never deleted.
+The key behind `googleKey` is the exception. It is the same HMAC key today, but has its own setting, because replacing
+it would cut every user off from their account. That key is never deleted.
 
 ## 4. Choices behind the contract
 
@@ -151,8 +153,10 @@ One table, keys `pk` and `sk`, encrypted at rest, with TTL on `expiresAt`.
   Used nonces are not linked to a user and expire after 10 minutes. A small record of the deleted random user id is kept
   for 14 days, for the reason below.
 - **Backups:** point-in-time recovery is set to 7 days, so deleted data remains recoverable for up to 7 days. The
-  privacy notice must say so. After any restore, every account with a deletion record
-  is deleted again, including those removed for inactivity. There are no other backups or exports of the table.
+  privacy notice must say so. A restored copy only knows about deletions made before the restore point. So before it
+  goes live, the deletion records are read from the current table and every account in them is deleted from the copy,
+  including those removed for inactivity. The restore steps and a test cover this. There are no other backups or
+  exports of the table.
 - **Inactive accounts:** the sweep deletes accounts unused for 24 months. A test with a fake clock checks that it
   removes every kind of item.
 - Programme, session and exercise ids come from the imported plan. The app limits their characters, but a plan's author
