@@ -202,10 +202,11 @@ internal fun HintedScrollColumn(modifier: Modifier, content: @Composable ColumnS
     Box(modifier) {
         Column(Modifier.verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
         if (more) Box(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(28.dp)
-                .background(Brush.verticalGradient(listOf(Ink.copy(alpha = 0f), Ink))).clearAndSetSemantics { },
+            // Solid from 12dp down, so the 28dp chevron sits on plain panel colour, never over text.
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(40.dp)
+                .background(Brush.verticalGradient(0f to Ink.copy(alpha = 0f), 0.3f to Ink, 1f to Ink)).clearAndSetSemantics { },
             contentAlignment = Alignment.BottomCenter,
-        ) { Icon(Icons.Filled.ExpandMore, contentDescription = null, tint = OnInkMuted, modifier = Modifier.size(20.dp)) }
+        ) { Icon(Icons.Filled.ExpandMore, contentDescription = null, tint = OnInkMuted, modifier = Modifier.size(28.dp)) }
     }
 }
 

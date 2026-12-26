@@ -62,6 +62,14 @@ class HomeNavTest {
         assertFalse(HomeNav.takesDayFocus(null, HomeTab.EXERCISES))
     }
 
+    @Test fun aFocusRequestIsDroppedWhenAnotherTabShows() {
+        val fresh = HomeNav.trailTap(3) {}
+        assertEquals(fresh, HomeNav.keepFocusRequest(fresh, HomeTab.EXERCISES))
+        assertNull(HomeNav.keepFocusRequest(fresh, HomeTab.SETTINGS))
+        assertNull(HomeNav.keepFocusRequest(HomeNav.logWent(), HomeTab.PROGRESS))
+        assertNull(HomeNav.keepFocusRequest(null, HomeTab.WENT))
+    }
+
     @Test fun startTodaysExercisesOpensTodayAtTheTop() {
         val picked = mutableListOf<Int>()
         val state = ProgressState("fx").withStart(today.minusDays(9))

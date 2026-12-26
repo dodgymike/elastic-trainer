@@ -153,7 +153,7 @@ internal fun ExercisesTab(
     val pages = rememberSaveable(saver = PageMapSaver) { mutableStateMapOf<String, Int>().apply { if (initialPage >= 0) put(pageKey, initialPage) } }
     val outer = rememberScrollState()
     val adviceFocus = remember { FocusRequester() }
-    val titleFocus = remember { FocusRequester() }
+    val titleFocus = remember { DayFocus() }
     // A day opened afresh (Progress' button, a map tap): focus, and TalkBack, go to its title, not the week tabs.
     LaunchedEffect(focusDay) { if (focusDay) { awaitDayFocus(titleFocus); onDayFocused() } }
     val adviceView = remember { BringIntoViewRequester() }
@@ -530,10 +530,10 @@ private fun DayStrip(ui: HomeUi, color: Color, onSelect: (Int) -> Unit) = BoxWit
 /** The day's title, then a short line ("Today · about 20 min") with Home/Gym beside it, wrapping when narrow. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DayHead(ui: HomeUi, fmt: (LocalDate) -> String, onToggleMode: () -> Unit, modifier: Modifier, titleFocus: FocusRequester) {
+private fun DayHead(ui: HomeUi, fmt: (LocalDate) -> String, onToggleMode: () -> Unit, modifier: Modifier, titleFocus: DayFocus) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(ui.selectedDay.title, style = MaterialTheme.typography.headlineMedium,
-            modifier = Modifier.focusRequester(titleFocus).focusable().semantics { heading() })
+            modifier = Modifier.dayFocus(titleFocus).semantics { heading() })
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {

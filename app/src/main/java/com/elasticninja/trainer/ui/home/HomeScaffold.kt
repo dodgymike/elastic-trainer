@@ -130,7 +130,7 @@ internal fun HomeTabHost(
     // The tab last shown, saved: rotation or a process restore composes the same tab again, which is not an entry.
     var shown by rememberSaveable { mutableStateOf(tab.name) }
     LaunchedEffect(tab) {
-        if (pendingFocus?.tab != tab) pendingFocus = null
+        pendingFocus = HomeNav.keepFocusRequest(pendingFocus, tab)
         val last = HomeTab.from(shown)
         shown = tab.name
         HomeNav.enterWent(last, tab, ui.programme, ui.selectedDay.index, HomeNav.calendarToday(ui.programme, ui.state, ui.today))?.let {

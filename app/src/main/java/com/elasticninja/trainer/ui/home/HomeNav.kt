@@ -41,6 +41,9 @@ object HomeNav {
     /** Whether [tab], just shown, takes the focus a [move] asked for: only the tab the move went to. */
     fun takesDayFocus(move: NavMove?, tab: HomeTab): Boolean = move != null && move.focusDay && move.tab == tab
 
+    /** A pending focus request survives only while its tab is the one [shown]; any other tab change drops it. */
+    fun keepFocusRequest(move: NavMove?, shown: HomeTab): NavMove? = move?.takeIf { it.tab == shown }
+
     /** A trail-map day tap selects that day and opens Exercises at its top. */
     fun trailTap(dayIndex: Int, selectDay: (Int) -> Unit): NavMove {
         selectDay(dayIndex)

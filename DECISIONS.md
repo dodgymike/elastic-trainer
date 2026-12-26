@@ -328,17 +328,22 @@ Numbered, dated, append-only.
   - Part three (2026-12-26). Focus after navigation: a `NavMove` carries `focusDay` (true for `freshExercises`,
     and for `HomeNav.logWent()`); `HomeNav.takesDayFocus` lets only the tab the move went to take it. Exercises
     then requests focus on the day title (a heading), How it went on its day header, one frame after the tab is
-    laid out, and the request is dropped once used. It is held in plain `remember`, so a rotation or restore never
-    moves focus, and a bar tap never asks (TalkBack keeps its own default there, the first week tab). Checked with
-    TalkBack on the emulator: its focus box was on the title after "Start today's exercises" and after a map tap,
-    and on the day header after "Log how it went".
-  - Scroll hint: in landscape both timer panels' columns (`HintedScrollColumn`) draw a 28dp fade to the panel
-    colour and a 20dp chevron at the bottom while more is below (`scrollHintShows`), gone at the end. Drawn only,
+    laid out, and the request is dropped once used, or when another tab shows (`HomeNav.keepFocusRequest`). It is
+    held in plain `remember`, so a rotation or restore never moves focus, and a bar tap never asks (TalkBack keeps
+    its own default there, the first week tab). The heading takes input focus only while a request is armed and
+    until focus leaves it (`DayFocus`), so keyboard and Switch Access users meet no dead stop. Checked with TalkBack
+    on the emulator: its focus box was on the title after "Start today's exercises" and after a map tap (still
+    there 10 s later), and on the day header after "Log how it went". With a keyboard, Tab skips the title after a
+    bar tap, and after a fresh open moves on from it and Shift+Tab skips it. TalkBack's verbose log showed the
+    day header spoken once after "Log how it went", also when entering snaps a later day back to today (the live
+    region changes and focus arrives together): one utterance, then an empty speech queue.
+  - Scroll hint: in landscape both timer panels' columns (`HintedScrollColumn`) draw a 40dp fade to the panel
+    colour (solid from 12dp down) and a 28dp chevron on the solid part while more is below (`scrollHintShows`), gone at the end. Drawn only,
     with no semantics or touch handling, so TalkBack and taps pass it by. Checked at landscape font 2.0, 360dp tall:
     the day run's left column (its clock was cut with no sign) and the timer's open steppers.
   - The rail's label room is `80.dp - 8.dp - 2.dp` (2dp slack for rounding); the bar's room depends on Material 3's
-    internal item padding (not public API), so `barLabelRoom` has a test that pins it for a re-check after a BOM
-    bump. "Exercise N of M" keeps its numbers with "of" (non-breaking spaces), shown and spoken.
+    internal item padding (not public API); a test on `barLabelRoom` documents that assumption, to re-measure
+    after a BOM bump. "Exercise N of M" keeps its numbers with "of" (non-breaking spaces), shown and spoken.
 - **D24 (2026-12-26) Four screens with bottom navigation (ET-53).** The owner asked for the plan's settings on a
   screen of their own and the home split by purpose. The v2 home now has a Material 3 bar with Progress,
   Exercises, How it went and Settings (icon plus label, 80dp items, selected state for TalkBack; in landscape a

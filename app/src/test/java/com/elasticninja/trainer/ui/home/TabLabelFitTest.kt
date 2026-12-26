@@ -32,7 +32,7 @@ class TabLabelFitTest {
         assertFalse(railHidesLabels(fullPx = 1200, roomPx = 0))
     }
 
-    /** Pins the bar's room: it depends on Material 3's internal item padding, so a BOM bump must re-measure it. */
+    /** Documents the assumption behind the bar's room: Material 3's internal item padding; re-measure after a BOM bump. */
     @Test fun barRoomFollowsMaterialPaddingOn360dp() {
         // 360 - 16 side - 3 x 8 gaps = 320; 80 per item; less 6 = 74.
         assertEquals(74.dp, barLabelRoom(360.dp, 4))
