@@ -1,19 +1,26 @@
 package com.elasticninja.trainer
 
 import android.os.Bundle
+import android.graphics.Color
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.Text
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
+import androidx.activity.enableEdgeToEdge
+import com.elasticninja.trainer.ui.TrainerApp
+import com.elasticninja.trainer.ui.theme.TrainerTheme
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        // The app is always dark, so force light system-bar icons whatever the system theme.
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+        )
         super.onCreate(savedInstanceState)
+        val container = (application as TrainerApplication).container
+        container.ensureLoaded()
         setContent {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Elastic Trainer") }
+            TrainerTheme { TrainerApp(container) }
         }
     }
 }
