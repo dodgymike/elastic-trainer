@@ -32,7 +32,7 @@ internal fun SettingsTab(
             SettingsSlot(ui.programme, ui.state, vm::edit, onProgrammeChanged = {
                 focus.clearFocus() // a focused field would ignore the new programme's values
                 onSelectionChanged()
-            }, framed = false)
+            })
         }
         Spacer(Modifier.height(bottom))
     }

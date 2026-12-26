@@ -185,11 +185,10 @@ fun AchievementsSlot(programme: Programme, state: ProgressState, onEdit: Progres
 @Composable
 fun SettingsSlot(
     programme: Programme, state: ProgressState, onEdit: ProgressEdit, onProgrammeChanged: () -> Unit, modifier: Modifier = Modifier,
-    framed: Boolean = true,
 ) {
     val host = LocalSettingsHost.current
     if (host == null) Placeholder(R.string.home_slot_settings, modifier, minHeight = 48)
-    else SettingsPanel(host, programme, state, onEdit, onProgrammeChanged, modifier, framed)
+    else SettingsPanel(host, programme, state, onEdit, onProgrammeChanged, modifier)
 }
 
 @Composable

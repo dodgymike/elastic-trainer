@@ -82,6 +82,40 @@ class HomeNavTest {
         assertNull(HomeNav.stepDay(programme, 99, 1))
     }
 
+    @Test fun howItWentNextStopsAtADatedTodayAndIsFreeWithoutOne() {
+        val todayDay = programme.days[4]
+        assertEquals(4, HomeNav.wentNext(programme, 3, todayDay))
+        assertNull(HomeNav.wentNext(programme, 4, todayDay))
+        assertNull(HomeNav.wentNext(programme, 9, todayDay)) // already past today (no snap yet): still no further
+        // Without a dated today it steps freely, across weeks, and stops only at the end.
+        assertEquals(7, HomeNav.wentNext(programme, 6, null))
+        assertNull(HomeNav.wentNext(programme, 13, null))
+    }
+
+    @Test fun howItWentSnapsOnlyOnARealEntry() {
+        val todayDay = programme.days[4]
+        assertEquals(4, HomeNav.enterWent(HomeTab.EXERCISES, HomeTab.WENT, programme, 9, todayDay))
+        assertEquals(4, HomeNav.enterWent(HomeTab.PROGRESS, HomeTab.WENT, programme, 9, todayDay))
+        // The same tab composed again (rotation, process restore) is not an entry, so the chosen day stays.
+        assertNull(HomeNav.enterWent(HomeTab.WENT, HomeTab.WENT, programme, 9, todayDay))
+        assertNull(HomeNav.enterWent(HomeTab.WENT, HomeTab.EXERCISES, programme, 9, todayDay))
+        assertNull(HomeNav.enterWent(HomeTab.EXERCISES, HomeTab.WENT, programme, 2, todayDay))
+        assertTrue(HomeNav.entered(HomeTab.PROGRESS, HomeTab.WENT))
+        assertFalse(HomeNav.entered(HomeTab.SETTINGS, HomeTab.SETTINGS))
+    }
+
+    @Test fun progressButtonNeverClaimsTodayOutsideThePlan() {
+        val inside = ProgressState("fx").withStart(today.minusDays(3))
+        assertEquals(StartLabel.START_TODAY, HomeNav.startLabel(programme, inside, today))
+        assertEquals(StartLabel.SEE_TODAY, HomeNav.startLabel(programme, inside.copy(done = setOf(3)), today))
+        // Before the start and after the last day the button opens the next day and says so.
+        assertEquals(StartLabel.OPEN_NEXT, HomeNav.startLabel(programme, ProgressState("fx").withStart(today.plusDays(2)), today))
+        assertEquals(StartLabel.OPEN_NEXT, HomeNav.startLabel(programme, ProgressState("fx").withStart(today.minusDays(20)), today))
+        // Without a start date it keeps the launch rule's labels.
+        assertEquals(StartLabel.START_TODAY, HomeNav.startLabel(programme, ProgressState("fx"), today))
+        assertNull(HomeNav.startLabel(programme.copy(weeks = emptyList()), ProgressState("fx"), today))
+    }
+
     @Test fun showMeScrollsToTheAdviceRowWhateverTheCardCount() {
         val rows = ExercisesRow.list(3, listOf(0, 1, 2))
         assertEquals(listOf("weeks", "sheet-top", "item-3-0", "item-3-1", "item-3-2", "sheet-bottom"), rows.map { it.key })

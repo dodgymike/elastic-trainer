@@ -2,6 +2,7 @@ package com.elasticninja.trainer.ui.home
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
@@ -34,6 +35,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Button
@@ -48,7 +50,6 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -94,12 +95,14 @@ import kotlinx.coroutines.launch
 /**
  * Exercises (D24): week tabs (a week stepper at large fonts), day strip, "Back to today", day head with Home/Gym,
  * "Run whole day", the stop advice, the day's cards with their timers, then "Show me" and Mark day done. [advice]
- * is worked out (and announced) by the tab host. [bottom] is the room left for an open timer.
+ * is worked out (and announced) by the tab host. [bottom] is the room left for an open timer. [onLogWent] opens How
+ * it went, offered once the day is done.
  */
 @OptIn(ExperimentalFoundationApi::class) // BringIntoViewRequester
 @Composable
 internal fun ExercisesTab(
     ui: HomeUi, vm: HomeViewModel, advice: List<PainAdviceLine>, scope: CoroutineScope, onStartTimer: (Int) -> Unit, bottom: Dp,
+    onLogWent: () -> Unit,
 ) {
     val fmt = rememberDayFormat()
     val weekColor = WeekStyle.forWeek(ui.weekIndex + 1).color
@@ -134,10 +137,15 @@ internal fun ExercisesTab(
                 ) {
                     Text(weekHead(ui), Modifier.padding(horizontal = 14.dp), style = MaterialTheme.typography.bodyLarge)
                     DayStrip(ui, weekColor, vm::selectDay)
-                    if (calendarToday != null && calendarToday.index != ui.selectedDay.index) TextButton(
+                    if (calendarToday != null && calendarToday.index != ui.selectedDay.index) OutlinedButton(
                         onClick = { vm.selectDay(calendarToday.index) },
-                        modifier = Modifier.padding(horizontal = 4.dp).heightIn(min = 48.dp),
-                    ) { Text(stringResource(R.string.home_back_to_today), color = TrainerColors.Text, style = MaterialTheme.typography.titleSmall) }
+                        modifier = Modifier.padding(horizontal = 14.dp).heightIn(min = 48.dp),
+                        border = BorderStroke(1.dp, TrainerColors.Text),
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = TrainerColors.Text, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.home_back_to_today), color = TrainerColors.Text, style = MaterialTheme.typography.titleMedium)
+                    }
                     DayHead(ui, fmt, vm::toggleMode, Modifier.padding(horizontal = 14.dp))
                     // Advice sits above the items, as on the page; its height changes animate.
                     PainAdviceSlot(advice, Modifier.padding(horizontal = 14.dp).animateContentSize(),
@@ -153,10 +161,10 @@ internal fun ExercisesTab(
                         onStartTimer = { onStartTimer(item.position) }, wide = wide)
                 }
                 ExercisesRow.SheetBottom -> Column(
-                    Modifier.background(TrainerColors.Surface).padding(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp),
+                    Modifier.fillMaxWidth().background(TrainerColors.Surface).padding(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     if (stopActive) StopAdviceNotice(onShow = showAdvice)
-                    DoneSection(ui.dayDone, vm::toggleDayDone)
+                    DoneSection(ui.dayDone, vm::toggleDayDone, onLogWent)
                 }
             }
         }
@@ -194,18 +202,22 @@ private fun WeekTabs(ui: HomeUi, onTap: (Int) -> Unit) = BoxWithConstraints(Modi
                     WeekMarker(tab.number, filled = tab.selected, size = 18.dp)
                     Text(stringResource(R.string.home_week, tab.number), style = labelStyle,
                         fontWeight = if (tab.selected) FontWeight.Black else FontWeight.Medium)
-                    if (tab.done) Text(
-                        buildAnnotatedString {
-                            append(stringResource(R.string.home_week_done)); append(' ')
-                            withStyle(SpanStyle(color = TrainerColors.Done, fontWeight = FontWeight.Bold)) { append('✓') }
-                        },
-                        style = MaterialTheme.typography.labelMedium, color = TrainerColors.Text,
-                    )
+                    if (tab.done) WeekDoneMark()
                 }
             }
         }
     }
 }
+
+/** "Done ✓" under a week tab or beside the stepper's label, so a done week shows without TalkBack. */
+@Composable
+private fun WeekDoneMark() = Text(
+    buildAnnotatedString {
+        append(stringResource(R.string.home_week_done)); append(' ')
+        withStyle(SpanStyle(color = TrainerColors.Done, fontWeight = FontWeight.Bold)) { append('✓') }
+    },
+    style = MaterialTheme.typography.labelMedium, color = TrainerColors.Text,
+)
 
 /** From font scale 1.5: "Week 1 of 4" between previous and next, in place of the four tabs (D24). */
 @Composable
@@ -220,12 +232,15 @@ private fun WeekStepper(ui: HomeUi, onTap: (Int) -> Unit) {
         IconButton(onClick = { onTap(i - 1) }, enabled = i > 0, modifier = Modifier.size(56.dp)) {
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = stringResource(R.string.home_week_prev), Modifier.size(32.dp))
         }
-        Row(
+        Column(
             Modifier.weight(1f).clearAndSetSemantics { contentDescription = label; liveRegion = LiveRegionMode.Polite },
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically,
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            WeekMarker(i + 1, filled = true, size = 18.dp)
-            Text(stringResource(R.string.home_week_label, i + 1, n), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Black)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                WeekMarker(i + 1, filled = true, size = 18.dp)
+                Text(stringResource(R.string.home_week_label, i + 1, n), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Black)
+            }
+            if (ui.weeks.getOrNull(i)?.done == true) WeekDoneMark()
         }
         IconButton(onClick = { onTap(i + 1) }, enabled = i < n - 1, modifier = Modifier.size(56.dp)) {
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = stringResource(R.string.home_week_next), Modifier.size(32.dp))
@@ -321,11 +336,12 @@ internal fun dayLine(ui: HomeUi, fmt: (LocalDate) -> String, minutes: Boolean = 
         (if (minutes && ui.selectedDay.minutes > 0) stringResource(R.string.home_day_line_minutes, ui.selectedDay.minutes) else "")
 
 @Composable
-private fun DoneSection(done: Boolean, onToggle: () -> Unit) {
+private fun DoneSection(done: Boolean, onToggle: () -> Unit, onLogWent: () -> Unit) {
     if (done) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.home_day_done), Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 style = MaterialTheme.typography.titleLarge, color = TrainerColors.Done)
+            OutlinedButton(onClick = onLogWent, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.home_log_went)) }
             OutlinedButton(onClick = onToggle, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.home_undo)) }
         }
     } else {

@@ -18,6 +18,9 @@ enum class HomeTab(val extra: String) {
     }
 }
 
+/** Progress' button: start today, see today (done), or open the next day when today is outside the plan. */
+enum class StartLabel { START_TODAY, SEE_TODAY, OPEN_NEXT }
+
 /** A tab change. [freshExercises]: open Exercises at its top, as a new day (not where it was last scrolled). */
 data class NavMove(val tab: HomeTab, val freshExercises: Boolean = false)
 
@@ -57,6 +60,28 @@ object HomeNav {
         val at = days.indexOfFirst { it.index == selectedIndex }
         val now = days.indexOfFirst { it.index == todayDay.index }
         return if (at > now && now >= 0) todayDay.index else null
+    }
+
+    /** A real entry to [now] (a tab change), not the same tab composed again after rotation or a process restore. */
+    fun entered(last: HomeTab, now: HomeTab): Boolean = last != now
+
+    /** The day to snap to when How it went is entered from another tab ([wentDay]); null otherwise or to keep the day. */
+    fun enterWent(last: HomeTab, now: HomeTab, programme: Programme, selectedIndex: Int, todayDay: Day?): Int? =
+        if (now == HomeTab.WENT && entered(last, now)) wentDay(programme, selectedIndex, todayDay) else null
+
+    /** How it went's Next: never past a dated today; free across the plan without one. Null when disabled. */
+    fun wentNext(programme: Programme, dayIndex: Int, todayDay: Day?): Int? {
+        val next = stepDay(programme, dayIndex, 1) ?: return null
+        todayDay ?: return next
+        val days = programme.days
+        return next.takeIf { days.indexOfFirst { it.index == next } <= days.indexOfFirst { it.index == todayDay.index } }
+    }
+
+    /** Progress' button label: "next" when a start date puts today outside the plan, so it never claims today. */
+    fun startLabel(programme: Programme, state: ProgressState, today: LocalDate): StartLabel? {
+        val day = startDay(programme, state, today) ?: return null
+        if (state.start != null && calendarToday(programme, state, today) == null) return StartLabel.OPEN_NEXT
+        return if (DayProgress.isDayDone(state, day)) StartLabel.SEE_TODAY else StartLabel.START_TODAY
     }
 
     /** The day [delta] steps from [dayIndex] in programme order, across weeks; null past either end. */

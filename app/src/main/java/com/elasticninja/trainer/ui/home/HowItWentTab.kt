@@ -23,7 +23,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
@@ -42,13 +41,10 @@ import com.elasticninja.trainer.ui.theme.TrainerColors
 /**
  * How it went (D24), for the selected day: a compact day selector with the day's status, the pain log with its
  * advice under it (so the advice never moves the pickers), test scores and achievements. Opening it on a day after
- * today goes back to today. The stop announcement runs in the tab host. [bottom] is the room left for a timer.
+ * today goes back to today (the tab host does that), and Next stops at a dated today. The stop announcement runs in the tab host. [bottom] is the room left for a timer.
  */
 @Composable
 internal fun HowItWentTab(ui: HomeUi, vm: HomeViewModel, advice: List<PainAdviceLine>, snackbar: SnackbarHostState, bottom: Dp) {
-    LaunchedEffect(Unit) {
-        HomeNav.wentDay(ui.programme, ui.selectedDay.index, HomeNav.calendarToday(ui.programme, ui.state, ui.today))?.let(vm::selectDay)
-    }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -70,7 +66,7 @@ internal fun HowItWentTab(ui: HomeUi, vm: HomeViewModel, advice: List<PainAdvice
 private fun DaySelector(ui: HomeUi, onSelect: (Int) -> Unit) {
     val fmt = rememberDayFormat()
     val prev = HomeNav.stepDay(ui.programme, ui.selectedDay.index, -1)
-    val next = HomeNav.stepDay(ui.programme, ui.selectedDay.index, 1)
+    val next = HomeNav.wentNext(ui.programme, ui.selectedDay.index, HomeNav.calendarToday(ui.programme, ui.state, ui.today))
     val ticked = ui.items.count { it.ticked }
     val status = when {
         ui.dayDone -> stringResource(R.string.home_went_day_done)

@@ -28,7 +28,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.elasticninja.trainer.R
-import com.elasticninja.trainer.domain.progress.DayProgress
 import com.elasticninja.trainer.ui.theme.TrainerColors
 import java.time.LocalDate
 
@@ -61,8 +60,12 @@ internal fun ProgressTab(
         // Not live during a day run: the run's header is then the one thing that speaks at a change (D22, D23).
         Text(countLine(ui, fmt), if (dayRunActive) Modifier else Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             style = MaterialTheme.typography.titleMedium)
-        HomeNav.startDay(ui.programme, ui.state, ui.today)?.let { day ->
-            val label = if (DayProgress.isDayDone(ui.state, day)) R.string.home_see_today else R.string.home_start_today
+        HomeNav.startLabel(ui.programme, ui.state, ui.today)?.let { start ->
+            val label = when (start) {
+                StartLabel.START_TODAY -> R.string.home_start_today
+                StartLabel.SEE_TODAY -> R.string.home_see_today
+                StartLabel.OPEN_NEXT -> R.string.home_open_next
+            }
             Button(onClick = onOpenToday, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
                 Text(stringResource(label), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
             }

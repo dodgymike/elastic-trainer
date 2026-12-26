@@ -15,7 +15,8 @@
         <item quantity="other">%1$d of %2$d exercises ticked</item>
     </plurals>
     <string name="home_start_today">Start today\'s exercises</string>
-    <string name="home_see_today">See today</string>
+    <string name="home_see_today">See today\'s exercises</string>
+    <string name="home_open_next">Open the next exercises</string>
     <string name="home_back_to_today">Back to today</string>
     <string name="home_week_prev">Previous week</string>
     <string name="home_week_next">Next week</string>
@@ -36,11 +37,11 @@
     <string name="home_day_line_today">Today. Week %1$d, day %2$d</string>
     <string name="home_day_line_date">, %1$s</string>
     <string name="home_day_line_minutes">. About %1$d minutes</string>
-    <string name="home_training_at">Training at</string>
     <string name="home_mode_home">Home</string>
     <string name="home_mode_gym">Gym</string>
     <string name="home_mark_done">Mark day as done</string>
     <string name="home_day_done">✓ Day done. Nice work.</string>
+    <string name="home_log_went">Log how it went</string>
     <string name="home_undo">Mark as not done</string>
     <string name="home_save_failed">Couldn\'t save your last change. Tap Retry.</string>
     <string name="home_retry">Retry</string>
