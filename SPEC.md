@@ -52,8 +52,9 @@
 
 - [ ] ET-20 · Upload results to the backend, sending only the keep-list fields — backend, P3
 - [ ] ET-21 · Backend auth and an offline retry queue for unsent sessions — backend, P3
-- [ ] ET-58 · Docs: agree and commit the backend API contract (docs/backend-api.md) — docs, P1
+- [x] ET-58 · Docs: agree and commit the backend API contract (docs/backend-api.md) — docs, P1
   Contract drafted by the Android session and sent to the backend session over the agent bus 2026-12-26: Google sign-in ID token verified by the backend, backend-issued access and rotating refresh tokens, keep-list-only results upload idempotent on sessionId, account deletion, minimal personal data. Commit once both sides agree.
+  _Proof: docs/backend-api.md_
 - [ ] ET-57 · Repo: move the Android project into android/ for a monorepo with backend/ — build, P1
   Owner request 2026-12-26: the backend is built by the elastic-trainer-melk session in backend/. Move the Gradle project (app/, gradle/, gradlew*, settings/build.gradle.kts, gradle.properties, keystore.properties.example) into android/ in one atomic commit; update scripts/, CLAUDE.md, README, docs and the handover path logic; tests, release build and the content guard still pass.
 - [ ] ET-59 · App: Google sign-in with Credential Manager and secure token storage — app, P1
