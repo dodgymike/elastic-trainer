@@ -44,8 +44,9 @@ interface TrainerRepository {
     /** True once the result is durably saved; false on a write failure (see [writeError]). */
     suspend fun recordResult(result: SessionResult): Boolean
     /**
-     * Removes every saved result and timing override (dates stay), so cleared data never reaches an export.
-     * Does nothing unless [confirm]. True once durable. The default suits fakes with nothing to clear.
+     * Removes every saved result (and old copies of the user state) and resets the start date to today, so cleared
+     * data never reaches an export. The event date and timing overrides (preferences) stay. Does nothing unless
+     * [confirm]. True once durable. The default suits fakes with nothing to clear.
      */
     suspend fun clearProgress(confirm: Boolean): Boolean = false
 }
