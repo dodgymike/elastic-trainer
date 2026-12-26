@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="timer_channel_name">Workout timer</string>
+    <string name="timer_channel_description">Shows the step and time left while a timer runs</string>
+    <string name="timer_action_stop">Stop</string>
+    <string name="timer_action_start">Start</string>
+    <string name="timer_action_again">Again</string>
+    <string name="timer_action_close">Close</string>
+    <string name="timer_step_left">%1$s · %2$s left</string>
+    <string name="timer_counted">%1$d sec</string>
+    <string name="timer_stopped_suffix">%1$s (stopped)</string>
+    <string name="timer_done">Done</string>
+    <string name="timer_times_up">Time’s up</string>
+</resources>

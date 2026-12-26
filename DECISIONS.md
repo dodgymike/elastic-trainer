@@ -26,3 +26,13 @@ Numbered, dated, append-only.
   fast-export/fast-import, and every commit pair was verified identical (metadata, parents, file
   bytes). `docs/sha1-to-sha256.tsv` maps the old ids still cited in older messages, AGENT_LOG and
   Spec Server notes. The SHA-1 backup (bundle + .git) is in ~/source/elastic-trainer-sha1-backup/.
+- **D10 (2026-12-26) The workout timer is a `specialUse` foreground service, not `shortService` or `health`.**
+  It must keep timing and beeping with the screen locked for a whole workout. `shortService` times out
+  after about 3 minutes. `health` fits "fitness" in name, but on Android 14+ it needs a sensor
+  permission first (ACTIVITY_RECOGNITION or BODY_SENSORS at runtime, or HIGH_SAMPLING_RATE_SENSORS),
+  and the timer reads no sensors. `specialUse` needs only FOREGROUND_SERVICE_SPECIAL_USE plus a
+  `PROPERTY_SPECIAL_USE_FGS_SUBTYPE` description, and has no time limit. A Play listing would need a
+  written justification for it; revisit `health` if the app ever reads sensors. A partial wake lock
+  (with a timeout) is held only while the timer runs. Time comes from `elapsedRealtime`, so time asleep counts.
+  Tones use USAGE_ALARM so they are heard when the phone is on silent, and take
+  AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK so music ducks instead of stopping.
