@@ -82,12 +82,13 @@
   _Proof: bash scripts/test-handover-extractor.sh && ./gradlew testDebugUnitTest_
 - [ ] ET-48 · Session: Run whole day chains the cards hands-free with overall timing — session, P2
   Depends on: ET-42.
-- [ ] ET-50 · Timer: audio focus and pending-result polish from the ET-35 review — audio, P2
+- [x] ET-50 · Timer: audio focus and pending-result polish from the ET-35 review — audio, P2
   - cap pendingResults (e.g. the last 50) or make acknowledge a required consumer step
   - hold speech focus 1-2 s after the queue empties, instead of per line, so music does not pump on every rep
   - one shared focus holder for Beeper and Speaker, checking on a device that a tone is not ducked under speech
   - an EngineCore test for msUntilNextCue after a stop/start cycle
   Depends on: ET-35.
+  _Proof: adb shell am start-foreground-service -n com.elasticninja.trainer/.timer.TimerService -a com.elasticninja.trainer.timer.START --es demo reps --ei repMs 3000 (dumpsys audio: one focus entry per set, empty in rests)_
 - [x] ET-33 · Domain: test scores and achievements — domain, P2
   Change column, test columns weeks 1/2/4, 6 auto + 6 own + custom. Depends on: ET-31.
   _Proof: ./gradlew testDebugUnitTest --tests '*ResultsAndAchievementsTest*'_
