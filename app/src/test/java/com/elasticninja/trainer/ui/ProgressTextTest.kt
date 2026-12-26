@@ -12,7 +12,9 @@ import org.junit.Test
 class ProgressTextTest {
 
     @Test fun countdownFarAway() {
-        assertEquals(ProgressText.Countdown("35 days to go", null), ProgressText.countdown(35))
+        assertEquals(ProgressText.Countdown("35 days to go", null, "35", "days to go"), ProgressText.countdown(35))
+        assertEquals("7", ProgressText.countdown(7).number)
+        assertEquals("days to go", ProgressText.countdown(7).unit)
         assertEquals("7 days to go", ProgressText.countdown(7).headline)
     }
 
@@ -25,6 +27,8 @@ class ProgressTextTest {
     @Test fun countdownPassed() {
         assertEquals("Event passed", ProgressText.countdown(-1).headline)
         assertNull(ProgressText.countdown(-1).detail)
+        assertNull(ProgressText.countdown(-1).number)
+        assertNull(ProgressText.countdown(0).number)
     }
 
     @Test fun eventDateFormats() {
@@ -45,7 +49,8 @@ class ProgressTextTest {
     }
 
     @Test fun startButtonCopy() {
-        assertEquals("Start next session: Legs & core (~25 min)", ProgressText.startButton("Legs & core", 25))
+        assertEquals("Start: Legs & core", ProgressText.startButton("Legs & core"))
+        assertEquals("~25 min", ProgressText.startDetail(25))
     }
 
     @Test fun readCappedAcceptsUpToLimitAndStripsBom() {

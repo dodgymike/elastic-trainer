@@ -13,13 +13,22 @@ object ProgressText {
     const val MAX_IMPORT_BYTES = 1_000_000
 
     /** Big headline + optional smaller line under it. */
-    data class Countdown(val headline: String, val detail: String?)
+    data class Countdown(
+        val headline: String,
+        val detail: String?,
+        /** When set, the headline is a big [number] followed by a small [unit] (e.g. "35" + "days to go"). */
+        val number: String? = null,
+        val unit: String? = null,
+    )
 
     fun countdown(daysToEvent: Long): Countdown = when {
         daysToEvent < 0 -> Countdown("Event passed", null)
         daysToEvent == 0L -> Countdown("Event week!", "It starts today")
         daysToEvent < 7 -> Countdown("Event week!", "${days(daysToEvent)} to go")
-        else -> Countdown("${days(daysToEvent)} to go", null)
+        else -> Countdown(
+            "${days(daysToEvent)} to go", null,
+            number = daysToEvent.toString(), unit = if (daysToEvent == 1L) "day to go" else "days to go",
+        )
     }
 
     private fun days(n: Long) = if (n == 1L) "1 day" else "$n days"
@@ -27,7 +36,9 @@ object ProgressText {
     fun eventDate(epochDay: Long, locale: Locale = Locale.getDefault()): String =
         LocalDate.ofEpochDay(epochDay).format(DateTimeFormatter.ofPattern("EEE d MMM yyyy", locale))
 
-    fun startButton(title: String, minutes: Int): String = "Start next session: $title (~$minutes min)"
+    fun startButton(title: String): String = "Start: $title"
+
+    fun startDetail(minutes: Int): String = "~$minutes min"
 
     fun importMessage(result: ImportResult, maxErrors: Int = 3): String = when (result) {
         is ImportResult.Ok -> "Imported ${plural(result.exercises, "exercise")}, ${plural(result.sessions, "session")}"

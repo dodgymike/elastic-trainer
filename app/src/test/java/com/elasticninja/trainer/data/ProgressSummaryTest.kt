@@ -45,8 +45,14 @@ class ProgressSummaryTest {
             TestFixtures.result("2", "s1", programmeId = "other", active = 6000, reps = 500),
         )
         val s = ProgressSummary.from(data(r), 100)
-        assertEquals(2, s.totalActiveMinutes)
+        assertEquals(3, s.totalActiveMinutes)
         assertEquals(7, s.totalReps)
+    }
+
+    @Test fun shortSessionShowsAtLeastOneMinute() {
+        val s = ProgressSummary.from(data(listOf(TestFixtures.result("1", "s1", programmeId = "p", active = 20))), 100)
+        assertEquals(1, s.totalActiveMinutes)
+        assertEquals(0, ProgressSummary.from(data(), 100).totalActiveMinutes)
     }
 
     @Test fun currentWeekIsClamped() {
