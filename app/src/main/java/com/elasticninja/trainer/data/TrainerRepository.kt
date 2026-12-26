@@ -43,4 +43,9 @@ interface TrainerRepository {
     suspend fun saveOverride(programmeId: String, exerciseId: String, override: TimingOverride): Boolean
     /** True once the result is durably saved; false on a write failure (see [writeError]). */
     suspend fun recordResult(result: SessionResult): Boolean
+    /**
+     * Removes every saved result and timing override (dates stay), so cleared data never reaches an export.
+     * Does nothing unless [confirm]. True once durable. The default suits fakes with nothing to clear.
+     */
+    suspend fun clearProgress(confirm: Boolean): Boolean = false
 }

@@ -7,8 +7,8 @@ import com.elasticninja.trainer.model.TimingOverride
 import com.elasticninja.trainer.model.UserState
 import com.elasticninja.trainer.engine.SessionPlanner
 import java.io.File
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -32,7 +32,8 @@ class FileTrainerRepository(
     override val data: StateFlow<AppData?> = _data
     private val writeErrors = WriteErrorEvents()
     override val writeError: StateFlow<WriteError?> = writeErrors.flow
-    private val files = AtomicFiles(fileOps)
+    private val files = AtomicFiles(fileOps, File(dir, StorageLayout.TMP_DIR))
+    private val quarantineDir get() = File(dir, StorageLayout.QUARANTINE_DIR)
     private val mutex = Mutex()
 
     private val bundleFile get() = File(dir, BUNDLE_FILE)
@@ -48,11 +49,10 @@ class FileTrainerRepository(
         if (bundle == null) return@withContext ImportResult.Invalid(errors)
         mutex.withLock {
             val old = _data.value ?: loadLocked()
-            val ids = bundle.exercises.map { it.id }.toSet()
             val user = freshUser(bundle).copy(
-                // Keys are "programme:exercise" (or a bare v1 id); keep those naming an exercise still present.
-                overrides = old.user.overrides.filterKeys { it.substringAfter(':') in ids },
+                overrides = keptOverrides(old.user.overrides, old.bundle.programme.id, bundle),
                 results = old.user.results,
+                importId = UUID.randomUUID().toString(),
             )
             try {
                 commitImport(ImportJournal(bundle, user))
@@ -83,6 +83,11 @@ class FileTrainerRepository(
             d.copy(user = d.user.copy(overrides = d.user.overrides + (key to merged)))
         }
 
+    override suspend fun clearProgress(confirm: Boolean): Boolean {
+        if (!confirm) return false
+        return update { d -> d.copy(user = d.user.copy(results = emptyList(), overrides = emptyMap())) }
+    }
+
     override suspend fun recordResult(result: SessionResult): Boolean = update { d ->
         val kept = d.user.results.filterNot { it.id == result.id }
         d.copy(user = d.user.copy(results = kept + result))
@@ -111,6 +116,7 @@ class FileTrainerRepository(
 
     private fun loadLocked(): AppData {
         dir.mkdirs()
+        AtomicFiles.sweepTemp(File(dir, StorageLayout.TMP_DIR))
         replayImport()
         val bundle = readOrQuarantine<ProgrammeBundle>(bundleFile) ?: seedBundle()
         val saved = readOrQuarantine<UserState>(userFile)
@@ -150,18 +156,13 @@ class FileTrainerRepository(
         )
     }
 
-    /** Reads [file]; a corrupt file is renamed to *.corrupt-<epochMillis> and treated as missing. */
+    /** Reads [file]; a corrupt file is moved to quarantine/ as <name>.corrupt-<epochMillis> and treated as missing. */
     private inline fun <reified T> readOrQuarantine(file: File): T? {
         if (!file.exists()) return null
         return try {
             AppJson.decodeFromString<T>(file.readText())
         } catch (e: Exception) {
-            runCatching {
-                Files.move(
-                    file.toPath(), File("${file.path}.corrupt-${System.currentTimeMillis()}").toPath(),
-                    StandardCopyOption.REPLACE_EXISTING,
-                )
-            }
+            AtomicFiles.quarantine(file, quarantineDir)
             null
         }
     }
@@ -173,19 +174,26 @@ class FileTrainerRepository(
      * crash is finished by [replayImport] on the next load, so the dates never reset half way.
      */
     private fun commitImport(journal: ImportJournal) {
-        val oldBundle = bundleFile.takeIf { it.isFile }?.readText()
-        val oldUser = userFile.takeIf { it.isFile }?.readText()
-        files.write(journalFile, AppJson.encodeToString(journal))
+        val oldBundle = bundleFile.takeIf { it.isFile }?.let { files.readText(it) }
+        val oldUser = userFile.takeIf { it.isFile }?.let { files.readText(it) }
+        val text = AppJson.encodeToString(journal.copy(priorUserHash = hashOf(oldUser)))
+        if (text.length > MAX_JOURNAL_CHARS) throw java.io.IOException("the programme and your history are too large to save")
+        files.write(journalFile, text)
         try {
             applyJournal(journal)
         } catch (e: Exception) {
-            // Undo in place, then drop the journal, so the next load does not finish an import reported as failed.
-            runCatching { if (oldBundle != null) files.write(bundleFile, oldBundle) else files.delete(bundleFile) }
-            runCatching { if (oldUser != null) files.write(userFile, oldUser) else files.delete(userFile) }
-            runCatching { files.delete(journalFile) }
+            // Undo in place. Only a full undo may drop the journal; otherwise the next start finishes the import.
+            val restored = listOf(
+                runCatching { if (oldBundle != null) files.write(bundleFile, oldBundle) else files.deleteOrThrow(bundleFile) },
+                runCatching { if (oldUser != null) files.write(userFile, oldUser) else files.deleteOrThrow(userFile) },
+            ).all { it.isSuccess }
+            if (!restored || runCatching { files.deleteOrThrow(journalFile) }.isFailure) {
+                throw java.io.IOException("${e.message}. The import may finish the next time the app starts", e)
+            }
             throw e
         }
-        files.delete(journalFile)
+        // A journal left behind here is harmless: user.json carries its importId, so it is never re-applied.
+        runCatching { files.delete(journalFile) }
     }
 
     private fun applyJournal(journal: ImportJournal) {
@@ -193,12 +201,27 @@ class FileTrainerRepository(
         files.write(userFile, AppJson.encodeToString(journal.user))
     }
 
-    /** Finishes an import that was committed but not fully applied. */
+    /**
+     * Finishes a committed import only while user.json is exactly as it was at commit time. Once the import
+     * is in (same importId) or anything was saved since, the journal is stale and is just deleted.
+     */
     private fun replayImport() {
+        if (!journalFile.exists()) return
+        if (journalFile.length() > MAX_JOURNAL_CHARS * 3L) {
+            AtomicFiles.quarantine(journalFile, quarantineDir)
+            return
+        }
         val journal = readOrQuarantine<ImportJournal>(journalFile) ?: return
+        if (BundleValidator.validate(AppJson.encodeToString(journal.bundle)).first == null) {
+            AtomicFiles.quarantine(journalFile, quarantineDir)
+            return
+        }
         try {
-            applyJournal(journal)
-            files.delete(journalFile)
+            val currentText = userFile.takeIf { it.isFile }?.let { files.readText(it) }
+            val current = currentText?.let { runCatching { AppJson.decodeFromString<UserState>(it) }.getOrNull() }
+            val applied = journal.user.importId.isNotEmpty() && current?.importId == journal.user.importId
+            if (!applied && hashOf(currentText) == journal.priorUserHash) applyJournal(journal)
+            files.deleteOrThrow(journalFile)
         } catch (e: java.io.IOException) {
             writeErrors.emit("Couldn't finish importing the programme. It will be retried next time.")
         } catch (e: SecurityException) {
@@ -206,14 +229,37 @@ class FileTrainerRepository(
         }
     }
 
+    /**
+     * ET-29 (b): overrides of the outgoing and incoming v1 programme (and bare v1 ids) are kept only for exercises
+     * the new bundle has. Other programmes' keys (e.g. the 28-day plan's) are not this import's business.
+     */
+    private fun keptOverrides(overrides: Map<String, TimingOverride>, oldId: String, bundle: ProgrammeBundle): Map<String, TimingOverride> {
+        val ids = bundle.exercises.map { it.id }.toSet()
+        val v1 = setOf(oldId, bundle.programme.id)
+        return overrides.filterKeys { key ->
+            val v1Key = V1Migration.isBare(key) || key.substringBefore(':') in v1
+            !v1Key || key.substringAfter(':') in ids
+        }
+    }
+
     /** Everything an import writes, as one file. */
     @Serializable
-    internal data class ImportJournal(val bundle: ProgrammeBundle, val user: UserState)
+    internal data class ImportJournal(
+        val bundle: ProgrammeBundle,
+        val user: UserState,
+        /** SHA-256 of user.json when the import committed ("none" if absent). */
+        val priorUserHash: String = "",
+    )
 
     companion object {
         const val SEED_ASSET = "programmes/snowboard-5wk.json"
         const val BUNDLE_FILE = "bundle.json"
         const val USER_FILE = "user.json"
         const val IMPORT_JOURNAL = "import.journal"
+        /** The bundle limit (up to 3 bytes a char) plus room for the user's history. */
+        const val MAX_JOURNAL_CHARS = BundleValidator.MAX_CHARS * 3 + 2_000_000
+
+        internal fun hashOf(text: String?): String = if (text == null) "none"
+        else MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
     }
 }

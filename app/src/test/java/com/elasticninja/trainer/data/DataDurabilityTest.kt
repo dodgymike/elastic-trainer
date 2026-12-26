@@ -78,7 +78,8 @@ class DataDurabilityTest {
         val r = repo()
         r.load()
         assertTrue(r.importBundle(bundleJson()) is ImportResult.Ok)
-        assertEquals(setOf("bundle.json", "user.json"), dir.list()!!.toSet())
+        assertEquals(setOf("bundle.json", "user.json", StorageLayout.TMP_DIR), dir.list()!!.toSet())
+        assertEquals(0, File(dir, StorageLayout.TMP_DIR).list()!!.size)
     }
 
     // --- ET-19 (2): directory fsync after every rename ---
@@ -191,5 +192,123 @@ class DataDurabilityTest {
         val d = r.data.value!!
         val plan = SessionPlanner.plan(d.bundle.programme.sessions.first(), d.exercisesById, o, "p")
         assertEquals(4.0, plan.first().repSeconds, 0.0)
+    }
+
+    // --- review fixes: a journal that outlives its import is never replayed ---
+
+    /** Real file ops whose deletes of [failDeletes] and moves onto [failMovesTo] fail while [on]. */
+    private class FailingOps(val failDeletes: Set<String> = emptySet(), val failMovesTo: Set<String> = emptySet()) : FileOps {
+        var on = true
+        var moveFailuresLeft = Int.MAX_VALUE
+        override fun writeSynced(file: File, text: String) = RealFileOps.writeSynced(file, text)
+        override fun moveAtomic(from: File, to: File) {
+            if (on && to.name in failMovesTo && moveFailuresLeft-- > 0) throw java.io.IOException("move refused")
+            RealFileOps.moveAtomic(from, to)
+        }
+        override fun syncDir(dir: File) = Unit
+        override fun delete(file: File): Boolean = if (on && file.name in failDeletes) false else file.delete()
+    }
+
+    @Test fun aJournalLeftAfterASuccessfulImportIsNotReplayedOverLaterProgress() = runTest {
+        val ops = FailingOps(failDeletes = setOf(FileTrainerRepository.IMPORT_JOURNAL))
+        val r = repo(ops)
+        r.load()
+        assertTrue(r.importBundle(bundleJson()) is ImportResult.Ok)
+        assertTrue(File(dir, FileTrainerRepository.IMPORT_JOURNAL).exists())
+        assertTrue(r.recordResult(TestFixtures.result("after-import", programmeId = "p")))
+        r.setEventDate(25000L)
+        repeat(2) {
+            val again = repo()
+            again.load()
+            val user = again.data.value!!.user
+            assertEquals(listOf("after-import"), user.results.map { it.id })
+            assertEquals(25000L, user.eventEpochDay)
+        }
+        assertFalse(File(dir, FileTrainerRepository.IMPORT_JOURNAL).exists())
+    }
+
+    @Test fun aFailedRestoreKeepsTheJournalButNeverReplaysOverLaterProgress() = failedRollback(moveFailures = Int.MAX_VALUE)
+
+    @Test fun aFailedRollbackDeleteKeepsTheJournalButNeverReplaysOverLaterProgress() = failedRollback(moveFailures = 1)
+
+    private fun failedRollback(moveFailures: Int) = runTest {
+        repo().load()
+        val ops = FailingOps(failDeletes = setOf(FileTrainerRepository.IMPORT_JOURNAL), failMovesTo = setOf("user.json"))
+        ops.moveFailuresLeft = moveFailures
+        val r = repo(ops)
+        r.load()
+        ops.on = true
+        val res = r.importBundle(bundleJson())
+        assertTrue(res is ImportResult.Invalid)
+        assertTrue((res as ImportResult.Invalid).errors.single().contains("next time the app starts"))
+        assertTrue(File(dir, FileTrainerRepository.IMPORT_JOURNAL).exists())
+        assertEquals(p, r.data.value!!.bundle.programme.id)
+        ops.on = false
+        assertTrue(r.recordResult(TestFixtures.result("kept")))
+        val again = repo()
+        again.load()
+        assertEquals(p, again.data.value!!.bundle.programme.id)
+        assertEquals(listOf("kept"), again.data.value!!.user.results.map { it.id })
+        assertFalse(File(dir, FileTrainerRepository.IMPORT_JOURNAL).exists())
+    }
+
+    @Test fun aJournalWithAnInvalidBundleIsQuarantinedNotApplied() = runTest {
+        repo().load()
+        val bad = TestFixtures.bundle("p").let { it.copy(exercises = it.exercises.take(1)) } // sessions name a missing exercise
+        val user = com.elasticninja.trainer.model.UserState("p", 1, 2, importId = "x")
+        val journal = FileTrainerRepository.ImportJournal(bad, user, FileTrainerRepository.hashOf(File(dir, "user.json").readText()))
+        File(dir, FileTrainerRepository.IMPORT_JOURNAL).writeText(AppJson.encodeToString(FileTrainerRepository.ImportJournal.serializer(), journal))
+        val r = repo()
+        r.load()
+        assertEquals(p, r.data.value!!.bundle.programme.id)
+        assertTrue(File(dir, StorageLayout.QUARANTINE_DIR).list()!!.any { it.startsWith("${FileTrainerRepository.IMPORT_JOURNAL}.corrupt-") })
+    }
+
+    @Test fun importKeepsOtherProgrammesOverridesUntouched() = runTest {
+        val r = repo()
+        r.load()
+        r.saveOverride("d28", "x", TimingOverride(3.0, 25))
+        r.saveOverride(p, "squat", TimingOverride(2.0, 20))
+        r.importBundle(bundleJson("p"))
+        val o = r.data.value!!.user.overrides
+        assertEquals(TimingOverride(3.0, 25), o["d28:x"])
+        assertNull("the outgoing v1 plan's override for an exercise the new bundle lacks goes", o["$p:squat"])
+    }
+
+    @Test fun clearProgressNeedsConfirmAndRemovesResultsAndOverridesButKeepsDates() = runTest {
+        val r = repo()
+        r.load()
+        r.recordResult(TestFixtures.result())
+        r.saveOverride(p, "squat", TimingOverride(2.0, 20))
+        assertFalse(r.clearProgress(confirm = false))
+        assertEquals(1, r.data.value!!.user.results.size)
+        assertTrue(r.clearProgress(confirm = true))
+        val again = repo()
+        again.load()
+        val user = again.data.value!!.user
+        assertTrue(user.results.isEmpty() && user.overrides.isEmpty())
+        assertEquals(20000L, user.startEpochDay)
+    }
+
+    @Test fun staleTempFilesAreSweptOnLoad() = runTest {
+        dir.mkdirs()
+        File(dir, StorageLayout.TMP_DIR).mkdirs()
+        val stale = File(dir, "tmp/user.json123.tmp").apply { writeText("x"); setLastModified(System.currentTimeMillis() - 11 * 60_000) }
+        val fresh = File(dir, "tmp/user.json456.tmp").apply { writeText("x") }
+        repo().load()
+        assertFalse(stale.exists())
+        assertTrue(fresh.exists())
+    }
+
+    @Test fun atMostThreeQuarantinedCopiesAreKept() {
+        dir.mkdirs()
+        for (t in 1L..5L) {
+            File(dir, "user.json").writeText("{bad$t")
+            AtomicFiles.quarantine(File(dir, "user.json"), File(dir, StorageLayout.QUARANTINE_DIR), nowMs = t)
+        }
+        assertEquals(
+            setOf("user.json.corrupt-3", "user.json.corrupt-4", "user.json.corrupt-5"),
+            File(dir, StorageLayout.QUARANTINE_DIR).list()!!.toSet(),
+        )
     }
 }

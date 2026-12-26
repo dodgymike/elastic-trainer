@@ -20,8 +20,11 @@ import org.junit.Test
 
 /** Catalog, selection and per-programme progress files (ET-34). */
 class ProgrammeStoreTest {
-    private val dir: File = createTempDirectory("store").toFile()
-    private fun store(ops: FileOps = RealFileOps) = ProgrammeStore(dir, ops)
+    private val base: File = createTempDirectory("store").toFile()
+    private val dir = File(base, StorageLayout.PROGRAMMES_DIR)
+    private val quarantine = File(base, StorageLayout.QUARANTINE_DIR)
+    private val tmp = File(base, StorageLayout.TMP_DIR)
+    private fun store(ops: FileOps = RealFileOps) = ProgrammeStore(dir, ops, base)
 
     private fun programme(id: String = "d28", day1: List<String> = listOf("a", "b")) = Programme(
         id, "T",
@@ -108,7 +111,9 @@ class ProgrammeStoreTest {
     @Test fun anUnsafeIdNeverNamesAPath() {
         val f = store().fileFor("../../evil")
         assertEquals(dir, f.parentFile)
-        assertTrue(f.name.matches(Regex("progress-h[0-9a-f]{24}\\.json")))
+        assertTrue(f.name.matches(Regex("progress-~[0-9a-f]{24}\\.json")))
+        // No plain id can produce the hashed form.
+        assertNotEquals(f.name, store().fileFor("h" + f.name.removePrefix("progress-~").removeSuffix(".json")).name)
     }
 
     @Test fun missingFileIsFreshProgress() = runTest {
@@ -121,7 +126,7 @@ class ProgrammeStoreTest {
         dir.mkdirs()
         File(dir, "progress-d28.json").writeText("{nope")
         assertEquals(ProgressState(programmeId = "d28"), store().load(programme()).state)
-        assertTrue(dir.list()!!.any { it.startsWith("progress-d28.json.corrupt-") })
+        assertTrue(quarantine.list()!!.any { it.startsWith("progress-d28.json.corrupt-") })
     }
 
     @Test fun lenientDecodeDropsOnlyTheBadFieldsAndEntries() = runTest {
@@ -210,5 +215,144 @@ class ProgrammeStoreTest {
         assertFalse(s.save(programme(), ProgrammeProgress(full)))
         assertNotEquals(first.id, s.writeError.value!!.id)
         assertFalse(File(dir, "progress-d28.json").exists())
+    }
+
+    // --- review fixes ---
+
+    private fun progressFilesIn(d: File) = d.list().orEmpty().filter { it.startsWith("progress-") }
+
+    @Test fun clearRemovesTheFilesLeftoversAndClearAllLeavesNoProgressFiles() = runTest {
+        val s = store()
+        s.save(programme("d28"), ProgrammeProgress(full))
+        s.save(programme("other"), ProgrammeProgress(full))
+        quarantine.mkdirs()
+        File(quarantine, "progress-d28.json.corrupt-1").writeText("x")
+        File(tmp, "progress-d28.json123.tmp").writeText("x")
+        assertTrue(s.clear("d28", confirm = true))
+        assertEquals(listOf("progress-other.json"), progressFilesIn(dir))
+        assertEquals(emptyList<String>(), progressFilesIn(quarantine) + progressFilesIn(tmp))
+        File(quarantine, "progress-other.json.corrupt-2").writeText("x")
+        s.select("other")
+        assertTrue(s.clearAll(confirm = true))
+        assertEquals(emptyList<String>(), progressFilesIn(dir) + progressFilesIn(quarantine) + progressFilesIn(tmp))
+        assertEquals("other", s.selectedId())
+    }
+
+    @Test fun noTempOrQuarantinedFileIsEverLeftInProgrammesOrTheRoot() = runTest {
+        val repo = FileTrainerRepository(base, { TestFixtures.seedText }, { 20000L })
+        repo.load()
+        File(base, "user.json").writeText("{bad")
+        val again = FileTrainerRepository(base, { TestFixtures.seedText }, { 20000L })
+        again.load()
+        again.recordResult(TestFixtures.result())
+        again.importBundle(AppJson.encodeToString(ProgrammeBundle.serializer(), TestFixtures.bundle("p")))
+        val s = store()
+        s.select("d28")
+        s.save(programme(), ProgrammeProgress(full))
+        File(dir, "progress-d28.json").writeText("{bad")
+        s.load(programme())
+        s.save(programme(), ProgrammeProgress(full))
+        val leftovers = listOf(base, dir).flatMap { d -> d.list().orEmpty().filter { it.endsWith(".tmp") || ".corrupt-" in it } }
+        assertEquals(emptyList<String>(), leftovers)
+        assertTrue(quarantine.list()!!.any { it.startsWith("user.json.corrupt-") })
+        assertTrue(quarantine.list()!!.any { it.startsWith("progress-d28.json.corrupt-") })
+    }
+
+    @Test fun staleTempFilesAreSweptOnFirstUse() = runTest {
+        tmp.mkdirs()
+        val stale = File(tmp, "progress-d28.json1.tmp").apply { writeText("x"); setLastModified(System.currentTimeMillis() - 11 * 60_000) }
+        store().selectedId()
+        assertFalse(stale.exists())
+    }
+
+    @Test fun anUnreadableFileGivesTheLastStateAndIsNeverOverwritten() = runTest {
+        var failReads = false
+        val ops = object : FileOps by RealFileOps {
+            override fun readText(file: File): String =
+                if (failReads) throw java.io.IOException("busy") else RealFileOps.readText(file)
+        }
+        val s = store(ops)
+        s.save(programme(), ProgrammeProgress(full, Mode.GYM))
+        failReads = true
+        val back = s.load(programme())
+        assertEquals(full, back.state)
+        assertNotNull(s.writeError.value)
+        assertFalse(s.save(programme(), ProgrammeProgress(ProgressState())))
+        failReads = false
+        assertEquals(full, store().load(programme()).state)
+        s.load(programme())
+        assertTrue(s.save(programme(), ProgrammeProgress(full.copy(done = setOf(0, 1)))))
+    }
+
+    @Test fun anUnreadableFileOnAFreshStoreIsNotOverwrittenEither() = runTest {
+        store().save(programme(), ProgrammeProgress(full))
+        val ops = object : FileOps by RealFileOps {
+            override fun readText(file: File): String = throw java.io.IOException("busy")
+        }
+        val s = store(ops)
+        assertEquals(ProgressState(programmeId = "d28"), s.load(programme()).state)
+        assertFalse(s.save(programme(), ProgrammeProgress(ProgressState())))
+        assertEquals(full, store().load(programme()).state)
+    }
+
+    @Test fun anOversizeFileIsQuarantinedUnread() = runTest {
+        dir.mkdirs()
+        File(dir, "progress-d28.json").writeText("{\"state\":{\"startDate\":\"" + "x".repeat(300 * 1024) + "\"}}")
+        assertEquals(ProgressState(programmeId = "d28"), store().load(programme()).state)
+        assertTrue(quarantine.list()!!.any { it.startsWith("progress-d28.json.corrupt-") })
+    }
+
+    @Test fun storedSignaturesAreComparedEvenWithoutAHash() = runTest {
+        store().save(programme(), ProgrammeProgress(full))
+        val f = File(dir, "progress-d28.json")
+        val noHash = f.readText().replace(Regex("\"contentHash\":\"[0-9a-f]+\","), "")
+        assertNotEquals(f.readText(), noHash)
+        f.writeText(noHash)
+        assertEquals(mapOf(0 to setOf(0, 1)), store().load(programme(day1 = listOf("c", "a"))).state.ticks)
+    }
+
+    @Test fun ownTicksClearWhenTheOwnAchievementsListChanges() = runTest {
+        val withOwn = programme().copy(ownAchievements = listOf("one", "two", "three"))
+        store().save(withOwn, ProgrammeProgress(full))
+        assertEquals(setOf(0, 2), store().load(withOwn).state.own)
+        assertEquals(emptySet<Int>(), store().load(withOwn.copy(ownAchievements = listOf("two", "one", "three"))).state.own)
+    }
+
+    @Test fun salvageStopsAfterTwentyFailuresAndKeepsTheGoodEntries() {
+        val ticks = (100 until 600).joinToString(",") { "\"$it\":[\"bad\"]" }
+        val json = "{\"done\":[1,2],\"ticks\":{\"0\":[1],$ticks},\"startDate\":\"2026-01-01\"}"
+        val state = ProgressCodec.decodeState(AppJson.parseToJsonElement(json))
+        assertEquals(setOf(1, 2), state.done)
+        assertEquals(mapOf(0 to setOf(1)), state.ticks)
+    }
+
+    @Test fun anExistingV1UserStaysOnTheFiveWeekPlan() = runTest {
+        val c = ProgrammeCatalog.build(designer, fiveWeek)
+        assertEquals(ProgrammeCatalog.FIVE_WEEK_ID, store().selectedEntry(c, hasV1Results = true).id)
+        assertEquals(ProgrammeCatalog.FIVE_WEEK_ID, store().selectedId())
+        assertEquals(ProgrammeCatalog.FIVE_WEEK_ID, store().selectedEntry(c, hasV1Results = false).id)
+    }
+
+    @Test fun aNewUserGetsTheDefaultUnsavedAndAChoiceIsRespected() = runTest {
+        val c = ProgrammeCatalog.build(designer, fiveWeek)
+        assertEquals("d28", store().selectedEntry(c, hasV1Results = false).id)
+        assertNull(store().selectedId())
+        store().select("d28")
+        assertEquals("d28", store().selectedEntry(c, hasV1Results = true).id)
+    }
+
+    @Test fun clearAllProgressRemovesV2FilesAndV1ResultsOnlyWhenConfirmed() = runTest {
+        val repo = FileTrainerRepository(base, { TestFixtures.seedText }, { 20000L })
+        repo.load()
+        repo.recordResult(TestFixtures.result())
+        repo.saveOverride(ProgrammeCatalog.FIVE_WEEK_ID, "squat", com.elasticninja.trainer.model.TimingOverride(2.0, 20))
+        val s = store()
+        s.save(programme(), ProgrammeProgress(full))
+        assertFalse(clearAllProgress(s, repo, confirm = false))
+        assertEquals(1, repo.data.value!!.user.results.size)
+        assertTrue(File(dir, "progress-d28.json").exists())
+        assertTrue(clearAllProgress(s, repo, confirm = true))
+        assertTrue(repo.data.value!!.user.results.isEmpty() && repo.data.value!!.user.overrides.isEmpty())
+        assertEquals(emptyList<String>(), progressFilesIn(dir))
     }
 }
