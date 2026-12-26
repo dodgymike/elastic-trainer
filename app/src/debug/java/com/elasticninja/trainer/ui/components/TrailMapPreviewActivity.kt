@@ -5,11 +5,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.elasticninja.trainer.model.v2.Day
@@ -17,7 +19,7 @@ import com.elasticninja.trainer.model.v2.Programme
 import com.elasticninja.trainer.model.v2.Week
 import com.elasticninja.trainer.ui.theme.TrainerTheme
 
-/** Debug-only: shows the trail map with an invented programme (for the committed screenshot). */
+/** Debug-only: shows the trail map with an invented programme (for the committed screenshots). */
 class TrailMapPreviewActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -29,10 +31,10 @@ class TrailMapPreviewActivity : ComponentActivity() {
         )
         setContent {
             TrainerTheme {
-                var current by remember { mutableStateOf<Int?>(11) }
-                Column(Modifier.padding(16.dp)) {
+                var selected by rememberSaveable { mutableStateOf<Int?>(11) }
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
                     Text("Trail map preview")
-                    TrailMap(programme, done = (0..10).toSet(), currentDay = current, onDayTap = { current = it })
+                    TrailMap(programme, done = (0..10).toSet(), selectedDay = selected, onDayTap = { selected = it })
                 }
             }
         }

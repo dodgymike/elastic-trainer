@@ -90,3 +90,9 @@ Numbered, dated, append-only.
   queue empties, and the service holds one count for the whole of a rep-counted work step (`timer/FocusPlan`),
   because a 3 s rep pace is longer than the linger and music would otherwise dip on every rep. Rests and timed
   holds use per-cue focus plus the linger. `pendingResults` keeps the last 50 runs.
+- **D17 (2026-12-26) Trail map spacing (ET-39).** The page's week-1 row puts adjacent days about 22dp apart on a
+  380dp map, too close for a 48dp touch target. `TrailLayout` widens the rows (week 1 spans 110 to 510 page units,
+  later weeks fan out to 35..585) so neighbours are at least 40dp apart, and draws markers at radius 14 instead
+  of 11. This is a deliberate deviation from the page for touch accuracy. Taps pick the nearest day within 24dp
+  (measured in pixels), TalkBack nodes shrink to the local spacing, and more than 6 weeks or 7 days shrink the
+  marker and the per-day slope so markers never touch.

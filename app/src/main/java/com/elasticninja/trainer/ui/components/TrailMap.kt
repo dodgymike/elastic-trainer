@@ -1,10 +1,11 @@
 package com.elasticninja.trainer.ui.components
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.Composable
@@ -12,7 +13,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
+import com.elasticninja.trainer.R
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -25,9 +33,14 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.elasticninja.trainer.model.v2.Programme
@@ -35,122 +48,151 @@ import com.elasticninja.trainer.ui.theme.TrainerColors
 import com.elasticninja.trainer.ui.theme.WeekShape
 import com.elasticninja.trainer.ui.theme.WeekStyle
 
-private val Ice = Color(0xFFC3D5E2)
-private val Snow = Color(0xFFFBFDFE)
-private val Shade = Color(0xFFE3EDF4)
-private val Pine = Color(0xFF2D5A4A)
 private const val HIT_DP = 48
+private const val REACH_DP = 24
 
 /**
- * The designer's trail map: one traverse per week, one marker per day. Done days are filled with
- * the week colour and a tick, [currentDay] gets a ring and the rider. Taps pick the nearest day.
+ * The designer's trail map: one traverse per week, one marker per day. Done days are filled with the
+ * week colour and a tick; [selectedDay] gets a ring; the rider stands on the first day not in [done].
+ * The map is capped at [maxHeight] (aspect kept, centred). Taps pick the nearest day within 24dp; each day is also a 48dp (or less where days are closer) TalkBack node.
  */
 @Composable
 fun TrailMap(
     programme: Programme,
     done: Set<Int>,
-    currentDay: Int?,
+    selectedDay: Int?,
     onDayTap: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    maxHeight: Dp = 260.dp,
 ) {
     val pos = remember(programme) { TrailLayout.positions(programme) }
+    val radius = remember(programme) { TrailLayout.markerRadius(programme) }
     val rest = remember(programme) { programme.days.filter { it.restDay }.map { it.index }.toSet() }
-    var size by remember { mutableStateOf(IntSize.Zero) }
+    val rider = TrailLayout.firstOpen(programme, done)
+    var mapSize by remember { mutableStateOf(IntSize.Zero) }
     val density = LocalDensity.current
-    Box(
-        modifier
-            .fillMaxWidth()
-            .aspectRatio(TrailLayout.PAGE_W / TrailLayout.PAGE_H)
-            .onSizeChanged { size = it }
-            .pointerInput(pos, size) {
-                detectTapGestures { p ->
-                    if (size.width == 0) return@detectTapGestures
-                    val reach = with(density) { (HIT_DP / 2).dp.toPx() } / size.width
-                    val hit = TrailLayout.nearest(pos, p.x / size.width, p.y / size.height, reach)
-                    if (hit != null) onDayTap(hit.index)
+    val mapDesc = stringResource(R.string.trail_map_desc, programme.days.count { it.index in done }, programme.days.size)
+    val labels = TrailLabels(
+        done = stringResource(R.string.trail_state_done), notDone = stringResource(R.string.trail_state_not_done),
+        rest = stringResource(R.string.trail_state_rest), openDay = stringResource(R.string.trail_open_day),
+    )
+    // Static scenery is cached per size and layout; only markers and the rider read `done`.
+    val scene = remember(mapSize.width, pos, radius) { buildScene(mapSize.width.toFloat(), pos, radius) }
+    val ringPx = with(density) { 3.dp.toPx() }
+    val outlinePx = with(density) { 1.5.dp.toPx() }
+    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+        Box(
+            Modifier
+                .widthIn(max = 480.dp)
+                .heightIn(max = maxHeight)
+                .aspectRatio(TrailLayout.PAGE_W / TrailLayout.PAGE_H, matchHeightConstraintsFirst = true)
+                .onSizeChanged { mapSize = it }
+                .semantics { isTraversalGroup = true; contentDescription = mapDesc }
+                .pointerInput(pos, mapSize) {
+                    detectTapGestures { p ->
+                        if (mapSize.width == 0) return@detectTapGestures
+                        val hit = TrailLayout.nearest(pos, p.x, p.y, mapSize.width.toFloat(), mapSize.height.toFloat(), with(density) { REACH_DP.dp.toPx() })
+                        if (hit != null) onDayTap(hit.index)
+                    }
                 }
-            },
-    ) {
-        Canvas(Modifier.fillMaxWidth().aspectRatio(TrailLayout.PAGE_W / TrailLayout.PAGE_H)) {
-            drawTrail(pos, done, currentDay)
-        }
-        // Accessibility nodes only: touches fall through to the nearest-day tap above.
-        pos.forEach { p ->
-            val w = with(density) { size.width.toDp() }
-            val h = with(density) { size.height.toDp() }
-            Box(
-                Modifier
-                    .offset(w * p.x - (HIT_DP / 2).dp, h * p.y - (HIT_DP / 2).dp)
-                    .size(HIT_DP.dp)
-                    .semantics {
-                        role = Role.Button
-                        contentDescription = TrailLayout.describe(p, p.index in done, p.index == currentDay, p.index in rest)
-                        onClick { onDayTap(p.index); true }
-                    },
-            )
+                .drawBehind { drawScene(scene, done, selectedDay, rider, ringPx, outlinePx, radius) },
+        ) {
+            // Accessibility nodes only: touches fall through to the nearest-day tap above.
+            val near = remember(pos, mapSize) { TrailLayout.neighbourPx(pos, mapSize.width.toFloat(), mapSize.height.toFloat()) }
+            pos.forEachIndexed { i, p ->
+                val isDone = p.index in done
+                val state = when (TrailLayout.dayState(isDone, p.index in rest)) {
+                    DayState.Done -> labels.done; DayState.Rest -> labels.rest; DayState.NotDone -> labels.notDone
+                }
+                val stateText = if (p.index == rider) stringResource(R.string.trail_state_today, state) else state
+                val dayText = stringResource(R.string.trail_day, p.week + 1, p.dayInWeek + 1)
+                val nodePx = minOf(with(density) { HIT_DP.dp.toPx() }, near[i])
+                val half = nodePx / 2
+                Box(
+                    Modifier
+                        .offset { IntOffset((p.x * mapSize.width - half).roundToInt(), (p.y * mapSize.height - half).roundToInt()) }
+                        .size(with(density) { nodePx.toDp() })
+                        .semantics {
+                            traversalIndex = p.index.toFloat()
+                            contentDescription = dayText
+                            stateDescription = stateText
+                            selected = p.index == selectedDay
+                            role = Role.Button
+                            onClick(label = labels.openDay) { onDayTap(p.index); true }
+                        },
+                )
+            }
         }
     }
 }
 
-private fun DrawScope.drawTrail(pos: List<DayPos>, done: Set<Int>, currentDay: Int?) {
-    val s = size.width / TrailLayout.PAGE_W
-    fun o(x: Float, y: Float) = Offset(x * s, y * s)
+private class TrailLabels(val done: String, val notDone: String, val rest: String, val openDay: String)
+
+/** Static geometry, rebuilt only when the size, positions or radius change. */
+private class Scene(
+    val s: Float, val ice: Path, val snow: Path, val shade: Path, val pines: List<Path>,
+    val trails: List<Triple<Path, Color, Path?>>, val markers: List<Marker>,
+)
+private class Marker(val index: Int, val center: Offset, val shape: Path, val color: Color, val tick: Path, val week: Int)
+
+private fun buildScene(widthPx: Float, pos: List<DayPos>, radius: Float): Scene {
+    val s = widthPx / TrailLayout.PAGE_W
     fun poly(vararg v: Float) = Path().apply {
         moveTo(v[0] * s, v[1] * s)
         for (i in 2 until v.size step 2) lineTo(v[i] * s, v[i + 1] * s)
         close()
     }
-    drawPath(poly(0f, 400f, 60f, 270f, 120f, 300f, 330f, 60f, 455f, 205f, 540f, 180f, 620f, 330f, 620f, 430f, 0f, 430f), Ice)
-    drawPath(poly(0f, 430f, 45f, 330f, 120f, 215f, 178f, 98f, 250f, 72f, 330f, 12f, 385f, 62f, 448f, 100f, 520f, 205f, 600f, 330f, 620f, 430f), Snow)
-    drawPath(poly(330f, 12f, 385f, 62f, 448f, 100f, 520f, 205f, 600f, 330f, 620f, 430f, 470f, 430f, 410f, 250f, 372f, 150f), Shade)
-    listOf(30f to 405f, 52f to 418f, 592f to 412f, 572f to 424f, 14f to 420f).forEach { (x, y) ->
-        drawPath(poly(x, y - 26f, x + 9f, y, x - 9f, y), Pine)
-    }
+    fun o(p: DayPos) = Offset(p.x * TrailLayout.PAGE_W * s, p.y * TrailLayout.PAGE_H * s)
     val byWeek = pos.groupBy { it.week }
-    val weeks = byWeek.keys.sorted()
-    weeks.forEach { w ->
+    val trails = byWeek.keys.sorted().map { w ->
         val r = byWeek.getValue(w)
-        val c = WeekStyle.forWeek(w + 1).color
         val path = Path()
-        r.forEachIndexed { i, p ->
-            val pt = o(p.x * TrailLayout.PAGE_W, p.y * TrailLayout.PAGE_H)
-            if (i == 0) path.moveTo(pt.x, pt.y) else path.lineTo(pt.x, pt.y)
-        }
-        drawPath(path, c, style = Stroke(5f * s, cap = StrokeCap.Round))
+        r.forEachIndexed { i, p -> val c = o(p); if (i == 0) path.moveTo(c.x, c.y) else path.lineTo(c.x, c.y) }
         val next = byWeek[w + 1]
-        if (next != null && r.isNotEmpty() && next.isNotEmpty()) {
-            val a = r.last(); val b = next.first()
+        val link = if (next != null && r.isNotEmpty() && next.isNotEmpty()) {
+            val a = o(r.last()); val b = o(next.first())
             val dir = if (w % 2 == 1) -1f else 1f
-            val ax = a.x * TrailLayout.PAGE_W; val ay = a.y * TrailLayout.PAGE_H
-            val bx = b.x * TrailLayout.PAGE_W; val by = b.y * TrailLayout.PAGE_H
-            val link = Path().apply {
-                moveTo(ax * s, ay * s)
-                cubicTo((ax + dir * 62f) * s, (ay + 14f) * s, (bx + dir * 62f) * s, (by - 14f) * s, bx * s, by * s)
-            }
-            drawPath(link, c, style = Stroke(5f * s, cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(1f * s, 10f * s))))
-        }
+            Path().apply { moveTo(a.x, a.y); cubicTo(a.x + dir * 62f * s, a.y + 14f * s, b.x + dir * 62f * s, b.y - 14f * s, b.x, b.y) }
+        } else null
+        Triple(path, WeekStyle.forWeek(w + 1).color, link)
     }
-    pos.forEach { p ->
+    val markers = pos.map { p ->
+        val c = o(p)
         val style = WeekStyle.forWeek(p.week + 1)
-        val c = o(p.x * TrailLayout.PAGE_W, p.y * TrailLayout.PAGE_H)
-        val isDone = p.index in done
-        if (p.index == currentDay) drawCircle(TrainerColors.Text, 16f * s, c, style = Stroke(2.5f * s))
-        val shape = shapePath(style.shape, c, 11f * s)
-        drawPath(shape, if (isDone) style.color else Color.White)
-        drawPath(shape, style.color, style = Stroke(3f * s))
-        if (isDone) {
-            val tick = Path().apply {
-                moveTo(c.x - 5f * s, c.y); lineTo(c.x - 1f * s, c.y + 4f * s); lineTo(c.x + 6f * s, c.y - 4f * s)
-            }
-            drawPath(tick, Color.White, style = Stroke(2.5f * s))
-        }
+        val k = radius * s
+        val tick = Path().apply { moveTo(c.x - 0.45f * k, c.y); lineTo(c.x - 0.1f * k, c.y + 0.35f * k); lineTo(c.x + 0.55f * k, c.y - 0.4f * k) }
+        Marker(p.index, c, shapePath(style.shape, c, k), style.color, tick, p.week)
     }
-    val cur = pos.firstOrNull { it.index == currentDay } ?: return
-    val c = o(cur.x * TrailLayout.PAGE_W, cur.y * TrailLayout.PAGE_H - 0f)
+    return Scene(
+        s,
+        poly(0f, 400f, 60f, 270f, 120f, 300f, 330f, 60f, 455f, 205f, 540f, 180f, 620f, 330f, 620f, 430f, 0f, 430f),
+        poly(0f, 430f, 45f, 330f, 120f, 215f, 178f, 98f, 250f, 72f, 330f, 12f, 385f, 62f, 448f, 100f, 520f, 205f, 600f, 330f, 620f, 430f),
+        poly(330f, 12f, 385f, 62f, 448f, 100f, 520f, 205f, 600f, 330f, 620f, 430f, 470f, 430f, 410f, 250f, 372f, 150f),
+        listOf(30f to 405f, 52f to 418f, 592f to 412f, 572f to 424f, 14f to 420f).map { (x, y) -> poly(x, y - 26f, x + 9f, y, x - 9f, y) },
+        trails, markers,
+    )
+}
+
+private fun DrawScope.drawScene(sc: Scene, done: Set<Int>, selected: Int?, rider: Int?, ringPx: Float, outlinePx: Float, radius: Float) {
+    val s = sc.s
+    drawPath(sc.ice, TrainerColors.MapIce)
+    drawPath(sc.snow, TrainerColors.MapSnow)
+    drawPath(sc.shade, TrainerColors.MapShade)
+    sc.pines.forEach { drawPath(it, TrainerColors.MapPine) }
+    sc.trails.forEach { (path, c, link) ->
+        drawPath(path, c, style = Stroke(5f * s, cap = StrokeCap.Round))
+        if (link != null) drawPath(link, c, style = Stroke(5f * s, cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(1f * s, 10f * s))))
+    }
+    sc.markers.forEach { m ->
+        if (m.index == selected) drawCircle(TrainerColors.Text, (radius + 5f) * s, m.center, style = Stroke(ringPx))
+        val isDone = m.index in done
+        drawPath(m.shape, if (isDone) m.color else Color.White)
+        drawPath(m.shape, m.color, style = Stroke(3f * s))
+        if (isDone) drawPath(m.tick, Color.White, style = Stroke(2.5f * s))
+    }
+    val cur = sc.markers.firstOrNull { it.index == rider } ?: return
     val f = if (cur.week % 2 == 1) -1f else 1f
-    fun r(x: Float, y: Float) = Offset(c.x + f * x * s, c.y + (y - 15f) * s)
-    val flag = TrainerColors.Accent
-    val st = Stroke(4f * s, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
+    fun r(x: Float, y: Float) = Offset(cur.center.x + f * x * s, cur.center.y + (y - radius - 4f) * s)
     val board = Path().apply {
         moveTo(r(-15f, -3f).x, r(-15f, -3f).y); quadraticTo(r(-12f, 0f).x, r(-12f, 0f).y, r(-8f, 0f).x, r(-8f, 0f).y)
         lineTo(r(8f, 0f).x, r(8f, 0f).y); quadraticTo(r(12f, 0f).x, r(12f, 0f).y, r(15f, -3f).x, r(15f, -3f).y)
@@ -161,8 +203,13 @@ private fun DrawScope.drawTrail(pos: List<DayPos>, done: Set<Int>, currentDay: I
         moveTo(r(-1f, -11f).x, r(-1f, -11f).y); lineTo(r(1f, -23f).x, r(1f, -23f).y)
         moveTo(r(-11f, -19f).x, r(-11f, -19f).y); lineTo(r(1f, -22f).x, r(1f, -22f).y); lineTo(r(12f, -17f).x, r(12f, -17f).y)
     }
-    drawPath(board, flag, style = st)
-    drawPath(body, flag, style = st)
+    val flag = TrainerColors.Accent
+    val w = 4f * s
+    val round = { width: Float -> Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round) }
+    // White outline first so the rider reads against the dark trail.
+    drawPath(board, Color.White, style = round(w + 2 * outlinePx)); drawPath(body, Color.White, style = round(w + 2 * outlinePx))
+    drawCircle(Color.White, 5f * s + outlinePx, r(2f, -30f))
+    drawPath(board, flag, style = round(w)); drawPath(body, flag, style = round(w))
     drawCircle(flag, 5f * s, r(2f, -30f))
 }
 

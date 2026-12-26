@@ -5,6 +5,7 @@ import com.elasticninja.trainer.model.v2.Day
 import com.elasticninja.trainer.model.v2.Programme
 import com.elasticninja.trainer.model.v2.Week
 import java.io.File
+import kotlin.math.hypot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -26,53 +27,82 @@ class TrailLayoutTest {
         assertEquals(p.days.size, pos.size)
         assertEquals(p.days.map { it.index }, pos.map { it.index })
         pos.forEach { assertTrue("$it", it.x in 0f..1f && it.y in 0f..1f) }
-        // Weeks run down the mountain: every week sits below the one before it.
         p.weeks.indices.zipWithNext().forEach { (a, b) ->
             assertTrue(pos.filter { it.week == a }.maxOf { it.y } < pos.filter { it.week == b }.minOf { it.y })
         }
-        // Within a week the path is monotone in x, left to right on even weeks, right to left on odd.
         p.weeks.indices.forEach { w ->
             val xs = pos.filter { it.week == w }.map { it.x }
             assertEquals(if (w % 2 == 0) xs.sorted() else xs.sorted().reversed(), xs)
         }
+        // Markers never touch: every pair is at least two radii apart (on the page's own scale).
+        val r = TrailLayout.markerRadius(p)
+        assertTrue(r > 0f)
+        for (i in pos.indices) for (j in i + 1 until pos.size) {
+            val d = hypot((pos[i].x - pos[j].x) * TrailLayout.PAGE_W, (pos[i].y - pos[j].y) * TrailLayout.PAGE_H)
+            assertTrue("markers $i and $j overlap (d=$d r=$r)", d >= 2 * r)
+        }
     }
 
-    @Test fun fourWeeksMatchThePageRows() {
+    @Test fun sevenDayWeeksAreAtLeast40dpApartOn380dp() {
         val pos = TrailLayout.positions(fixture(4))
-        assertEquals(28, pos.size)
-        assertEquals(205f / 620f, pos[0].x, 1e-5f)
-        assertEquals(420f / 620f, pos[6].x, 1e-5f)
-        assertEquals(110f / 620f, pos[14].x, 1e-5f)
-        assertEquals(560f / 620f, pos[21].x, 1e-5f)
+        val dp = 380f
+        pos.zipWithNext().filter { (a, b) -> a.week == b.week }.forEach { (a, b) ->
+            val d = hypot((b.x - a.x) * dp, (b.y - a.y) * dp * TrailLayout.PAGE_H / TrailLayout.PAGE_W)
+            assertTrue("gap $d", d >= 40f)
+        }
+        assertEquals(14f, TrailLayout.markerRadius(fixture(4)), 1e-5f)
     }
 
     @Test fun countsBoundsAndOrderForOtherShapes() {
         check(fixture(4)); check(fixture(1)); check(fixture(2)); check(fixture(6, days = 5)); check(fixture(3, days = 1))
     }
 
+    @Test fun manyWeeksAndLongWeeksNeverOverlap() {
+        check(fixture(12)); check(fixture(4, days = 10)); check(fixture(10, days = 10))
+    }
+
     @Test fun weekBoundariesAreRight() {
         val pos = TrailLayout.positions(fixture(4))
         pos.forEachIndexed { i, p -> assertEquals(i / 7, p.week); assertEquals(i % 7, p.dayInWeek) }
-        // Odd weeks start where the even week before ended.
         assertEquals(pos[6].x, pos[7].x, 0.2f)
         assertTrue(pos[7].x > pos[13].x)
     }
 
     @Test fun emptyProgrammeHasNoPositions() {
         assertTrue(TrailLayout.positions(fixture(0)).isEmpty())
+        assertNull(TrailLayout.firstOpen(fixture(0), emptySet()))
     }
 
-    @Test fun nearestPicksTheClosestWithinReach() {
+    @Test fun tapReachIsMeasuredInPixels() {
         val pos = TrailLayout.positions(fixture(4))
-        val d = pos[3]
-        assertEquals(3, TrailLayout.nearest(pos, d.x + 0.001f, d.y, 0.05f)?.index)
-        assertNull(TrailLayout.nearest(pos, 0f, 0f, 0.05f))
+        val w = 1140f; val h = w * TrailLayout.PAGE_H / TrailLayout.PAGE_W // 380dp at 3x
+        val d = pos[10]
+        val px = d.x * w; val py = d.y * h
+        val dp = 3f
+        assertEquals(10, TrailLayout.nearest(pos, px, py - 20 * dp, w, h, 24 * dp)?.index)
+        assertEquals(10, TrailLayout.nearest(pos, px + 20 * dp, py, w, h, 24 * dp)?.index)
+        assertNull(TrailLayout.nearest(pos, 0f, 0f, w, h, 24 * dp))
     }
 
-    @Test fun describeSaysWeekDayAndState() {
-        val p = DayPos(9, 1, 2, 0f, 0f)
-        assertEquals("Week 2, day 3, done", TrailLayout.describe(p, done = true, current = false, rest = false))
-        assertEquals("Week 2, day 3, rest day, not done, current", TrailLayout.describe(p, done = false, current = true, rest = true))
+    @Test fun touchNodesAreClampedToNeighbourSpacing() {
+        val pos = TrailLayout.positions(fixture(4))
+        val w = 1140f; val h = w * TrailLayout.PAGE_H / TrailLayout.PAGE_W
+        val near = TrailLayout.neighbourPx(pos, w, h)
+        assertEquals(pos.size, near.size)
+        assertTrue(near.all { it >= 40f * 3f - 1f })
+    }
+
+    @Test fun firstOpenIsTheRidersDay() {
+        val p = fixture(2)
+        assertEquals(0, TrailLayout.firstOpen(p, emptySet()))
+        assertEquals(3, TrailLayout.firstOpen(p, setOf(0, 1, 2, 5)))
+        assertEquals(13, TrailLayout.firstOpen(p, p.days.map { it.index }.toSet()))
+    }
+
+    @Test fun dayStateOrder() {
+        assertEquals(DayState.Done, TrailLayout.dayState(done = true, rest = true))
+        assertEquals(DayState.Rest, TrailLayout.dayState(done = false, rest = true))
+        assertEquals(DayState.NotDone, TrailLayout.dayState(done = false, rest = false))
     }
 
     @Test fun generatedProgrammeLaysOutEveryDay() {
