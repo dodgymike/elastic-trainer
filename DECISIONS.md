@@ -525,6 +525,47 @@ Numbered, dated, append-only.
   - (2026-12-26, owner) Ids from imported plans (`programmeId`, `sessionId`, `exerciseId` of a plan loaded from a file)
     are swapped for stable random ids kept on the phone before upload, since their text is chosen by the plan's
     author; built-in programmes upload their fixed codes. Not yet implemented (its own task).
+  - (2026-12-26, ET-61) Implements the line above, in `upload/UploadIds.kt`. `UploadPrep.prepare` (via
+    `UploadIdStore.prepare` and `AppContainer.prepareUpload`, the only callers of `toUploadBatches`) swaps ids with
+    `UploadIdMap` ("x-" + 22 base64url chars, per programme), then batches. A result keeps its ids only if its programme
+    is built in, no import has used that id, and its session and every exercise id are known built-in codes of that
+    programme (`BuiltInIds`: the shipped 5-week seed or the generated 28-day plan); otherwise all are swapped, which
+    also covers imports never recorded (older imports, a restore). Every import is recorded before it commits, or is
+    refused. The table is in noBackupFilesDir/upload/; "Clear all" deletes it and marks a loaded import again. An
+    undecodable table is set aside, replaced by a fail-closed flag (nothing built in until "Clear all"), and the
+    set-aside copy, which holds original imported ids, is then deleted.
   - Signing in uploads nothing: a separate "Upload my results" switch in Settings, off by default, turns uploads on.
   - Results queued for a signed-out account, or one the server reports deleted, stay on the phone 30 days, then
     are wiped (at once when the server says the account is gone).
+
+- **D29 (2026-12-26) The upload outbox (ET-21, part one: no network, no sign-in yet).**
+  - `upload/Outbox` is pure (clock and random injected); `OutboxStore` keeps it as one JSON file, written atomically
+    like the rest of data/. An entry holds the `resultId`, the account id it was queued for, when it was queued,
+    attempts, the next attempt time and an error code. The result body is not copied: it stays in the result store.
+  - A result is queued only while someone is signed in and the upload switch is on for that account, and only once.
+    Upload reads only the signed-in account's entries, at most 50 a batch, and none while the switch is off.
+  - Accepted and duplicate remove the entry. Rejected, and any 4xx other than 401 and 429, keep it held with a code
+    and never retry it automatically. A 401 asks for one token refresh and retry; a second one stops. A 429 waits for
+    `Retry-After` (at most 24 h; 0 or less counts as missing) or backs off, at least 30 s. 5xx and network errors back off: 30 s doubling to 6 h, with the
+    delay drawn between half and all of it so phones do not retry in step.
+  - Stored error codes are short machine codes; a server reason that is not one is stored as `rejected`, so no free
+    text is kept.
+  - A signed-out account's entries stay 30 days from the first sign-out, then are purged; signing in again stops the
+    countdown. If the clock went back, a sign-out time in the future counts as now, and a wait longer than 24 h is
+    due now. "Account gone" from the server and deleting the account purge at once (D28). "Clear all progress"
+    deletes the outbox file and its temp and set-aside copies; a file that will not delete is overwritten empty.
+  - Location: `noBackupFilesDir/outbox/`, never under `filesDir` (`OutboxStore.location` refuses it). It holds account
+    ids, and a queue restored on another phone would send under an account that may not be signed in there. The
+    backup rules are include-only for `filesDir`, so they need no change; `BackupRulesTest` checks no rule names them.
+  - `AppContainer.outbox` and `AppContainer.uploadSettings` are the only store instances; two would not share a lock.
+  - Owner decisions, given 2026-12-26 after review of the first commit:
+    - The upload switch starts off on a new phone: it is not restored by backup or device transfer. It is stored
+      in `noBackupFilesDir/upload/` with the account that turned it on (`enabledForUserId`); another account signing
+      in sees it off, and it cannot be on with nobody signed in. `uploadEnabledFor(userId)` is the only question
+      asked. An `upload` field that the first commit wrote to user.json is read and ignored.
+    - Turning the switch off stops uploading at once but keeps queued entries, unsent. They go again if it is turned
+      back on for the same account. The 30-day purge and "Clear all progress" still apply to them.
+  - "Clear all progress" empties the outbox but keeps the upload choice. When an account is gone or deleted,
+    `UploadSettingsStore.onAccountRemoved` turns the switch off if it was given for that account.
+  - Part one has no caller for `purgeExpired`, `signOut` or `accountGone`; part two runs the purge at app start and
+    from the upload job.

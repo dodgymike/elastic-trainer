@@ -36,6 +36,14 @@ class UploadBatchTest {
         assertEquals("negative_number", reason(ok().copy(exercises = listOf(ExerciseLog("a", 0, 0, -1, false)))))
     }
 
+    @Test fun exerciseCountsWithinTheBackendLimits() {
+        fun ex(sets: Int = 0, reps: Int = 0, work: Int = 0) = ok().copy(exercises = listOf(ExerciseLog("a", sets, reps, work, false)))
+        assertNull(reason(ex(sets = 1_000, reps = 100_000, work = 86_400)))
+        assertEquals("sets_too_large", reason(ex(sets = 1_001)))
+        assertEquals("reps_too_large", reason(ex(reps = 100_001)))
+        assertEquals("work_seconds_too_large", reason(ex(work = 86_401)))
+    }
+
     @Test fun activeSecondsAtMostADay() {
         assertNull(reason(ok().copy(activeSeconds = 86_400)))
         assertEquals("active_seconds_too_large", reason(ok().copy(activeSeconds = 86_401)))
@@ -69,7 +77,7 @@ class UploadBatchTest {
     }
 
     @Test fun batchesStayUnderTheBodyLimit() {
-        val big = List(100) { ExerciseLog("e".repeat(64), 999_999, 999_999, 86_400, false) }
+        val big = List(100) { ExerciseLog("e".repeat(64), 1_000, 100_000, 86_400, false) }
         val plan = ResultExport.toUploadBatches(List(50) { ok("r$it").copy(exercises = big) }, now)
         assertTrue(plan.batches.size > 1)
         plan.batches.forEach { assertTrue(it.body.toByteArray().size <= ResultExport.MAX_BODY_BYTES) }
@@ -94,7 +102,7 @@ class UploadBatchTest {
 
     // Regression: fewer than 50 results over the cap must still all be sent, split across bodies.
     @Test fun underFiftyResultsOverTheCapAreAllSent() {
-        val big = List(100) { ExerciseLog("e".repeat(64), 999_999, 999_999, 86_400, false) }
+        val big = List(100) { ExerciseLog("e".repeat(64), 1_000, 100_000, 86_400, false) }
         val input = List(20) { ok("r$it").copy(exercises = big) }
         assertTrue(input.sumOf { ResultExport.toUploadJson(listOf(it)).length } > ResultExport.MAX_BODY_BYTES)
         val plan = ResultExport.toUploadBatches(input, now)

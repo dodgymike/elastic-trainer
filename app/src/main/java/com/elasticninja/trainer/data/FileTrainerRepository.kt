@@ -9,6 +9,7 @@ import com.elasticninja.trainer.engine.SessionPlanner
 import java.io.File
 import java.security.MessageDigest
 import java.util.UUID
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,13 +21,15 @@ import kotlinx.serialization.encodeToString
 
 /**
  * JSON-file repository (D2). [dir] is app storage, [seedJson] returns the bundled programme,
- * [todayEpochDay] and [fileOps] are injected for tests.
+ * [todayEpochDay] and [fileOps] are injected for tests. [recordImport] gets an imported plan's programme id before
+ * the import commits (D28: its ids must never upload raw); if it throws, the import is refused.
  */
 class FileTrainerRepository(
     private val dir: File,
     private val seedJson: () -> String,
     private val todayEpochDay: () -> Long,
     fileOps: FileOps = RealFileOps,
+    private val recordImport: suspend (programmeId: String) -> Unit = {},
 ) : TrainerRepository {
     private val _data = MutableStateFlow<AppData?>(null)
     override val data: StateFlow<AppData?> = _data
@@ -57,6 +60,13 @@ class FileTrainerRepository(
                 timerNoticeAsked = old.user.timerNoticeAsked,
                 importId = UUID.randomUUID().toString(),
             )
+            try {
+                recordImport(bundle.programme.id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                return@withLock ImportResult.Invalid(listOf("Could not save the programme: ${e.message}"))
+            }
             try {
                 commitImport(ImportJournal(bundle, user))
             } catch (e: java.io.IOException) {

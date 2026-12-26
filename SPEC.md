@@ -77,10 +77,12 @@
   Sign in with Google (serverClientId = the backend Web client ID), exchange the ID token at POST /v1/auth/google, store backend tokens encrypted with an Android Keystore key, excluded from backup; refresh on 401; sign out; delete account. Adds the INTERNET permission (DECISIONS entry). Depends on: ET-58 (the contract task).
 - [ ] BE-8 · Backend: first dev deploy and smoke test — P1
   Apply the saved dev plan after the owner's yes, then run the smoke test. Depends on BE-7.
-- [~] ET-61 · Upload: swap imported plans' ids for random codes before upload — P3, in progress
+- [x] ET-61 · Upload: swap imported plans' ids for random codes before upload — P3
   Owner decision 2026-12-26 (D28): programmeId, sessionId and exerciseId from a plan loaded from a file are replaced with stable random ids, kept on the phone (excluded from upload, included or excluded from backup deliberately), before any upload; built-in programmes upload their fixed codes. Needs a mapping store, tests, privacy review.
-- [~] BE-1 · Backend: Go service skeleton with a health check, running locally — P1, in progress
+  _Proof: ./gradlew testDebugUnitTest lintVitalRelease_
+- [x] BE-1 · Backend: Go service skeleton with a health check, running locally — P1
   Go module in backend/ with cmd/api (Lambda entry point), cmd/local (plain HTTP server for development) and internal/httpapi. GET /v1/health returns 200. Strict JSON reading, the contract's error format and request logging without bodies or tokens. No AWS resources. Done when the server runs locally, the tests pass and backend/scripts/check-no-secrets.py is clean. See backend/DESIGN.md.
+  _Proof: cd backend && go test -race ./..._
 
 ### EPIC REDESIGN — Redesign from the designer handover
 

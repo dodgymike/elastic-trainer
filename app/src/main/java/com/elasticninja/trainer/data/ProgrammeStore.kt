@@ -2,8 +2,11 @@ package com.elasticninja.trainer.data
 
 import com.elasticninja.trainer.domain.progress.ProgressState
 import com.elasticninja.trainer.model.v2.Programme
+import com.elasticninja.trainer.upload.OutboxStore
+import com.elasticninja.trainer.upload.UploadIdStore
 import java.io.File
 import java.security.MessageDigest
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
@@ -208,10 +211,28 @@ class ProgrammeStore(
 
 /**
  * "Clear all" like the page's "clear everything" (D11, D14): every v2 progress file (ticks, scores, notes, start
- * date) and the v1 results in user.json, whose start date becomes today. Event date and overrides stay.
+ * date) and the v1 results in user.json, whose start date becomes today, plus the upload [outbox] (D29) and the
+ * upload id table [uploadIds] (D28), in which the loaded plan is marked imported again if it came from a file.
+ * Event date and overrides stay. Every part is cleared even if an earlier one fails.
  */
-suspend fun clearAllProgress(store: ProgrammeStore, repository: TrainerRepository, confirm: Boolean): Boolean {
+suspend fun clearAllProgress(
+    store: ProgrammeStore, repository: TrainerRepository, confirm: Boolean, outbox: OutboxStore? = null,
+    uploadIds: UploadIdStore? = null,
+): Boolean {
     if (!confirm) return false
     val cleared = store.clearAll(confirm = true)
-    return repository.clearProgress(confirm = true) && cleared
+    val outboxCleared = outbox?.clearAll() ?: true
+    val idsCleared = uploadIds?.let { ids ->
+        val gone = ids.clear()
+        val current = repository.data.value?.takeIf { it.user.importId.isNotEmpty() }?.bundle?.programme?.id
+        val remarked = current == null || try {
+            ids.markImported(current); true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            false
+        }
+        gone && remarked
+    } ?: true
+    return repository.clearProgress(confirm = true) && cleared && outboxCleared && idsCleared
 }

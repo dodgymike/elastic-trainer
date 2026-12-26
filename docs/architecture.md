@@ -8,6 +8,7 @@ One Gradle module, `app/`, package `com.elasticninja.trainer`. Kotlin, Jetpack C
 |---|---|
 | `model` | v1 serializable types: `Exercise`, `SessionItem`, `PlannedSession`, `Programme`, `ProgrammeBundle`, `SessionResult`, `UserState`. `model/v2` has the day-based programme (`ProgrammeV2`). |
 | `data` | Repositories and storage: `FileTrainerRepository` (v1 plan, user state, import), `ProgrammeStore` and `ProgrammeCatalog` (programmes and per-programme progress), `BundleValidator` (import limits), `ResultExport` (upload keep-list), `AtomicFiles`, `StorageLayout`, `V1Migration`, `TimerResults` (saves timer runs). `data/handover` loads the generated designer programme. |
+| `upload` | The on-device upload outbox (D29): `Outbox` (pure rules: who may queue, per-account batches, retry and backoff, 30-day purge after sign-out); `OutboxStore` (one atomic JSON file under `noBackupFilesDir`, cleared by "Clear all"); `UploadSettings`/`UploadSettingsStore` (the upload switch, tied to the account that turned it on, also under `noBackupFilesDir`). `UploadIds.kt` (D28): before any upload, `UploadPrep.prepare` swaps the ids of plans loaded from a file for stable random ids kept in `noBackupFilesDir/upload/`, then calls `ResultExport.toUploadBatches`; `ProgrammeOrigin.isBuiltIn` keeps codes only for built-in plans' known ids (`BuiltInIds`) and fails closed if the record of imports is lost. No network code yet. |
 | `domain` | Pure rules for the v2 screens: `progress` (ticks, test scores, pain log, achievements, `ProgressState`) and `safety` (day advice and safety panel). |
 | `engine` | `SessionEngine`, a pure state machine with injected time (D4), plus `StepCompiler`, `SessionPlanner` and `DosePlanner`, which turn doses into steps. |
 | `timer` | The workout timer: `TimerService` (foreground service), `TimerCore` and its cores, `Beeper`, `FocusPlan`, notification text (D10, D12). |
@@ -70,6 +71,7 @@ Cloud backup and device transfer include `user.json`, `bundle.json` and `program
 `tmp/`, `quarantine/`, databases, prefs and caches (D11). `res/xml/data_extraction_rules.xml` (API 31+) and
 `res/xml/backup_rules.xml` (API 30 and below) carry the rules and `BackupRulesTest` pins them. The upload
 keep-list is separate: only `ResultExport.UPLOAD_FIELDS` may ever leave the device (D5).
+The upload outbox and upload consent live in noBackupFilesDir and are never backed up or transferred (D29).
 
 ## Release build
 
@@ -91,7 +93,7 @@ and uploads nothing today; the contract is `docs/backend-api.md`.
 |---|---|
 | Stack, storage, engine | D1, D2, D4 |
 | Spec Server, commits, repo format | D3, D6, D8 |
-| Upload keep-list, backup, privacy | D5, D11, D16 |
+| Upload keep-list, backup, privacy | D5, D11, D16, D28, D29 |
 | Rep pace and rest precedence | D7 |
 | Designer handover and programmes | D9, D14, D21 |
 | Timer service and cores | D10, D12, D13, D20, D22 |
