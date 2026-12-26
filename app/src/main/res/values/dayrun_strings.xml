@@ -2,8 +2,8 @@
 <resources>
     <!-- "Run whole day" (ET-48, D22): chains the day's timed and rep cards hands-free. -->
     <plurals name="dayrun_button">
-        <item quantity="one">Run whole day · %1$d exercise, about %2$d min</item>
-        <item quantity="other">Run whole day · %1$d exercises, about %2$d min</item>
+        <item quantity="one">Run whole day · %1$d exercise · %2$d min</item>
+        <item quantity="other">Run whole day · %1$d exercises · %2$d min</item>
     </plurals>
     <string name="dayrun_off">Whole-day run is off today. See the advice above.</string>
     <string name="dayrun_position">Exercise %1$d of %2$d</string>
@@ -17,22 +17,21 @@
     <string name="dayrun_session_line">Session: %1$s done · about %2$s to go</string>
     <string name="dayrun_session_spoken">Exercise %1$d of %2$d. Session time %3$s, about %4$s to go.</string>
     <string name="dayrun_over">Day run over</string>
+    <string name="dayrun_total">Total time</string>
     <string name="dayrun_total_spoken">Total session time %1$s</string>
     <plurals name="dayrun_all_done">
-        <item quantity="one">The %1$d exercise is done. Total time %2$s.</item>
-        <item quantity="other">All %1$d done. Total time %2$s.</item>
+        <item quantity="one">Done. Nice work.</item>
+        <item quantity="other">All %1$d done. Nice work.</item>
     </plurals>
-    <plurals name="dayrun_some_done">
-        <item quantity="one">%1$d of %2$d done. Skipped ones aren’t ticked. Tick any you did below.</item>
-        <item quantity="other">%1$d of %2$d done. Skipped ones aren’t ticked. Tick any you did below.</item>
-    </plurals>
-    <string name="dayrun_none_done">Nothing ticked off. Tick any you did below.</string>
+    <string name="dayrun_some_done">%1$d of %2$d done. Skipped ones aren’t ticked. Tick any you did in today’s list.</string>
+    <string name="dayrun_none_done">Nothing ticked off. Tick any you did in today’s list.</string>
     <string name="dayrun_close">Close</string>
     <string name="dayrun_skip">Skip this one</string>
     <string name="dayrun_restart">Restart day</string>
-    <string name="dayrun_restart_title">Start again from exercise 1?</string>
+    <string name="dayrun_restart_title">Start from the first exercise?</string>
     <string name="dayrun_restart_text">Exercises already ticked stay ticked.</string>
     <string name="dayrun_restart_confirm">Start again</string>
+    <string name="dayrun_restart_cancel">Cancel</string>
     <string name="dayrun_end_title">End the whole-day run?</string>
     <string name="dayrun_end_text">Exercises you finished stay ticked off. The one in progress won’t be saved.</string>
 </resources>

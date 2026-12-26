@@ -33,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -80,11 +81,11 @@ fun DayRunOffNote(modifier: Modifier = Modifier) {
     Text(stringResource(R.string.dayrun_off), modifier, color = TrainerColors.TextMuted, style = MaterialTheme.typography.bodyLarge)
 }
 
-/** The spoken text of the day run's one live region ([DayRunAnnounce]); changes once per exercise and at the end. */
+/** The spoken text of the day run's one live region, from [DayRunAnnounce] only: it changes once per exercise and at the end. */
 @Composable
-fun dayRunAnnouncement(ui: DayRunUi): String =
-    if (ui.phase == DayRunPhase.DONE) stringResource(R.string.dayrun_over) + ". " + endingText(ui)
-    else stringResource(R.string.dayrun_announce, ui.number, ui.count, ui.name)
+fun dayRunAnnouncement(a: DayRunAnnounce): String =
+    if (a.phase == DayRunPhase.DONE) stringResource(R.string.dayrun_over) + ". " + endingText(DayRunPanelModel.ending(a.count, a.ticked), a.count, a.ticked)
+    else stringResource(R.string.dayrun_announce, a.number, a.count, a.name)
 
 private enum class Ask { NONE, END, RESTART }
 
@@ -104,7 +105,7 @@ fun DayRunPanel(timer: TimerState, keepScreenOn: Boolean, modifier: Modifier = M
     val landscape = config.screenWidthDp > config.screenHeightDp
     val compact = landscape || LocalDensity.current.fontScale >= 1.5f
     val region = stringResource(R.string.home_timer_region)
-    val announcement = dayRunAnnouncement(ui)
+    val announcement = dayRunAnnouncement(ui.announce)
     Column(
         modifier.fillMaxWidth().heightIn(max = (config.screenHeightDp * 0.92f).dp)
             .clip(RoundedCornerShape(12.dp)).background(Ink)
@@ -128,8 +129,11 @@ fun DayRunPanel(timer: TimerState, keepScreenOn: Boolean, modifier: Modifier = M
                     color = OnInk, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold,
                 )
             }
-            IconButton(onClick = { if (ui.closeAsk == CloseAsk.NONE) TimerService.close(context) else asking = Ask.END }, Modifier.size(48.dp)) {
-                Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.home_timer_close), tint = OnInk)
+            // The done screen has one way out, its Close button.
+            if (ui.phase != DayRunPhase.DONE) {
+                IconButton(onClick = { if (ui.closeAsk == CloseAsk.NONE) TimerService.close(context) else asking = Ask.END }, Modifier.size(48.dp)) {
+                    Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.home_timer_close), tint = OnInk)
+                }
             }
         }
         if (landscape) {
@@ -138,7 +142,7 @@ fun DayRunPanel(timer: TimerState, keepScreenOn: Boolean, modifier: Modifier = M
                     Figures(ui, compact)
                 }
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (ui.phase == DayRunPhase.EXERCISE) Adjusters(item)
+                    if (ui.phase == DayRunPhase.EXERCISE) key(ui.number) { Adjusters(item) }
                     Actions(ui) { asking = Ask.RESTART }
                 }
             }
@@ -148,7 +152,8 @@ fun DayRunPanel(timer: TimerState, keepScreenOn: Boolean, modifier: Modifier = M
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) { Figures(ui, compact) }
             Column(Modifier.padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (ui.phase == DayRunPhase.EXERCISE) Adjusters(item)
+                // Keyed per exercise, so a new exercise's values never speak as if a stepper was pressed.
+                if (ui.phase == DayRunPhase.EXERCISE) key(ui.number) { Adjusters(item) }
                 Actions(ui) { asking = Ask.RESTART }
             }
         }
@@ -168,7 +173,7 @@ fun DayRunPanel(timer: TimerState, keepScreenOn: Boolean, modifier: Modifier = M
             onDismissRequest = { asking = Ask.NONE },
             title = { Text(stringResource(R.string.dayrun_restart_title)) },
             text = { Text(stringResource(R.string.dayrun_restart_text)) },
-            confirmButton = { Button(onClick = { asking = Ask.NONE }) { Text(stringResource(R.string.home_timer_keep_going)) } },
+            confirmButton = { Button(onClick = { asking = Ask.NONE }) { Text(stringResource(R.string.dayrun_restart_cancel)) } },
             dismissButton = {
                 TextButton(onClick = { asking = Ask.NONE; TimerService.reset(context); TimerService.toggle(context) }) {
                     Text(stringResource(R.string.dayrun_restart_confirm))
@@ -191,17 +196,19 @@ private fun ColumnScope.Figures(ui: DayRunUi, compact: Boolean) {
         DayRunPhase.DONE -> {
             val total = TimerPanelModel.clock(ui.bigSeconds)
             val spoken = stringResource(R.string.dayrun_total_spoken, total)
+            Text(stringResource(R.string.dayrun_total), Modifier.clearAndSetSemantics { }, color = OnInkMuted, style = MaterialTheme.typography.labelLarge)
             Text(total, Modifier.clearAndSetSemantics { contentDescription = spoken }, style = TrainerType.Big, color = OnInk, maxLines = 1, softWrap = false)
             // Read as part of the live region above; shown here for sight.
-            Text(endingText(ui), Modifier.clearAndSetSemantics { }, color = OnInk, style = MaterialTheme.typography.titleMedium)
+            Text(endingText(ui.ending, ui.count, ui.ticked), Modifier.clearAndSetSemantics { }, color = OnInk, style = MaterialTheme.typography.titleMedium)
             return
         }
         DayRunPhase.READY -> {
             val left = TimerPanelModel.clock(ui.bigSeconds)
             val spoken = stringResource(R.string.dayrun_get_ready_spoken, left)
             Text(
+                // Smaller than the exercise's name above, which matters more; large fonts scale sizes closer, so one more step.
                 stringResource(R.string.dayrun_get_ready, left), Modifier.clearAndSetSemantics { contentDescription = spoken },
-                style = TrainerType.Stat, color = color,
+                style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge, color = color,
             )
         }
         DayRunPhase.EXERCISE -> ExerciseFigure(ui, color)
@@ -290,11 +297,8 @@ private fun Actions(ui: DayRunUi, onRestart: () -> Unit) {
 }
 
 @Composable
-private fun endingText(ui: DayRunUi): String {
-    val total = TimerPanelModel.clock(ui.sessionSeconds)
-    return when (ui.ending) {
-        DayRunEnding.ALL -> pluralStringResource(R.plurals.dayrun_all_done, ui.count, ui.count, total)
-        DayRunEnding.SOME -> pluralStringResource(R.plurals.dayrun_some_done, ui.count, ui.ticked, ui.count)
-        DayRunEnding.NONE, null -> stringResource(R.string.dayrun_none_done)
-    }
+private fun endingText(ending: DayRunEnding?, count: Int, ticked: Int): String = when (ending) {
+    DayRunEnding.ALL -> pluralStringResource(R.plurals.dayrun_all_done, count, count)
+    DayRunEnding.SOME -> stringResource(R.string.dayrun_some_done, ticked, count)
+    DayRunEnding.NONE, null -> stringResource(R.string.dayrun_none_done)
 }
