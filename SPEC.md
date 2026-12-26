@@ -56,8 +56,9 @@
 - [x] ET-41 · UI: pain log and advice banner — ui, P1
   Depends on: ET-24, ET-37.
   _Proof: ./gradlew testDebugUnitTest lintVitalRelease -Phandover.page=<local page>_
-- [~] ET-36 · Privacy: backup includes progress by owner choice; upload keep-list excludes health data — data, P1, in progress
+- [x] ET-36 · Privacy: backup includes progress by owner choice; upload keep-list excludes health data — data, P1
   Backup rules updated (D11); a test that pain scores, notes, weights, name and custom achievements never appear in the upload export. Depends on: ET-34.
+  _Proof: ./gradlew testDebugUnitTest lintVitalRelease -Phandover.page=<local page>_
 - [x] ET-38 · UI: exercise diagrams on Compose Canvas — ui, P1
   Depends on: ET-22, ET-37.
   _Proof: ./gradlew testDebugUnitTest lintVitalRelease -Phandover.page=<local page>_
@@ -92,7 +93,7 @@
 - [x] ET-22 · Data: extract the 28-day programme from the designer page — data, P1
   Acceptance: scripts/extract-handover.mjs evaluates only the data slice in a Node vm; output is assets/programmes/first-chair-28d.json plus assets/diagrams/first-chair-poses.json; a JVM test checks 4 weeks x 7 days, every exercise key resolves, and the doses match.
   _Proof: bash scripts/test-handover-extractor.sh && ./gradlew testDebugUnitTest_
-- [ ] ET-48 · Session: Run whole day chains the cards hands-free with overall timing — session, P2
+- [~] ET-48 · Session: Run whole day chains the cards hands-free with overall timing — session, P2, in progress
   Depends on: ET-42.
 - [x] ET-50 · Timer: audio focus and pending-result polish from the ET-35 review — audio, P2
   - cap pendingResults (e.g. the last 50) or make acknowledge a required consumer step
@@ -107,8 +108,9 @@
 - [x] ET-25 · Timer: keep timing and beeping with the screen locked — engine, P1
   Acceptance: foreground service of the correct type with a notification showing time left and Stop; time worked out from the wall clock; beeps duck music; vibration at the end; unit tests on the step clock; emulator check with the screen off.
   _Proof: adb shell am start-foreground-service -n com.elasticninja.trainer/.timer.TimerService -a com.elasticninja.trainer.timer.START --ez demo true (screen off + deviceidle force-idle: finished at +185.007 s; screenshots 35, 36)_
-- [~] ET-44 · UI: settings: name, start date, programme choice with caution, keep screen on, import, clear all — ui, P1, in progress
+- [x] ET-44 · UI: settings: name, start date, programme choice with caution, keep screen on, import, clear all — ui, P1
   Depends on: ET-34, ET-37.
+  _Proof: ./gradlew testDebugUnitTest lintVitalRelease -Phandover.page=<local page>_
 - [x] ET-34 · Data: storage, programme catalog and selection, migration from v1 — data, P1
   Progress per programme; 28-day default; 5-week flagged with a caution; v1 import via adapter; builds without the handover fall back to the 5-week plan. Depends on: ET-28, ET-31, ET-19 (fold in).
   _Proof: ./gradlew testDebugUnitTest --tests '*DataDurabilityTest*' --tests '*ProgrammeStoreTest*'_
@@ -134,8 +136,9 @@
 - [x] ET-26 · UI: light theme and week colours from the handover — ui, P2
   Acceptance: the handover colour tokens, week 1-4 colours and shapes, at least 48 dp targets, and a screenshot.
   _Proof: ./gradlew testDebugUnitTest; screenshots docs/screenshots/32-34_
-- [~] ET-40 · UI: day card — ui, P1, in progress
+- [x] ET-40 · UI: day card — ui, P1
   Ticks, how-to sheet, easier option, weight box with Last time, Home/Gym switch, mark day done, Count reps button. Depends on: ET-37, ET-38.
+  _Proof: ./gradlew testDebugUnitTest lintVitalRelease -Phandover.page=<local page>_
 - [x] ET-32 · Domain: safety copy rendered from generated copy — domain, P1
   Depends on: ET-24.
   _Proof: ./gradlew testDebugUnitTest --tests '*SafetyDomainTest*'_
@@ -145,8 +148,9 @@
 - [x] ET-29 · Engine: compile TimerPlan onto SessionEngine, keeping rep counting — engine, P1
   Step labels, isWork, skippable get-ready, trailing easy step, overrides keyed programme:exercise; replaying every timed dose matches. Depends on: ET-23.
   _Proof: ./gradlew testDebugUnitTest --tests '*StepCompilerTest*'_
-- [~] ET-42 · UI: timer panel in both styles; retire the old session runner — ui, P1, in progress
+- [x] ET-42 · UI: timer panel in both styles; retire the old session runner — ui, P1
   Keep-screen-on toggle default on. Depends on: ET-25, ET-35, ET-37.
+  _Proof: ./gradlew testDebugUnitTest lintVitalRelease -Phandover.page=<local page>_
 - [x] ET-31 · Domain: day progress rules — domain, P1
   Ticks/done, mark day done, firstOpen, openStart, week tap, 28-day count, weekDone days 1-6, Ready to ride from, Last time. Depends on: ET-28.
   _Proof: ./gradlew testDebugUnitTest --tests '*DayProgressTest*'_
