@@ -7,6 +7,7 @@ import com.elasticninja.trainer.model.Exercise
 import com.elasticninja.trainer.model.ExerciseKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SpeechCuesTest {
@@ -61,5 +62,38 @@ class SpeechCuesTest {
         val first = reps.cues.utterances(reps.engine.tick(1_000), reps.engine.state)
         assertEquals("1", first.single().text)
         assertFalse(first.single().flush)
+    }
+
+    @Test fun readyCountdownDoesNotCutOffTheAnnouncement() {
+        val r = Run(listOf(item("Squats", sets = 4)))
+        r.say(r.engine.start(0))
+        val three = r.cues.utterances(r.engine.tick(2_000), r.engine.state).single()
+        assertEquals("3", three.text)
+        assertFalse(three.flush)
+        // The set was heard in full, so WORK still only says "Go."
+        r.cues.utterances(r.engine.tick(4_000), r.engine.state)
+        assertEquals(listOf("Go."), r.say(r.engine.tick(5_000)))
+    }
+
+    @Test fun restCountdownDoesNotCutOffTheRestLine() {
+        val r = Run(listOf(item("Squats", sets = 2, rest = 5)))
+        r.say(r.engine.start(0))
+        r.say(r.engine.skip(0)) // WORK
+        r.say(r.engine.skip(0)) // REST, 5 s
+        val three = r.cues.utterances(r.engine.tick(2_000), r.engine.state).single()
+        assertEquals("3", three.text)
+        assertFalse(three.flush)
+        // Last REST countdown in the same batch as WORK's start still queues.
+        val burst = r.cues.utterances(r.engine.tick(5_000), r.engine.state)
+        assertFalse(burst.first { it.text == "1" }.flush)
+    }
+
+    @Test fun holdWorkCountdownStillFlushes() {
+        val r = Run(listOf(item("Plank", kind = ExerciseKind.HOLD)))
+        r.say(r.engine.start(0))
+        r.say(r.engine.skip(0)) // HOLD WORK, 20 s
+        val three = r.cues.utterances(r.engine.tick(17_000), r.engine.state).single()
+        assertEquals("3", three.text)
+        assertTrue(three.flush)
     }
 }

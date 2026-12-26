@@ -46,6 +46,12 @@ class SpeechScriptTest {
         assertTrue(SpeechScript.forEvent(EngineEvent.Countdown(1))!!.flush)
     }
 
+    @Test fun readyAndRestCountdownsQueue() {
+        assertFalse(SpeechScript.forEvent(EngineEvent.Countdown(3), Phase.READY)!!.flush)
+        assertFalse(SpeechScript.forEvent(EngineEvent.Countdown(3), Phase.REST)!!.flush)
+        assertTrue(SpeechScript.forEvent(EngineEvent.Countdown(3), Phase.WORK)!!.flush)
+    }
+
     @Test fun countdownOutsideRangeIsSilent() {
         assertNull(SpeechScript.forEvent(EngineEvent.Countdown(0)))
         assertNull(SpeechScript.forEvent(EngineEvent.Countdown(4)))

@@ -15,12 +15,14 @@ object SpeechScript {
     /**
      * Stateless line for one event. [EngineEvent.Finished] is null: the ViewModel speaks the
      * summary's line so the voice matches the screen. See [SpeechCues] for the announce-ahead flow.
+     * [phase] is the phase a Countdown belongs to: only a HOLD work countdown flushes.
      */
-    fun forEvent(event: EngineEvent): Utterance? = when (event) {
+    fun forEvent(event: EngineEvent, phase: Phase = Phase.WORK): Utterance? = when (event) {
         // Rep 1 queues behind "Go." instead of cutting it off.
         is EngineEvent.Rep -> Utterance(event.rep.toString(), flush = event.rep != 1)
         is EngineEvent.Countdown ->
-            if (event.secondsLeft in 1..3) Utterance(event.secondsLeft.toString(), flush = true) else null
+            // READY/REST countdowns queue so they never cut off the ready/rest announcement.
+            if (event.secondsLeft in 1..3) Utterance(event.secondsLeft.toString(), flush = phase == Phase.WORK) else null
         is EngineEvent.PhaseStarted -> phaseStarted(event)
         EngineEvent.Finished -> null
     }
@@ -90,12 +92,22 @@ object SpeechScript {
  */
 class SpeechCues {
     private var announced: Pair<Int, Int>? = null
+    // Phase in force before the next batch; a Countdown belongs to the latest PhaseStarted before it.
+    private var current: Phase = Phase.READY
 
-    fun utterances(events: List<EngineEvent>, state: EngineState): List<Utterance> =
-        SpeechBatch.latestOnly(events).mapNotNull { event ->
-            if (event is EngineEvent.PhaseStarted && event.phase == state.phase) phase(event, state)
-            else SpeechScript.forEvent(event)
+    fun utterances(events: List<EngineEvent>, state: EngineState): List<Utterance> {
+        val phaseAt = HashMap<EngineEvent, Phase>()
+        for (event in events) {
+            if (event is EngineEvent.PhaseStarted) current = event.phase
+            if (event is EngineEvent.Countdown) phaseAt[event] = current
         }
+        val out = SpeechBatch.latestOnly(events).mapNotNull { event ->
+            if (event is EngineEvent.PhaseStarted && event.phase == state.phase) phase(event, state)
+            else SpeechScript.forEvent(event, phaseAt[event] ?: state.phase)
+        }
+        current = state.phase
+        return out
+    }
 
     private fun phase(e: EngineEvent.PhaseStarted, s: EngineState): Utterance? = when (e.phase) {
         Phase.READY -> {

@@ -55,9 +55,19 @@ class SessionSaveTest {
         return vm
     }
 
+    /** Jumps the clock past the whole session, so every set completes in full. */
+    private fun completedToEnd(repo: FakeRepo): SessionViewModel {
+        var now = 0L
+        val vm = SessionViewModel("s1", repo, FakeVoice(), clock = { now })
+        now = 10_000_000L
+        vm.skip()
+        assertFalse(vm.isRunning)
+        return vm
+    }
+
     @Test fun failedWriteKeepsDoneRetrying() = runBlocking {
         val repo = FakeRepo(ok = false)
-        val vm = skippedToEnd(repo, FakeVoice())
+        val vm = completedToEnd(repo)
         assertFalse(vm.finish())
         assertFalse(vm.finish())
         repo.ok = true
@@ -71,5 +81,12 @@ class SessionSaveTest {
         val voice = FakeVoice()
         skippedToEnd(FakeRepo(ok = true), voice)
         assertEquals("No sets logged. Try again when you're ready.", voice.lines.last())
+    }
+
+    @Test fun skippedSessionIsNotSaved() = runBlocking {
+        val repo = FakeRepo(ok = true)
+        val vm = skippedToEnd(repo, FakeVoice())
+        assertTrue(vm.finish())
+        assertTrue(repo.attempts.isEmpty())
     }
 }
