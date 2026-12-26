@@ -1,0 +1,84 @@
+package com.elasticninja.trainer.audio
+
+import com.elasticninja.trainer.engine.EngineEvent
+import com.elasticninja.trainer.engine.Phase
+import com.elasticninja.trainer.engine.PlanItem
+import com.elasticninja.trainer.model.Exercise
+import com.elasticninja.trainer.model.ExerciseKind
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SpeechScriptTest {
+
+    private fun item(
+        name: String = "Squats",
+        kind: ExerciseKind = ExerciseKind.REPS,
+        sets: Int = 3,
+        reps: Int = 10,
+        hold: Int = 30,
+        perSide: Boolean = false,
+    ) = PlanItem(
+        exercise = Exercise(id = name.lowercase(), name = name, howTo = "", kind = kind, perSide = perSide),
+        sets = sets, reps = reps, holdSeconds = hold, repSeconds = 3.0, restSeconds = 45,
+    )
+
+    private fun started(phase: Phase, item: PlanItem?, set: Int) =
+        SpeechScript.forEvent(EngineEvent.PhaseStarted(phase, item, set))
+
+    @Test fun repNumberIsSpokenAndFlushes() {
+        val u = SpeechScript.forEvent(EngineEvent.Rep(7, 10))!!
+        assertEquals("7", u.text)
+        assertTrue(u.flush)
+    }
+
+    @Test fun countdownSpeaksThreeTwoOne() {
+        assertEquals(listOf("3", "2", "1"), (3 downTo 1).map { SpeechScript.forEvent(EngineEvent.Countdown(it))!!.text })
+        assertTrue(SpeechScript.forEvent(EngineEvent.Countdown(1))!!.flush)
+    }
+
+    @Test fun countdownOutsideRangeIsSilent() {
+        assertNull(SpeechScript.forEvent(EngineEvent.Countdown(0)))
+        assertNull(SpeechScript.forEvent(EngineEvent.Countdown(4)))
+    }
+
+    @Test fun firstSetAnnouncesNameSetAndReps() {
+        assertEquals("Squats. Set 1 of 3. 10 reps.", started(Phase.WORK, item(), 1)!!.text)
+    }
+
+    @Test fun middleSetAnnouncesSetNumber() {
+        assertEquals("Set 2 of 3. 10 reps.", started(Phase.WORK, item(), 2)!!.text)
+    }
+
+    @Test fun lastSetIsCalledOut() {
+        assertEquals("Last set. 10 reps.", started(Phase.WORK, item(), 3)!!.text)
+    }
+
+    @Test fun singleSetHasNoSetCount() {
+        assertEquals("Squats. 10 reps.", started(Phase.WORK, item(sets = 1), 1)!!.text)
+    }
+
+    @Test fun holdAnnouncesDuration() {
+        val plank = item(name = "Plank", kind = ExerciseKind.HOLD, hold = 30)
+        assertEquals("Plank. Set 1 of 3. Hold for 30 seconds.", started(Phase.WORK, plank, 1)!!.text)
+        val long = item(name = "Wall sit", kind = ExerciseKind.HOLD, hold = 60, sets = 1)
+        assertEquals("Wall sit. Hold for 1 minute.", started(Phase.WORK, long, 1)!!.text)
+    }
+
+    @Test fun perSideAndSingularRep() {
+        assertEquals("Lunges. Set 1 of 2. 8 reps each side.",
+            started(Phase.WORK, item(name = "Lunges", sets = 2, reps = 8, perSide = true), 1)!!.text)
+        assertEquals("Jump. 1 rep.", started(Phase.WORK, item(name = "Jump", sets = 1, reps = 1), 1)!!.text)
+    }
+
+    @Test fun restReadyAndFinished() {
+        assertEquals("Rest.", started(Phase.REST, item(), 1)!!.text)
+        assertEquals("Get ready. Squats.", started(Phase.READY, item(), 1)!!.text)
+        val done = SpeechScript.forEvent(EngineEvent.Finished)!!
+        assertEquals("Session complete. Great work.", done.text)
+        assertFalse(done.flush)
+        assertNull(started(Phase.DONE, null, 0))
+    }
+}
