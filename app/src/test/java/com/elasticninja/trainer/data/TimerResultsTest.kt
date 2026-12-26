@@ -73,6 +73,22 @@ class TimerResultsTest {
         scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
     }
 
+    @Test fun paceChoiceIsSavedKeepingTheSavedRestAndAcknowledged() = runTest {
+        val sink = TimerResults(repo) { "d28" }
+        assertTrue(sink.persistRest("squat", 40))
+        val paces = MutableStateFlow(mapOf("squat" to 2.5))
+        val acked = mutableListOf<Pair<String, Double>>()
+        val scope = kotlinx.coroutines.CoroutineScope(UnconfinedTestDispatcher(testScheduler))
+        sink.collect(scope, MutableStateFlow(emptyList()), {}, MutableStateFlow(emptyMap()), { _, _ -> },
+            paces, { id, s -> acked += id to s; paces.value = emptyMap() })
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            kotlinx.coroutines.withTimeout(10_000) { while (acked.isEmpty()) kotlinx.coroutines.delay(5) }
+        }
+        assertEquals(listOf("squat" to 2.5), acked)
+        assertEquals(TimingOverride(2.5, 40), repo.data.value!!.user.overrides["d28:squat"])
+        scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+    }
+
     @Test fun failedSaveIsNotAcknowledged() = runTest {
         repo.load()
         File(dir, "user.json").delete()

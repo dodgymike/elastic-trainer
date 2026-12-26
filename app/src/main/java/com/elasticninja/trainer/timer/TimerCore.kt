@@ -13,6 +13,12 @@ data class RestEdit(val exerciseId: String, val restSeconds: Int, val persist: B
 /** The result of a rest change: the edit (null when there is no rest to change) and any cues it caused. */
 data class RestAdjustment(val edit: RestEdit?, val cues: List<TimerCue>)
 
+/** A live rep-pace change, saved as the exercise's pace override. */
+data class PaceEdit(val exerciseId: String, val repSeconds: Double)
+
+/** The result of a pace change: the edit (null when no rep item takes a pace) and any cues it caused. */
+data class PaceAdjustment(val edit: PaceEdit?, val cues: List<TimerCue>)
+
 /** What a finished run did, ready to be stored as a SessionResult (ET-31/ET-34). Wall-clock times come from the service. */
 data class RunResult(
     val groupId: String?,
@@ -51,6 +57,8 @@ interface TimerCore {
     fun previous(nowMs: Long): List<TimerCue> = emptyList()
     /** Changes the current item's rest by [deltaSeconds]; the edit is null when there is no rest to change. */
     fun adjustRest(deltaSeconds: Int, nowMs: Long): RestAdjustment = RestAdjustment(null, tick(nowMs))
+    /** Steps the rep pace of the item that counts reps next by [steps] x 0.5 s; the edit is null when none does. */
+    fun adjustPace(steps: Int, nowMs: Long): PaceAdjustment = PaceAdjustment(null, tick(nowMs))
     /** The run's result, returned once per run after it finishes; null otherwise. */
     fun takeResult(): RunResult? = null
 
@@ -64,6 +72,22 @@ interface TimerCore {
 
         /** A rest-change request from an intent: null for a missing or zero delta, else clamped to ±600 s. */
         fun restDelta(raw: Int?): Int? = raw?.takeIf { it != 0 }?.coerceIn(-StepCompiler.MAX_REST_SECONDS, StepCompiler.MAX_REST_SECONDS)
+
+        /** A pace-change request from an intent: null for a missing or zero step count, else clamped to ±18 steps. */
+        fun paceSteps(raw: Int?): Int? = raw?.takeIf { it != 0 }?.coerceIn(-MAX_PACE_STEPS, MAX_PACE_STEPS)
+
+        /** Pace stepper limits, as in the v1 runner: 0.5 s steps between 1 and 10 s per rep. */
+        const val PACE_STEP_SECONDS = 0.5
+        const val PACE_MIN_SECONDS = 1.0
+        const val PACE_MAX_SECONDS = 10.0
+        private const val MAX_PACE_STEPS = 18
+
+        /** [current] snapped to the 0.5 s grid, moved by [steps] and kept within 1..10 s. */
+        fun stepPace(current: Double, steps: Int): Double {
+            val base = if (current.isFinite()) current else EngineCore.DEFAULT_PACE_SECONDS
+            val snapped = Math.round(base / PACE_STEP_SECONDS) * PACE_STEP_SECONDS
+            return (snapped + steps * PACE_STEP_SECONDS).coerceIn(PACE_MIN_SECONDS, PACE_MAX_SECONDS)
+        }
 
         /**
          * Count-up plans, and Steps without an [exercise], run on StepClock. Steps with an exercise and

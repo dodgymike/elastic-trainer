@@ -191,3 +191,21 @@ Numbered, dated, append-only.
     so a held weight is not hidden behind the hand.
   - `contentDescription` is required but nullable (null = decorative, hidden from TalkBack); two-frame
     diagrams get "2 steps. " in front, and callers describe the start and end positions in plain words.
+- **D19 (2026-12-26) Timer panel in both styles; the v1 runner stays for the 5-week plan (ET-42).**
+  - Timed doses run the designer's timer on StepClock (beeps and countdowns, no voice; Start/Stop, Reset, Close, as
+    on the page). Rep doses run on EngineCore with the spoken count, Skip and live pace and rest steppers. The service
+    gained ADJUST_PACE (0.5 s steps within 1-10 s, the v1 runner's limits); each pace edit on a rep item is saved as
+    the exercise's keyed override through `TimerHub.pendingPaceOverrides` (save, then acknowledge, as for rest). The
+    rest stepper moves 5 s a press. Runs carry the selected programme id (D14, ET-51).
+  - Finishing a timer started from the home ticks that item, as on the page; a stopped count-up's Save writes the
+    week's score and ticks the timed item, then closes the timer. The view model remembers the item until the timer
+    closes; after a process restart the run is still saved but not ticked.
+  - The screen stays on (View.keepScreenOn) only while the timer runs and the toggle allows it. The panel takes the
+    toggle as a parameter; HomeScreen passes true (default on, D11) until ET-44 wires the setting. Notification
+    permission is asked once per home screen, on the first Start; the timer runs either way.
+  - TalkBack: only the step line is a live region (it changes on a step, pause or finish, never per second or rep);
+    the big number and the elapsed/left line are read on focus.
+  - The old runner (`ui/session`, its route and the Progress screen's Start) is kept. A user with v1 results stays on
+    the 5-week plan (D14) and that plan still opens the v1 Progress screen, whose runner does whole sessions (several
+    exercises, logs per side, an end summary) that the per-item panel does not. Retire it once the 5-week plan opens
+    in the v2 home; then `ui/session` and its tests can go.

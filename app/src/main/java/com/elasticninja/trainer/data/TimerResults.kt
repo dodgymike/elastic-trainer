@@ -74,12 +74,18 @@ class TimerResults(
     suspend fun persistRest(exerciseId: String, restSeconds: Int): Boolean =
         repository.saveOverride(selectedProgrammeId(), exerciseId, TimingOverride(restSeconds = restSeconds))
 
+    /** Saves a rep-pace choice as the per-programme override; true once durable. */
+    suspend fun persistPace(exerciseId: String, repSeconds: Double): Boolean =
+        repository.saveOverride(selectedProgrammeId(), exerciseId, TimingOverride(repSeconds = repSeconds))
+
     fun collect(
         scope: CoroutineScope,
         runs: StateFlow<List<CompletedRun>>,
         acknowledge: (String) -> Unit,
         rests: StateFlow<Map<String, Int>>,
         acknowledgeRest: (String, Int) -> Unit,
+        paces: StateFlow<Map<String, Double>>? = null,
+        acknowledgePace: (String, Double) -> Unit = { _, _ -> },
     ) {
         // collectLatest: an acknowledgement (or a new run) restarts the pass with the current pending list.
         scope.launch {
@@ -90,6 +96,11 @@ class TimerResults(
         scope.launch {
             rests.collectLatest { map ->
                 retrying { map.entries.fold(true) { ok, (id, s) -> (persistRest(id, s).also { if (it) acknowledgeRest(id, s) }) && ok } }
+            }
+        }
+        if (paces != null) scope.launch {
+            paces.collectLatest { map ->
+                retrying { map.entries.fold(true) { ok, (id, s) -> (persistPace(id, s).also { if (it) acknowledgePace(id, s) }) && ok } }
             }
         }
     }

@@ -24,6 +24,12 @@ import com.elasticninja.trainer.model.v2.Mode
 import com.elasticninja.trainer.model.v2.Programme
 import com.elasticninja.trainer.model.v2.Week
 import com.elasticninja.trainer.model.v2.how
+import com.elasticninja.trainer.domain.progress.TestScores
+import com.elasticninja.trainer.model.TimingOverride
+import com.elasticninja.trainer.timer.TimerHub
+import com.elasticninja.trainer.timer.TimerState
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.concurrent.atomic.AtomicReference
@@ -61,6 +67,8 @@ interface HomeSource {
     /** "Clear all" (D11): every programme's progress and the v1 results. The UI has already confirmed. */
     suspend fun clearAll(): Boolean
     val writeError: StateFlow<WriteError?>
+    /** Saved rep pace and rest choices (keyed programme:exercise), for rep timers. */
+    suspend fun timingOverrides(): Map<String, TimingOverride> = emptyMap()
 }
 
 /** Production source: the catalog's selection, [com.elasticninja.trainer.data.ProgrammeStore] and the copy asset. */
@@ -85,6 +93,8 @@ class ContainerHomeSource(private val container: AppContainer, context: Context)
         SafetyCopySource(SafetyCopySource.assetReader(app.assets), SafetyPanel.fallback(app.resources)).load()
     }
     override val writeError: StateFlow<WriteError?> get() = container.programmeStore.writeError
+    override suspend fun timingOverrides(): Map<String, TimingOverride> =
+        container.repository.data.filterNotNull().first().user.overrides
 }
 
 sealed interface HomeState {
@@ -160,6 +170,7 @@ class HomeViewModel(
     private val savedState: SavedStateHandle = SavedStateHandle(),
     private val today: () -> LocalDate = { LocalDate.now(ZoneId.systemDefault()) },
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    private val timerStates: StateFlow<TimerState?> = TimerHub.state,
 ) : ViewModel() {
     private val _state = MutableStateFlow<HomeState>(HomeState.Loading)
     val state: StateFlow<HomeState> = _state.asStateFlow()
@@ -167,7 +178,55 @@ class HomeViewModel(
     /** The newest unsaved (programme, progress), or null when everything is saved. */
     private val pending = AtomicReference<Pair<Programme, ProgrammeProgress>?>(null)
 
-    init { reload() }
+    /** The item the open timer was started for; finishing ticks it, as on the page. Main thread only. */
+    private var activeTimer: TimerStartRequest? = null
+
+    init {
+        reload()
+        viewModelScope.launch { timerStates.collect(::onTimerState) }
+    }
+
+    /**
+     * Start timer on the selected day's item at [position]: builds the request (rep doses with the saved pace and
+     * rest) and hands it to [launch], which starts TimerService. Nothing happens for an item without a timer.
+     */
+    fun startTimer(position: Int, launch: (TimerStartRequest) -> Unit) {
+        val u = ui ?: return
+        if (u.selectedDay.items.getOrNull(position)?.timerPlan() == null) return
+        viewModelScope.launch {
+            val overrides = try {
+                withContext(io) { source.timingOverrides() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "overrides unavailable: ${e.javaClass.simpleName}")
+                emptyMap()
+            }
+            val request = TimerStarts.build(u.programme, u.selectedDay, position, u.mode, overrides) ?: return@launch
+            activeTimer = request
+            launch(request)
+        }
+    }
+
+    /** "Save N sec" on a stopped count-up: the score for that week and a tick on the item that was timed. */
+    fun saveTimerTest(seconds: Int) {
+        val a = activeTimer ?: return
+        val key = a.resultKey ?: return
+        val u = ui ?: return
+        if (u.programme.id != a.programmeId) return
+        val day = u.programme.days.firstOrNull { it.index == a.dayIndex } ?: return
+        edit { TestScores.recordTestScore(it, u.programme, day, key, seconds.toDouble(), a.position) }
+    }
+
+    private fun onTimerState(t: TimerState?) {
+        if (t == null) { activeTimer = null; return }
+        val a = activeTimer ?: return
+        if (!t.snapshot.finished || t.snapshot.countUp) return
+        val u = ui ?: return
+        if (u.programme.id != a.programmeId) return
+        val day = u.programme.days.firstOrNull { it.index == a.dayIndex } ?: return
+        edit { DayProgress.setTick(it, day, a.position, true) }
+    }
 
     /** Loads the selection again (e.g. after the programme changed), after saving any queued change. */
     fun reload() {

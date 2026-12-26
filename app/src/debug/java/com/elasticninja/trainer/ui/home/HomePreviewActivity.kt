@@ -22,12 +22,16 @@ import com.elasticninja.trainer.model.v2.Programme
 import com.elasticninja.trainer.model.v2.Week
 import com.elasticninja.trainer.ui.theme.TrainerTheme
 import java.time.LocalDate
+import androidx.compose.runtime.LaunchedEffect
+import com.elasticninja.trainer.timer.TimerService
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 
 /**
  * Debug builds only: the home screen on an INVENTED demo plan held in memory, for committed screenshots
  * (D9: no real programme text in git). `adb shell am start -n com.elasticninja.trainer/.ui.home.HomePreviewActivity
- * [--ez done true]`; `done` shows weeks 1 and 2 done, with today on week 2's rest day.
+ * [--ez done true] [--ei timer N]`; `done` shows weeks 1 and 2 done, with today on week 2's rest day; `timer` starts the
+ * timer for today's item N (0 timed, 1 reps, 3 sets). A run that finishes is filed under the app's selected programme.
  */
 class HomePreviewActivity : ComponentActivity() {
     private val vm: HomeViewModel by viewModels {
@@ -40,7 +44,14 @@ class HomePreviewActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
-        setContent { TrainerTheme { HomeScreen(vm, onSelectionChanged = {}) } }
+        val timerItem = intent.getIntExtra("timer", -1)
+        setContent {
+            TrainerTheme { HomeScreen(vm, onSelectionChanged = {}) }
+            if (timerItem >= 0 && savedInstanceState == null) LaunchedEffect(Unit) {
+                vm.state.first { it is HomeState.Ready }
+                vm.startTimer(timerItem) { r -> TimerService.start(this@HomePreviewActivity, r.title, r.core(), r.programmeId) }
+            }
+        }
     }
 }
 

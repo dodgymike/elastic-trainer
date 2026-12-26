@@ -1,5 +1,7 @@
 package com.elasticninja.trainer.ui.home
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -55,6 +57,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -76,7 +79,9 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.elasticninja.trainer.R
 import com.elasticninja.trainer.model.v2.Mode
+import com.elasticninja.trainer.timer.NotificationPermission
 import com.elasticninja.trainer.timer.TimerHub
+import com.elasticninja.trainer.timer.TimerService
 import com.elasticninja.trainer.ui.theme.TrainerColors
 import com.elasticninja.trainer.ui.theme.TrainerType
 import com.elasticninja.trainer.ui.theme.WeekMarker
@@ -95,6 +100,17 @@ fun HomeScreen(vm: HomeViewModel, onSelectionChanged: () -> Unit) {
     val timer by TimerHub.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     LifecycleResumeEffect(vm) { vm.onResume(); onPauseOrDispose { } }
+    val context = LocalContext.current
+    // Asked once per screen: the timer runs either way, but without it the notification (and its Stop) is hidden.
+    var askedNotifications by rememberSaveable { mutableStateOf(false) }
+    val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    val startTimer: (Int) -> Unit = { position ->
+        if (!askedNotifications && NotificationPermission.shouldRequest(context)) {
+            askedNotifications = true
+            notifications.launch(NotificationPermission.PERMISSION)
+        }
+        vm.startTimer(position) { r -> TimerService.start(context, r.title, r.core(), r.programmeId) }
+    }
 
     val ready = (state as? HomeState.Ready)?.ui
     val failed = stringResource(R.string.home_save_failed)
@@ -127,19 +143,20 @@ fun HomeScreen(vm: HomeViewModel, onSelectionChanged: () -> Unit) {
                     Text(stringResource(R.string.home_unreadable), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
                     Button(onClick = vm::tryAgain, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.home_try_again)) }
                 }
-                is HomeState.Ready -> HomeContent(s.ui, vm, onSelectionChanged)
+                is HomeState.Ready -> HomeContent(s.ui, vm, onSelectionChanged, startTimer)
             }
             // The snackbar sits above the timer panel, so neither hides the other.
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
                 SnackbarHost(snackbar)
-                TimerPanelSlot(timer, Modifier.padding(12.dp))
+                // ET-44 hooks keepScreenOn to the saved setting (default on, D11).
+                TimerPanelSlot(timer, Modifier.padding(12.dp), keepScreenOn = true, onSaveTest = vm::saveTimerTest)
             }
         }
     }
 }
 
 @Composable
-private fun HomeContent(ui: HomeUi, vm: HomeViewModel, onSelectionChanged: () -> Unit) {
+private fun HomeContent(ui: HomeUi, vm: HomeViewModel, onSelectionChanged: () -> Unit, onStartTimer: (Int) -> Unit) {
     val fmt = rememberDayFormat()
     val weekColor = WeekStyle.forWeek(ui.weekIndex + 1).color
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
@@ -177,7 +194,7 @@ private fun HomeContent(ui: HomeUi, vm: HomeViewModel, onSelectionChanged: () ->
             }
         }
         items(ui.items, key = { "item-${ui.selectedDay.index}-${it.position}" }) { row ->
-            ItemCard(ui, row, weekColor, onTick = { vm.setTick(row.position, it) }, onEdit = vm::edit)
+            ItemCard(ui, row, weekColor, onTick = { vm.setTick(row.position, it) }, onEdit = vm::edit, onStartTimer = { onStartTimer(row.position) })
         }
         item(key = "sheet-bottom") {
             Column(Modifier.background(TrainerColors.Surface).padding(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -314,7 +331,7 @@ private fun DoneSection(done: Boolean, onToggle: () -> Unit) {
 }
 
 @Composable
-private fun ItemCard(ui: HomeUi, row: ItemRow, color: Color, onTick: (Boolean) -> Unit, onEdit: ProgressEdit) {
+private fun ItemCard(ui: HomeUi, row: ItemRow, color: Color, onTick: (Boolean) -> Unit, onEdit: ProgressEdit, onStartTimer: () -> Unit) {
     val name = row.text?.name ?: row.item.exerciseKey
     Column(Modifier.background(TrainerColors.Surface).padding(horizontal = 14.dp)) {
         HorizontalDivider(color = TrainerColors.Track)
@@ -334,9 +351,8 @@ private fun ItemCard(ui: HomeUi, row: ItemRow, color: Color, onTick: (Boolean) -
         if (row.exercise != null) {
             Column(Modifier.padding(start = 48.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.exercise.diagramKey?.let { DiagramSlot(it, ui.mode, ui.loaded.poses, name) }
-                // ET-42 wires Start timer to the timer service.
                 DayCardDetailsSlot(ui.programme, ui.selectedDay, row.position, row.item, row.exercise, ui.mode, ui.state,
-                    onStartTimer = {}, onEdit = onEdit)
+                    onStartTimer = onStartTimer, onEdit = onEdit)
             }
         }
     }

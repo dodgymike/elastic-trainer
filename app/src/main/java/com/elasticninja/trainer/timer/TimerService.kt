@@ -71,7 +71,19 @@ object TimerHub {
      */
     val pendingRestOverrides: StateFlow<Map<String, Int>> = restEdits.asStateFlow()
 
+    private val paceEdits = MutableStateFlow<Map<String, Double>>(emptyMap())
+    /** Rep paces to save as exercise overrides, exerciseId to seconds. Same contract: save, then [acknowledgePace]. */
+    val pendingPaceOverrides: StateFlow<Map<String, Double>> = paceEdits.asStateFlow()
+
     internal fun publish(value: TimerState?) { mutable.value = value }
+
+    /** Removes a saved pace choice, unless a newer value for the exercise arrived meanwhile. */
+    fun acknowledgePace(exerciseId: String, repSeconds: Double) =
+        paceEdits.update { if (it[exerciseId] == repSeconds) it - exerciseId else it }
+
+    internal fun paceEdited(edit: PaceEdit?) {
+        if (edit != null) paceEdits.update { it + (edit.exerciseId to edit.repSeconds) }
+    }
 
     /** Removes a stored run. */
     fun acknowledge(runId: String) = results.update { list -> list.filterNot { it.runId == runId } }
@@ -119,6 +131,8 @@ class TimerService : Service() {
         const val ACTION_PREVIOUS = "com.elasticninja.trainer.timer.PREVIOUS"
         const val ACTION_ADJUST_REST = "com.elasticninja.trainer.timer.ADJUST_REST"
         const val EXTRA_REST_DELTA = "restDelta"
+        const val ACTION_ADJUST_PACE = "com.elasticninja.trainer.timer.ADJUST_PACE"
+        const val EXTRA_PACE_STEPS = "paceSteps"
         /** Debuggable builds only: `--ez demo true` starts a "4 × 30 sec" timer, `--es demo reps` a rep run. */
         const val EXTRA_DEMO = "demo"
         const val NOTIFICATION_PERMISSION = "android.permission.POST_NOTIFICATIONS"
@@ -145,6 +159,11 @@ class TimerService : Service() {
         fun previous(context: Context) = send(context, ACTION_PREVIOUS)
         fun adjustRest(context: Context, deltaSeconds: Int) {
             if (TimerHub.acceptsCommands()) context.startService(intent(context, ACTION_ADJUST_REST).putExtra(EXTRA_REST_DELTA, deltaSeconds))
+        }
+
+        /** Moves the rep pace by [steps] x 0.5 s (TimerCore.stepPace). */
+        fun adjustPace(context: Context, steps: Int) {
+            if (TimerHub.acceptsCommands()) context.startService(intent(context, ACTION_ADJUST_PACE).putExtra(EXTRA_PACE_STEPS, steps))
         }
 
         /** True when the activity should request [NOTIFICATION_PERMISSION] (Android 13+). */
@@ -233,6 +252,15 @@ class TimerService : Service() {
                 debugLog("rest ${change.edit}")
                 play(change.cues)
                 TimerHub.restEdited(change.edit)
+                afterCommand(c)
+            } ?: stopSelf(startId)
+            ACTION_ADJUST_PACE -> core?.let { c ->
+                val raw = if (intent.hasExtra(EXTRA_PACE_STEPS)) intent.getIntExtra(EXTRA_PACE_STEPS, 0) else null
+                val steps = TimerCore.paceSteps(raw) ?: return@let
+                val change = c.adjustPace(steps, now())
+                debugLog("pace ${change.edit}")
+                play(change.cues)
+                TimerHub.paceEdited(change.edit)
                 afterCommand(c)
             } ?: stopSelf(startId)
             else -> if (core == null) stopSelf(startId)
@@ -370,7 +398,7 @@ class TimerService : Service() {
     private fun render() {
         val c = core ?: return
         val s = c.snapshot(now())
-        val key = listOf(s.stepIndex, s.stepSecondsLeft, s.countedSeconds.takeIf { s.countUp }, s.running, s.finished, s.rep, s.restSeconds)
+        val key = listOf(s.stepIndex, s.stepSecondsLeft, s.countedSeconds.takeIf { s.countUp }, s.running, s.finished, s.rep, s.restSeconds, s.repSeconds)
         if (key == shownKey) return
         shownKey = key
         TimerHub.publish(TimerState(title, s))
