@@ -52,13 +52,33 @@
 
 - [ ] ET-20 · Upload results to the backend, sending only the keep-list fields — backend, P3
 - [ ] ET-21 · Backend auth and an offline retry queue for unsent sessions — backend, P3
+- [~] BE-3 · Backend: Google sign-in and access tokens — P1, in progress
+  POST /v1/auth/nonce and POST /v1/auth/google as in docs/backend-api.md, tested with generated keys and a fake key server, no real Google accounts. Depends on BE-2.
 - [x] ET-58 · Docs: agree and commit the backend API contract (docs/backend-api.md) — docs, P1
   Contract drafted by the Android session and sent to the backend session over the agent bus 2026-12-26: Google sign-in ID token verified by the backend, backend-issued access and rotating refresh tokens, keep-list-only results upload idempotent on sessionId, account deletion, minimal personal data. Commit once both sides agree.
   _Proof: docs/backend-api.md_
+- [~] BE-5 · Backend: results upload — P1, in progress
+  POST /v1/results, idempotent on (user, resultId), keep-list fields only, with the limits and error rules in docs/backend-api.md. Uses the app's real export JSON as a fixture. Server side of ET-20. Depends on BE-4.
+- [ ] BE-4 · Backend: refresh and logout — P1
+  POST /v1/auth/refresh and /v1/auth/logout with the rotation rule in docs/backend-api.md, one table test per rule plus concurrent refreshes. Depends on BE-3.
 - [ ] ET-57 · Repo: move the Android project into android/ for a monorepo with backend/ — build, P1
   Owner request 2026-12-26: the backend is built by the elastic-trainer-melk session in backend/. Move the Gradle project (app/, gradle/, gradlew*, settings/build.gradle.kts, gradle.properties, keystore.properties.example) into android/ in one atomic commit; update scripts/, CLAUDE.md, README, docs and the handover path logic; tests, release build and the content guard still pass.
+- [ ] BE-6 · Backend: account deletion and the daily clean-up — P1
+  DELETE /v1/me, finishing interrupted deletions, and deleting accounts unused for 24 months. Depends on BE-5.
+- [ ] BE-9 · Backend: certificate, custom domain and DNS for dev — P2
+  api.trainer-dev.elasticninja.com through Terraform, after the owner's yes. Depends on BE-8.
+- [ ] BE-10 · Backend: end-to-end test with the app on the owner's phone — P1
+  One real sign-in, upload and account deletion against dev. Depends on BE-9 and ET-59.
+- [~] BE-2 · Backend: DynamoDB store for users and sign-in records — P1, in progress
+  internal/store: table access, find-or-create user in one transaction, conditional writes, expiry checked in code. Tested against DynamoDB Local. Depends on BE-1.
+- [~] BE-7 · Backend: Terraform service module and dev environment, plan only — P1, in progress
+  infra/modules/service and infra/envs/dev, validated and planned. Nothing is applied. No environment-specific values in git. Depends on BE-6.
 - [ ] ET-59 · App: Google sign-in with Credential Manager and secure token storage — app, P1
   Sign in with Google (serverClientId = the backend Web client ID), exchange the ID token at POST /v1/auth/google, store backend tokens encrypted with an Android Keystore key, excluded from backup; refresh on 401; sign out; delete account. Adds the INTERNET permission (DECISIONS entry). Depends on: ET-58 (the contract task).
+- [ ] BE-8 · Backend: first dev deploy and smoke test — P1
+  Apply the saved dev plan after the owner's yes, then run the smoke test. Depends on BE-7.
+- [~] BE-1 · Backend: Go service skeleton with a health check, running locally — P1, in progress
+  Go module in backend/ with cmd/api (Lambda entry point), cmd/local (plain HTTP server for development) and internal/httpapi. GET /v1/health returns 200. Strict JSON reading, the contract's error format and request logging without bodies or tokens. No AWS resources. Done when the server runs locally, the tests pass and backend/scripts/check-no-secrets.py is clean. See backend/DESIGN.md.
 
 ### EPIC REDESIGN — Redesign from the designer handover
 
