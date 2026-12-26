@@ -17,34 +17,38 @@ object TrainerColors {
     val Surface = Color(0xFFFBFDFE)
     val SurfaceHigh = Color(0xFFD3E0EA)
     val Accent = Color(0xFFD8430F)
-    val Ice = Color(0xFF1C5BB8)
+    val Rest = Color(0xFF1C5BB8)
     val Text = Color(0xFF13283A)
     val TextMuted = Color(0xFF48606F)
-    val Success = Color(0xFF187A43)
-    val Track = Color(0xFFB9CBD8)
+    val Done = Color(0xFF187A43)
+    val Track = Color(0xFFD3E0EA)
     /** Accent darkened to the week-4 orange so white labels on it reach 4.5:1. */
-    val AccentFill = Color(0xFFC23C0D)
-    val Navy = Color(0xFF13283A)
-    val Outline = Color(0xFF7F97A7)
+    val AccentFill get() = Week4
+    val OnAccent = Color.White
+    val Week1 = Color(0xFF187A43)
+    val Week2 = Color(0xFF1C5BB8)
+    val Week3 = Color(0xFF15191D)
+    val Week4 = Color(0xFFC23C0D)
+    val Outline = Color(0xFF5F7888)
 }
 
 private val Scheme = lightColorScheme(
     primary = TrainerColors.AccentFill,
-    onPrimary = Color.White,
+    onPrimary = TrainerColors.OnAccent,
     primaryContainer = TrainerColors.AccentFill,
-    onPrimaryContainer = Color.White,
-    secondary = TrainerColors.Navy,
+    onPrimaryContainer = TrainerColors.OnAccent,
+    secondary = TrainerColors.Text,
     onSecondary = Color.White,
     secondaryContainer = TrainerColors.SurfaceHigh,
     onSecondaryContainer = TrainerColors.Text,
-    tertiary = TrainerColors.Success,
+    tertiary = TrainerColors.Done,
     onTertiary = Color.White,
     tertiaryContainer = TrainerColors.SurfaceHigh,
     onTertiaryContainer = TrainerColors.Text,
     surfaceTint = Color.Transparent,
     inverseSurface = TrainerColors.Text,
     inverseOnSurface = TrainerColors.Background,
-    inversePrimary = TrainerColors.Accent,
+    inversePrimary = Color(0xFFFFB59A),
     outlineVariant = TrainerColors.Track,
     background = TrainerColors.Background,
     onBackground = TrainerColors.Text,
@@ -55,8 +59,8 @@ private val Scheme = lightColorScheme(
     surfaceContainerLowest = TrainerColors.Surface,
     surfaceContainerLow = TrainerColors.Surface,
     surfaceContainer = TrainerColors.Surface,
-    surfaceContainerHigh = TrainerColors.SurfaceHigh,
-    surfaceContainerHighest = TrainerColors.SurfaceHigh,
+    surfaceContainerHigh = TrainerColors.Surface,
+    surfaceContainerHighest = TrainerColors.Surface,
     outline = TrainerColors.Outline,
 )
 

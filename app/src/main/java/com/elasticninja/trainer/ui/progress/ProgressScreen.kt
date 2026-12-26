@@ -67,6 +67,7 @@ import com.elasticninja.trainer.data.SessionProgress
 import com.elasticninja.trainer.data.WeekProgress
 import com.elasticninja.trainer.ui.SaveErrorEffect
 import com.elasticninja.trainer.ui.theme.TrainerColors
+import com.elasticninja.trainer.ui.theme.WeekMarker
 import com.elasticninja.trainer.ui.theme.TrainerType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -297,6 +298,8 @@ private fun Stat(value: String, label: String, modifier: Modifier) {
 private fun WeekHeader(week: WeekProgress, current: Boolean, totalWeeks: Int) {
     val doneCount = week.sessions.count { it.done }
     Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        WeekMarker(week.week, filled = doneCount == week.sessions.size && week.sessions.isNotEmpty(), size = 22.dp)
+        Spacer(Modifier.width(8.dp))
         Text(
             "Week ${week.week} of $totalWeeks",
             style = MaterialTheme.typography.titleLarge,
@@ -333,7 +336,7 @@ private fun SessionRow(sp: SessionProgress, current: Boolean, onClick: () -> Uni
             }
             Spacer(Modifier.width(12.dp))
             when {
-                sp.done -> Icon(Icons.Filled.CheckCircle, contentDescription = "Done", tint = TrainerColors.Success,
+                sp.done -> Icon(Icons.Filled.CheckCircle, contentDescription = "Done", tint = TrainerColors.Done,
                     modifier = Modifier.size(32.dp))
                 sp.isNext -> Badge("Next", TrainerColors.AccentFill)
             }

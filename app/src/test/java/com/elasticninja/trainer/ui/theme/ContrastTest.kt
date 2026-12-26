@@ -25,17 +25,26 @@ class ContrastTest {
     @Test fun buttonsMeetAa() {
         assertAa("white/accent (large bold only)", Color.White, TrainerColors.Accent, 3.0)
         assertAa("white/accentFill", Color.White, TrainerColors.AccentFill)
-        assertAa("white/navy", Color.White, TrainerColors.Navy)
+        assertAa("white/navy", Color.White, TrainerColors.Text)
     }
 
     @Test fun coloursUsedAsTextMeetLargeTextAa() {
-        for ((n, c) in listOf("accent" to TrainerColors.Accent, "ice" to TrainerColors.Ice, "success" to TrainerColors.Success)) {
+        for ((n, c) in listOf("accent" to TrainerColors.Accent, "rest" to TrainerColors.Rest, "done" to TrainerColors.Done)) {
             assertAa("$n/background", c, TrainerColors.Background, 3.0)
             assertAa("$n/card", c, TrainerColors.Surface, 3.0)
         }
     }
 
+    @Test fun extraContrastPairs() {
+        assertAa("accentFill/dialog", TrainerColors.AccentFill, TrainerColors.Surface)
+        assertAa("accentFill/background", TrainerColors.AccentFill, TrainerColors.Background)
+        assertAa("muted/shade", TrainerColors.TextMuted, TrainerColors.SurfaceHigh)
+        assertAa("done icon/shade", TrainerColors.Done, TrainerColors.SurfaceHigh, 3.0)
+        assertAa("accent fill vs track", TrainerColors.Accent, TrainerColors.Track, 3.0)
+        assertAa("outline/background", TrainerColors.Outline, TrainerColors.Background, 3.0)
+    }
+
     @Test fun weekColoursAreVisibleOnCards() {
-        for (w in 1..4) assertAa("week$w/card", WeekStyle.forWeek(w).color, TrainerColors.Surface, 3.0)
+        for (w in 1..5) assertAa("week$w/card", WeekStyle.forWeek(w).color, TrainerColors.Surface, 3.0)
     }
 }
