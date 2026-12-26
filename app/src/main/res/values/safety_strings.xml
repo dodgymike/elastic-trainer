@@ -9,4 +9,13 @@
     <string name="safety_fallback_not_treatment">This app is not medical advice or treatment.</string>
     <string name="safety_fallback_not_logged">Not logged</string>
     <string name="safety_generic_stop">High score logged. Stop and rest; seek professional advice if it persists.</string>
+    <!-- Pain log card: generic labels; area names come only from the generated copy at runtime. -->
+    <string name="pain_log_title">Pain today</string>
+    <string name="pain_area_fallback">Area %1$d, 0–10</string>
+    <string name="pain_previous_day">Previous day: %1$s</string>
+    <string name="pain_score_option">%1$s: %2$s</string>
+    <string name="pain_note_label">Notes</string>
+    <string name="pain_note_count">%1$d of %2$d characters</string>
+    <string name="pain_advice_stop">Stop</string>
+    <string name="pain_advice_caution">Ease off</string>
 </resources>
