@@ -1,6 +1,7 @@
 package com.elasticninja.trainer.timer
 
 import com.elasticninja.trainer.engine.Step
+import com.elasticninja.trainer.engine.StepKind
 import com.elasticninja.trainer.engine.TimerPlan
 
 /** Sound/vibration cues. Each fires at most once per run, however late or sparse the ticks are. */
@@ -10,6 +11,10 @@ sealed interface TimerCue {
     /** A new step began; only the step actually reached is announced, never skipped ones. */
     data class StepChange(val stepIndex: Int, val isWork: Boolean) : TimerCue
     data object Finished : TimerCue
+    /** A rep was just completed (engine core only); the voice says it via [Speak]. */
+    data class Rep(val rep: Int, val of: Int) : TimerCue
+    /** A line for the voice, from audio/SpeechScript; [flush] drops anything still queued. */
+    data class Speak(val text: String, val flush: Boolean) : TimerCue
 }
 
 /** What the timer shows at one instant. [stepLabel] is null and [countUp] true for a count-up plan. */
@@ -29,6 +34,20 @@ data class TimerSnapshot(
     val testKey: String? = null,
     /** Count-up only: stopped or finished with at least one whole second counted. */
     val canSave: Boolean = false,
+    /** What the step is for; the lock-screen text is built from this, never from [stepLabel]. */
+    val stepKind: StepKind? = null,
+    /** Work step (or rep set) n of m, for "n of m" text; 0 when not counted. */
+    val setNumber: Int = 0,
+    val totalSets: Int = 0,
+    /** Reps done in this set and the target; 0 for timed steps. */
+    val rep: Int = 0,
+    val targetReps: Int = 0,
+    /** Engine core only: the current plan item, its exercise and its rest (adjustable live). */
+    val itemIndex: Int = 0,
+    val itemCount: Int = 0,
+    val exerciseId: String? = null,
+    val restSeconds: Int = 0,
+    val restAdjustable: Boolean = false,
 )
 
 /**
@@ -37,6 +56,10 @@ data class TimerSnapshot(
  */
 class StepClock(val plan: TimerPlan) : TimerCore {
     private val steps: List<Step> = (plan as? TimerPlan.Steps)?.steps ?: emptyList()
+    private val workOrdinals: IntArray = run {
+        var n = 0
+        IntArray(steps.size) { i -> if (steps[i].isWork) ++n else n }
+    }
     private val stepEndsMs: LongArray = run {
         var acc = 0L
         LongArray(steps.size) { i -> acc += steps[i].seconds.coerceAtLeast(0) * 1000L; acc }
@@ -164,6 +187,9 @@ class StepClock(val plan: TimerPlan) : TimerCore {
             countUp = plan is TimerPlan.CountUp,
             testKey = (plan as? TimerPlan.CountUp)?.testKey,
             canSave = plan is TimerPlan.CountUp && !(isRunning && !done) && t >= 1000,
+            stepKind = step?.kind,
+            setNumber = if (step?.isWork == true) workOrdinals[k] else 0,
+            totalSets = workOrdinals.lastOrNull() ?: 0,
         )
     }
 

@@ -3,6 +3,9 @@ package com.elasticninja.trainer.audio
 import com.elasticninja.trainer.engine.EngineEvent
 import com.elasticninja.trainer.engine.PlanItem
 import com.elasticninja.trainer.engine.SessionEngine
+import com.elasticninja.trainer.engine.DosePlanner
+import com.elasticninja.trainer.engine.StepCompiler
+import com.elasticninja.trainer.engine.TimerPlan
 import com.elasticninja.trainer.model.Exercise
 import com.elasticninja.trainer.model.ExerciseKind
 import org.junit.Assert.assertEquals
@@ -95,5 +98,36 @@ class SpeechCuesTest {
         val three = r.cues.utterances(r.engine.tick(17_000), r.engine.state).single()
         assertEquals("3", three.text)
         assertTrue(three.flush)
+    }
+
+    /** Speech for a compiled designer plan, one skip per step (readyMs = 0, as the timer runs it). */
+    private fun compiledLines(dose: String): List<String> {
+        val ex = Exercise(id = "calf", name = "Calf", howTo = "", kind = ExerciseKind.HOLD)
+        val plan = StepCompiler.compile(ex, DosePlanner.plan("calf", dose) as TimerPlan.Steps)
+        val engine = SessionEngine(plan, readyMs = 0)
+        val cues = SpeechCues()
+        val out = cues.utterances(engine.start(0), engine.state).map { it.text }.toMutableList()
+        repeat(20) { out += cues.utterances(engine.skip(0), engine.state).map { it.text } }
+        return out
+    }
+
+    @Test fun compiledStepsSpeakGetReadyAndSwitchSidesAsSuch() {
+        assertEquals(
+            listOf(
+                "Get ready.", "Calf. Set 1 of 2, first side.", "Switch sides.", "Calf. Set 1 of 2, second side.",
+                "Rest. Next: set 2 of 2, first side.", "Go.", "Switch sides.", "Calf. Set 2 of 2, second side.",
+            ),
+            compiledLines("2 × 30 sec each"),
+        )
+    }
+
+    @Test fun compiledEasyStepsAreNotSpokenAsHold() {
+        val lines = compiledLines("2 × 30 sec, 30 sec easy")
+        assertEquals(listOf("Get ready.", "Calf. Hard 1 of 2.", "Easy 1 of 2.", "Calf. Hard 2 of 2.", "Easy 2 of 2."), lines)
+        assertTrue(lines.none { "Hold" in it })
+    }
+
+    @Test fun compiledSingleStepNamesTheExercise() {
+        assertEquals(listOf("Calf. Go."), compiledLines("30 sec"))
     }
 }

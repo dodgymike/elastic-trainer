@@ -4,6 +4,7 @@ import com.elasticninja.trainer.engine.EngineEvent
 import com.elasticninja.trainer.engine.EngineState
 import com.elasticninja.trainer.engine.Phase
 import com.elasticninja.trainer.engine.PlanItem
+import com.elasticninja.trainer.engine.StepKind
 import com.elasticninja.trainer.model.ExerciseKind
 
 /** A line to speak; [flush] drops anything still queued so counts never lag behind. */
@@ -29,8 +30,8 @@ object SpeechScript {
 
     private fun phaseStarted(e: EngineEvent.PhaseStarted): Utterance? = when (e.phase) {
         Phase.READY -> Utterance(e.item?.let(::readyLine) ?: "Get ready.", flush = true)
-        Phase.WORK -> e.item?.let { Utterance(workLine(it, e.setNumber), flush = true) }
-        Phase.REST -> Utterance("Rest.", flush = false)
+        Phase.WORK -> e.item?.let { Utterance(if (it.stepKind != null) stepLine(it) else workLine(it, e.setNumber), flush = true) }
+        Phase.REST -> Utterance(e.item?.takeIf { it.restLabel != null }?.let { stepRestLine(it, null) } ?: "Rest.", flush = false)
         Phase.DONE -> null
     }
 
@@ -42,7 +43,42 @@ object SpeechScript {
     fun readyLine(item: PlanItem): String = "Get ready. ${workLine(item, 1)}"
 
     /** Short cue at the start of a set that was already announced. */
-    fun goLine(item: PlanItem): String = if (item.exercise.kind == ExerciseKind.HOLD) "Hold." else "Go."
+    fun goLine(item: PlanItem): String = when {
+        item.stepKind?.isWork == false -> stepLine(item)
+        item.stepKind != null -> "Go."  // a compiled step may be an interval, not a hold
+        item.exercise.kind == ExerciseKind.HOLD -> "Hold."
+        else -> "Go."
+    }
+
+    /** Spoken when the run's closing cue plays in the timer service. */
+    const val DONE_LINE = "Done."
+
+    /** A compiled timer step: non-work steps say their kind ("Get ready.", "Easy 1 of 3."); work names the exercise. */
+    fun stepLine(item: PlanItem): String {
+        val label = item.label?.trim()?.takeIf { it.isNotEmpty() }
+        return when {
+            item.stepKind?.isWork == false -> "${label ?: kindWord(item.stepKind)}."
+            label == null -> "${item.exercise.name}."
+            else -> "${item.exercise.name}. $label."
+        }
+    }
+
+    /** The compiled rest after [item]: "Switch sides." or "Easy …" as such; only a real Rest names what is next. */
+    fun stepRestLine(item: PlanItem, next: PlanItem?): String {
+        val kind = item.restKind ?: StepKind.REST
+        val label = item.restLabel?.trim()?.takeIf { it.isNotEmpty() }
+        if (kind != StepKind.REST) return "${label ?: kindWord(kind)}."
+        val nextLabel = next?.label?.trim()?.takeIf { it.isNotEmpty() && next.stepKind?.isWork != false }
+        return nextLabel?.let { "Rest. Next: ${it.replaceFirstChar(Char::lowercase)}." } ?: "Rest."
+    }
+
+    private fun kindWord(kind: StepKind?): String = when (kind) {
+        StepKind.GET_READY -> "Get ready"
+        StepKind.SWITCH -> "Switch sides"
+        StepKind.EASY -> "Easy"
+        StepKind.REST, null -> "Rest"
+        StepKind.WORK -> "Go"
+    }
 
     /** Spoken at REST start: what comes next, so it is not cut off by the first rep. */
     fun restLine(next: PlanItem, setNumber: Int, switchSides: Boolean): String {
@@ -118,7 +154,12 @@ class SpeechCues {
             val item = s.item
             val sameItem = s.setNumber < s.totalSets
             val next = if (sameItem) item else s.nextItem
-            if (item == null || next == null) {
+            if (item?.restLabel != null) {
+                // A compiled rest: only "Rest. Next: …" announces the next step ahead.
+                val line = SpeechScript.stepRestLine(item, s.nextItem)
+                announced = if (line.startsWith("Rest. Next:")) s.itemIndex + 1 to 1 else null
+                Utterance(line, flush = false)
+            } else if (item == null || next == null) {
                 announced = null
                 SpeechScript.forEvent(e)
             } else {
