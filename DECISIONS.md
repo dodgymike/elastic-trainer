@@ -133,8 +133,10 @@ Numbered, dated, append-only.
   FLAG_DEBUGGABLE, so no BuildConfig is needed). The advice banner is not a live region: when stop advice
   appears, TalkBack hears only a generic "Stop for today. Check the advice.", never an area or score;
   the full advice is read only when the user moves focus to it. Stored pain entries are cleaned on load
-  (scores clamped to 0-10, negatives dropped, note capped at 1000 without splitting a surrogate pair) and
-  days not in the programme are dropped.
+  (scores clamped to 0-10, negatives dropped, note capped at 1000 without splitting a surrogate pair); entries
+  for days the programme no longer has are kept, as done days and weights are, so a shortened re-import never
+  deletes notes. The note field asks the keyboard not to learn from it (IME_FLAG_NO_PERSONALIZED_LEARNING,
+  autocorrect off).
   - Amended (ET-52, 2026-12-26): "Clear all" now follows the page's "clear everything". It removes every tick,
     score, note and saved result: v2 progress files are deleted (so the v2 start date is blank again, as on the
     page) and user.json loses its results and gets today as its start date. The event date and the pace/rest

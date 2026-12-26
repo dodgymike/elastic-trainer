@@ -12,7 +12,6 @@
     <!-- Pain log card: generic labels; area names come only from the generated copy at runtime. -->
     <string name="pain_log_title">Pain today</string>
     <string name="pain_score_hint">0 = none, 10 = worst</string>
-    <string name="pain_area_fallback">Area %1$d, 0–10</string>
     <string name="pain_area_short">Area %1$d</string>
     <string name="pain_previous_day">Day %1$d: %2$s</string>
     <string name="pain_not_logged_inline">not logged</string>

@@ -44,9 +44,9 @@ object PainLog {
 
     internal fun isEmpty(e: PainEntry) = e.area1 == null && e.area2 == null && e.note.isEmpty()
 
-    /** Cleans every entry and drops empty ones and days not in [days] (stored progress after a programme change). */
-    internal fun cleanAll(pain: Map<Int, PainEntry>, days: Set<Int>): Map<Int, PainEntry> =
-        pain.filterKeys { it in days }.mapValues { clean(it.value) }.filterValues { !isEmpty(it) }
+    /** Cleans every stored entry and drops empty ones. Days outside the programme are kept: notes are user data. */
+    internal fun cleanAll(pain: Map<Int, PainEntry>): Map<Int, PainEntry> =
+        pain.mapValues { clean(it.value) }.filterValues { !isEmpty(it) }
 
     /** Caps at [MAX_NOTE_CHARS] UTF-16 units without splitting a surrogate pair. */
     fun capNote(note: String): String {

@@ -27,7 +27,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.platform.InterceptPlatformTextInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.PlatformTextInputMethodRequest
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -71,7 +79,6 @@ fun PainLogCard(
     dayIndex: Int? = null,
 ) {
     val current = entry ?: PainEntry()
-    val labels = (0..1).map { i -> copy?.areas?.getOrNull(i)?.logLabel ?: stringResource(R.string.pain_area_fallback, i + 1) }
     val names = (0..1).map { i -> copy?.areas?.getOrNull(i)?.label ?: stringResource(R.string.pain_area_short, i + 1) }
     val prevDay = dayIndex?.takeIf { it > 0 } // 1-based number of the previous day equals this day's index
     Surface(modifier, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface,
@@ -83,8 +90,8 @@ fun PainLogCard(
                 Text(stringResource(R.string.pain_score_hint), style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            ScorePicker(labels[0], names[0], current.area1, prevDay, previous?.area1) { onChange(current.copy(area1 = it)) }
-            ScorePicker(labels[1], names[1], current.area2, prevDay, previous?.area2) { onChange(current.copy(area2 = it)) }
+            ScorePicker(names[0], current.area1, prevDay, previous?.area1) { onChange(current.copy(area1 = it)) }
+            ScorePicker(names[1], current.area2, prevDay, previous?.area2) { onChange(current.copy(area2 = it)) }
             NoteField(current.note) { onChange(current.copy(note = it)) }
         }
     }
@@ -92,8 +99,9 @@ fun PainLogCard(
 
 @Composable
 private fun NoteField(note: String, onNote: (String) -> Unit) {
-    var cut by remember { mutableStateOf(false) }
+    var cut by rememberSaveable { mutableStateOf(false) }
     val left = PainLog.MAX_NOTE_CHARS - note.length
+    NoPersonalisedLearning {
     OutlinedTextField(
         value = note,
         onValueChange = {
@@ -110,29 +118,58 @@ private fun NoteField(note: String, onNote: (String) -> Unit) {
             )
             Text(parts.joinToString(" "))
         },
-        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, autoCorrectEnabled = false),
         minLines = 2,
         modifier = Modifier.fillMaxWidth(),
+    )
+    }
+}
+
+/** Sets IME_FLAG_NO_PERSONALIZED_LEARNING on text fields inside, so the keyboard does not learn from notes (D16). */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun NoPersonalisedLearning(content: @Composable () -> Unit) {
+    InterceptPlatformTextInput(
+        interceptor = { request, next ->
+            next.startInputMethod(object : PlatformTextInputMethodRequest {
+                override fun createInputConnection(outAttributes: EditorInfo): InputConnection {
+                    val ic = request.createInputConnection(outAttributes)
+                    outAttributes.imeOptions = outAttributes.imeOptions or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+                    return ic
+                }
+            })
+        },
+        content = content,
     )
 }
 
 private val CELL = 48.dp
 private val GAP = 6.dp
+/** Room beside the widest number for the 16dp check and a little padding. */
+private val CHECK_ROOM = 20.dp
 
 /** Columns of at least [CELL] wide that fit [width] with [GAP] between them. */
 internal fun gridColumns(width: Dp, cell: Dp = CELL, gap: Dp = GAP): Int = ((width + gap) / (cell + gap)).toInt().coerceAtLeast(1)
 
 @Composable
-private fun ScorePicker(label: String, name: String, value: Int?, prevDay: Int?, previous: Int?, onPick: (Int?) -> Unit) {
+private fun ScorePicker(name: String, value: Int?, prevDay: Int?, previous: Int?, onPick: (Int?) -> Unit) {
+    // Cells fit a selected "10" with its check at any font scale.
+    val measurer = rememberTextMeasurer()
+    val style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+    val density = LocalDensity.current
+    val cell = remember(style, density) {
+        val w = with(density) { measurer.measure("10", style).size.width.toDp() }
+        maxOf(CELL, w + CHECK_ROOM)
+    }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(label, style = MaterialTheme.typography.titleSmall)
+        Text(name, style = MaterialTheme.typography.titleSmall)
         if (prevDay != null) {
             Text(stringResource(R.string.pain_previous_day, prevDay, previous?.toString() ?: stringResource(R.string.pain_not_logged_inline)),
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(GAP)) {
             BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val cols = gridColumns(maxWidth)
+                val cols = gridColumns(maxWidth, cell)
                 Column(verticalArrangement = Arrangement.spacedBy(GAP)) {
                     for (row in PainLog.SCORES.chunked(cols)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(GAP)) {
@@ -171,7 +208,7 @@ private fun ScoreOption(text: String, selected: Boolean, description: String, mo
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (selected) Icon(Icons.Filled.Check, contentDescription = null, tint = fg, modifier = Modifier.size(16.dp))
-        Text(text, color = fg, textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium, softWrap = false,
+        Text(text, color = fg, textAlign = TextAlign.Center, style = MaterialTheme.typography.titleLarge, softWrap = false,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
     }
 }

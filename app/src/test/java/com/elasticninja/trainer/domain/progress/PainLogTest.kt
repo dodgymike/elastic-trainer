@@ -133,16 +133,18 @@ class PainLogTest {
         for (k in listOf(marker, "pain", "area1", "area2", "note")) assertFalse(k, after.contains(k))
     }
 
-    // Security L2: stored progress bypasses setPain, so the load path cleans it too.
-    @Test fun loadCleansStoredPainAndDropsOrphanDays() {
+    // Security L2: stored progress bypasses setPain, so the load path cleans it too. Days the programme no longer
+    // has keep their notes (a shortened re-import must not delete user data).
+    @Test fun loadCleansStoredPainAndKeepsDaysOutsideTheProgramme() {
         val p = Programme("fx", "T", listOf(Week("W1", days = listOf(
             Day(0, "D0", 10, false, listOf(Item("a", "1"))), Day(1, "D1", 10, false, listOf(Item("a", "1")))))),
             mapOf("a" to Exercise("a", "k", "A", "x")))
         val stored = ProgressState("fx", pain = mapOf(
-            0 to PainEntry(12, -1, "n".repeat(1500)), 1 to PainEntry(-2, null, ""), 9 to PainEntry(4, 4, "orphan")))
+            0 to PainEntry(12, -1, "n".repeat(1500)), 1 to PainEntry(-2, null, ""), 9 to PainEntry(4, 11, "o".repeat(1500))))
         val root = AppJson.parseToJsonElement(ProgressCodec.encode(p, ProgrammeProgress(stored))) as kotlinx.serialization.json.JsonObject
         val loaded = ProgressCodec.decode(root, p).state
-        assertEquals(setOf(0), loaded.pain.keys)
+        assertEquals(setOf(0, 9), loaded.pain.keys)
         assertEquals(PainEntry(10, null, "n".repeat(PainLog.MAX_NOTE_CHARS)), loaded.pain[0])
+        assertEquals(PainEntry(4, 10, "o".repeat(PainLog.MAX_NOTE_CHARS)), loaded.pain[9])
     }
 }

@@ -38,8 +38,9 @@ import com.elasticninja.trainer.ui.theme.TrainerColors
 /**
  * The day card's advice (the page's status alert above the exercises). It warns, never blocks; hidden when [lines]
  * is empty. Not a live region (D16): when stop advice appears, TalkBack hears only a generic sentence, never an
- * area or score. Call it on every composition (even with no lines) so it can tell when stop advice is new.
- * Place it where its height changes do not move [PainLogCard]'s pickers.
+ * area or score. It also announces on first show when a stop line already exists. Call it on every composition
+ * (even with no lines) so it can tell when stop advice is new, and key it by day index (`key(day.index) { ... }`)
+ * so one day's state never carries to another. Place it where its height changes do not move the pickers.
  */
 @Composable
 fun PainAdviceBanner(lines: List<PainAdviceLine>, modifier: Modifier = Modifier) {
