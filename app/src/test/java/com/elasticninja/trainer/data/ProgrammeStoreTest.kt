@@ -295,6 +295,20 @@ class ProgrammeStoreTest {
         assertEquals(full, store().load(programme()).state)
     }
 
+    @Test fun loadOutcomeReportsUnreadableThenSetAside() = runTest {
+        store().save(programme(), ProgrammeProgress(full))
+        val ops = object : FileOps by RealFileOps {
+            override fun readText(file: File): String = throw java.io.IOException("busy")
+        }
+        val s = store(ops)
+        assertEquals(ProgrammeStore.LoadStatus.OK, store().loadOutcome(programme()).status)
+        val outcomes = (1..3).map { s.loadOutcome(programme()) }
+        assertEquals(listOf(ProgrammeStore.LoadStatus.UNREADABLE, ProgrammeStore.LoadStatus.UNREADABLE, ProgrammeStore.LoadStatus.SET_ASIDE),
+            outcomes.map { it.status })
+        assertEquals(ProgressState(programmeId = "d28"), outcomes.last().progress.state)
+        assertTrue(quarantine.list()!!.any { it.startsWith("progress-d28.json.corrupt-") })
+    }
+
     @Test fun anOversizeFileIsQuarantinedUnread() = runTest {
         dir.mkdirs()
         File(dir, "progress-d28.json").writeText("{\"state\":{\"startDate\":\"" + "x".repeat(300 * 1024) + "\"}}")

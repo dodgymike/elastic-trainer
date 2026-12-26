@@ -11,6 +11,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberCoroutineScope
+import android.content.Context
+import androidx.lifecycle.createSavedStateHandle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -27,13 +31,20 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.elasticninja.trainer.AppContainer
 import com.elasticninja.trainer.audio.Speaker
+import com.elasticninja.trainer.ui.home.ContainerHomeSource
+import com.elasticninja.trainer.ui.home.HomeScreen
+import com.elasticninja.trainer.ui.home.HomeViewModel
 import com.elasticninja.trainer.ui.progress.ProgressScreen
 import com.elasticninja.trainer.ui.progress.ProgressViewModel
 import com.elasticninja.trainer.ui.session.SessionScreen
 import com.elasticninja.trainer.ui.session.SessionViewModel
 import com.elasticninja.trainer.ui.theme.TrainerColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 object Routes {
+    const val HOME = "home"
     const val PROGRESS = "progress"
     const val SESSION = "session/{sessionId}"
     fun session(id: String) = "session/${android.net.Uri.encode(id)}"
@@ -53,15 +64,38 @@ fun TrainerApp(container: AppContainer) {
                     Text("Loading your programme…", style = MaterialTheme.typography.titleLarge)
                 }
             }
-            else -> AppNavHost(container)
+            else -> {
+                // Home is the start for the v2 designer programme; the 5-week plan keeps the v1 screens.
+                val context = LocalContext.current
+                val start by produceState<String?>(null, container) { value = startRoute(container, context) }
+                when (val s = start) {
+                    null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = TrainerColors.Accent) }
+                    else -> AppNavHost(container, s)
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun AppNavHost(container: AppContainer) {
+private fun AppNavHost(container: AppContainer, startDestination: String) {
     val nav = rememberNavController()
-    NavHost(navController = nav, startDestination = Routes.PROGRESS) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    // The selection changed (or turned out not to be the designer programme): start again on the right screen.
+    val onSelectionChanged: () -> Unit = {
+        scope.launch {
+            val route = startRoute(container, context)
+            nav.navigate(route) { popUpTo(nav.graph.id) { inclusive = true }; launchSingleTop = true }
+        }
+    }
+    NavHost(navController = nav, startDestination = startDestination) {
+        composable(Routes.HOME) {
+            val vm: HomeViewModel = viewModel(factory = viewModelFactory {
+                initializer { HomeViewModel(ContainerHomeSource(container, context), createSavedStateHandle()) }
+            })
+            HomeScreen(vm, onSelectionChanged = onSelectionChanged)
+        }
         composable(Routes.PROGRESS) {
             val vm: ProgressViewModel = viewModel(factory = viewModelFactory {
                 initializer { ProgressViewModel(container.repository, container.todayEpochDay) }
@@ -82,6 +116,12 @@ private fun AppNavHost(container: AppContainer) {
             })
         }
     }
+}
+
+/** Home for the v2 designer programme, else the v1 progress screen; v1 when the selection can't be read. */
+private suspend fun startRoute(container: AppContainer, context: Context): String = withContext(Dispatchers.IO) {
+    val designer = runCatching { ContainerHomeSource(container, context).selectedDesigner() }.getOrNull()
+    if (designer != null) Routes.HOME else Routes.PROGRESS
 }
 
 @Composable

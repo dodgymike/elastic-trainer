@@ -1,0 +1,80 @@
+package com.elasticninja.trainer.ui.home
+
+import android.graphics.Color
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.elasticninja.trainer.data.ProgrammeProgress
+import com.elasticninja.trainer.data.WriteError
+import com.elasticninja.trainer.data.handover.LoadedProgramme
+import com.elasticninja.trainer.domain.progress.ProgressState
+import com.elasticninja.trainer.domain.safety.SafetyCopy
+import com.elasticninja.trainer.domain.safety.SafetyPanel
+import com.elasticninja.trainer.model.v2.Day
+import com.elasticninja.trainer.model.v2.Exercise
+import com.elasticninja.trainer.model.v2.Item
+import com.elasticninja.trainer.model.v2.Programme
+import com.elasticninja.trainer.model.v2.Week
+import com.elasticninja.trainer.ui.theme.TrainerTheme
+import java.time.LocalDate
+import kotlinx.coroutines.flow.MutableStateFlow
+
+/**
+ * Debug builds only: the home screen on an INVENTED demo plan held in memory, for committed screenshots
+ * (D9: no real programme text in git). `adb shell am start -n com.elasticninja.trainer/.ui.home.HomePreviewActivity
+ * [--ez done true]`; `done` shows weeks 1 and 2 done, with today on week 2's rest day.
+ */
+class HomePreviewActivity : ComponentActivity() {
+    private val vm: HomeViewModel by viewModels {
+        viewModelFactory { initializer { HomeViewModel(DemoSource(intent.getBooleanExtra("done", false), SafetyPanel.fallback(resources))) } }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+        )
+        super.onCreate(savedInstanceState)
+        setContent { TrainerTheme { HomeScreen(vm, onSelectionChanged = {}) } }
+    }
+}
+
+/** Today is day 3 of week 1 with days 1 and 2 done; with [weeksDone], today is day 14 and days 1 to 14 are done. */
+private class DemoSource(weeksDone: Boolean, private val panel: SafetyPanel) : HomeSource {
+    private val names = listOf("Easy start", "Build up", "Steady", "Last week")
+    private val exercises = listOf(
+        Exercise("march", "warm", "March in place", "Demo how-to."),
+        Exercise("wallpush", "strength", "Wall push", "Demo how-to.", gymName = "Chest press"),
+        Exercise("stepup", "strength", "Step-ups", "Demo how-to.", gymName = "Box step-ups"),
+        Exercise("hold", "core", "Front hold", "Demo how-to."),
+        Exercise("reach", "cool", "Easy reach", "Demo how-to."),
+    ).associate { it.key to it.copy(diagramKey = it.key) }
+    private val programme = Programme(
+        id = "demo-plan", title = "Demo plan",
+        weeks = (0 until 4).map { w ->
+            Week(names[w], text = "Demo text for week ${w + 1}.", days = (0 until 7).map { d ->
+                val rest = d == 6
+                Day(w * 7 + d, if (rest) "Rest" else "Demo day ${d + 1}", if (rest) 0 else 20 + w, rest,
+                    if (rest) listOf(Item("reach", "5 min"))
+                    else listOf(Item("march", "4 min"), Item("wallpush", "3 × 10"), Item("stepup", "3 × 30 sec each"), Item("hold", "4 × 30 sec"), Item("reach", "3 min")))
+            })
+        },
+        exercises = exercises,
+    )
+    private var stored = ProgrammeProgress(
+        if (weeksDone) ProgressState(programme.id, done = (0..13).toSet()).withStart(LocalDate.now().minusDays(13))
+        else ProgressState(programme.id, done = setOf(0, 1), ticks = mapOf(2 to setOf(0))).withStart(LocalDate.now().minusDays(2)),
+    )
+
+    override suspend fun selectedDesigner() = LoadedProgramme(programme, null)
+    override suspend fun load(programme: Programme): LoadResult = LoadResult.Ok(stored)
+    override suspend fun save(programme: Programme, progress: ProgrammeProgress): Boolean { stored = progress; return true }
+    override suspend fun safetyCopy() = SafetyCopy(null, panel)
+    override suspend fun clearAll(): Boolean { stored = ProgrammeProgress(ProgressState(programme.id)); return true }
+    override val writeError = MutableStateFlow<WriteError?>(null)
+}
