@@ -392,4 +392,20 @@ class SessionEngineTest {
         assertEquals(listOf(Countdown(2)), e.tick(9_000))
         assertEquals(listOf(Countdown(1)), e.tick(10_000))
     }
+
+    @Test fun zeroReadySkipsReadyWithNoEvent() {
+        val a = reps(reps = 2, repSeconds = 1.0)
+        val e = SessionEngine(listOf(a), readyMs = 0)
+        assertEquals(listOf(PhaseStarted(Phase.WORK, a, 1)), e.start(0))
+        assertEquals(listOf(Rep(1, 2)), e.tick(1_000))
+        e.tick(2_000)
+        assertEquals(2_000L, e.state.sessionElapsedMs)
+    }
+
+    @Test fun noCountdownInPhasesShorterThanThreeSeconds() {
+        val e = working(reps(sets = 2, reps = 1, repSeconds = 1.0, rest = 2), hold(seconds = 2))
+        val ev = (1..10).flatMap { e.tick(it * 1_000L) }
+        assertEquals(emptyList<EngineEvent>(), ev.filterIsInstance<Countdown>())
+        assertEquals(Phase.DONE, e.state.phase)
+    }
 }

@@ -7,36 +7,45 @@ object DosePlanner {
 
     private val DOSE = Regex("""^(?:Up to )?(?:(\d+) × )?(\d+) (sec|min)""")
     private val EASY = Regex(""", (\d+) (sec|min) easy""")
+    private val REPS = Regex("""^(\d+) × (\d+)( each\b)?""")
 
-    /** Null for rest/pack and rep doses ("3 × 10", "1 try"); those stay with SessionEngine. */
+    /**
+     * Null for rest/pack, "1 try" outside the test keys and anything else unparsable.
+     * Rep doses ("3 × 10", "2 × 8 each leg") give [TimerPlan.Reps] for SessionEngine's rep counting.
+     */
     fun plan(exerciseKey: String, dose: String, testKeys: Set<String> = TEST_KEYS): TimerPlan? {
-        if (exerciseKey in testKeys) return TimerPlan.CountUp(if (exerciseKey == "tb") 60 else 120)
+        if (exerciseKey in testKeys) return TimerPlan.CountUp(if (exerciseKey == "tb") 60 else 120, exerciseKey)
         if (exerciseKey == "pack" || exerciseKey == "rest") return null
-        val m = DOSE.find(dose) ?: return null
-        val n = m.groupValues[1].ifEmpty { "1" }.toInt()
+        val m = DOSE.find(dose) ?: return REPS.find(dose)?.let {
+            TimerPlan.Reps(count(it.groupValues[1]), count(it.groupValues[2]), perSide = it.groupValues[3].isNotEmpty())
+        }
+        val n = count(m.groupValues[1])
         val s = seconds(m.groupValues[2], m.groupValues[3])
         val easy = EASY.find(dose)
         val twoSides = "each" in dose
         val out = mutableListOf<Step>()
-        if (n > 1) out += Step("Get ready", 5, false)
+        if (n > 1) out += Step("Get ready", 5, false, StepKind.GET_READY)
         for (i in 1..n) {
             val of = if (n > 1) " $i of $n" else ""
             if (easy != null) {
                 out += Step("Hard$of", s, true)
-                out += Step("Easy$of", seconds(easy.groupValues[1], easy.groupValues[2]), false)
+                out += Step("Easy$of", seconds(easy.groupValues[1], easy.groupValues[2]), false, StepKind.EASY)
                 continue
             }
             if (twoSides) {
                 out += Step("Set$of, first side", s, true)
-                out += Step("Switch sides", 8, false)
+                out += Step("Switch sides", 8, false, StepKind.SWITCH)
                 out += Step("Set$of, second side", s, true)
             } else {
                 out += Step(if (n > 1) "Set$of" else "Go", s, true)
             }
-            if (i < n) out += Step("Rest", 20, false)
+            if (i < n) out += Step("Rest", 20, false, StepKind.REST)
         }
         return TimerPlan.Steps(out)
     }
+
+    /** Like the page's `+(m[1]||1)`, but a zero or unparsable count also means 1. */
+    private fun count(s: String): Int = s.toIntOrNull()?.takeIf { it > 0 } ?: 1
 
     private fun seconds(n: String, unit: String) = n.toInt() * (if (unit == "min") 60 else 1)
 }
