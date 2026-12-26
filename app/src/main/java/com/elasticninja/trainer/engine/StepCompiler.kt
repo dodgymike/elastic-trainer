@@ -20,7 +20,7 @@ object StepCompiler {
      * a standalone non-work hold when it leads, has no work after it (a final "Easy"), follows another non-work step
      * or is over [MAX_REST_SECONDS]. A 0 s non-work step is dropped.
      */
-    fun compile(exercise: Exercise, plan: TimerPlan.Steps): List<PlanItem> {
+    fun compile(exercise: Exercise, plan: TimerPlan.Steps, groupId: String? = null): List<PlanItem> {
         val timed = exercise.copy(kind = ExerciseKind.HOLD)
         val out = mutableListOf<PlanItem>()
         plan.steps.forEachIndexed { i, step ->
@@ -35,7 +35,7 @@ object StepCompiler {
                 out += PlanItem(
                     exercise = timed, sets = 1, reps = 0, holdSeconds = step.seconds,
                     repSeconds = exercise.defaultRepSeconds, restSeconds = 0,
-                    label = step.label, stepKind = step.kind,
+                    label = step.label, stepKind = step.kind, groupId = groupId,
                 )
             }
         }
@@ -43,7 +43,12 @@ object StepCompiler {
     }
 
     /** A rep dose on the existing REPS path: rep counting, perSide split, D7 pace and rest. */
-    fun compile(exercise: Exercise, plan: TimerPlan.Reps, override: TimingOverride? = null): List<PlanItem> =
+    fun compile(
+        exercise: Exercise,
+        plan: TimerPlan.Reps,
+        override: TimingOverride? = null,
+        groupId: String? = null,
+    ): List<PlanItem> =
         SessionPlanner.resolve(
             exercise.copy(kind = ExerciseKind.REPS, perSide = plan.perSide),
             sets = plan.sets,
@@ -51,5 +56,5 @@ object StepCompiler {
             holdSeconds = exercise.defaultHoldSeconds,
             itemRest = DEFAULT_REP_REST_SECONDS,
             user = override,
-        )
+        ).map { it.copy(groupId = groupId) }
 }

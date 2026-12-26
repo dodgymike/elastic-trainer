@@ -11,4 +11,11 @@
     <string name="timer_stopped_suffix">%1$s (stopped)</string>
     <string name="timer_done">Done</string>
     <string name="timer_times_up">Time’s up</string>
+    <string name="timer_kind_get_ready">Get ready</string>
+    <string name="timer_kind_work">Work</string>
+    <string name="timer_kind_switch">Switch sides</string>
+    <string name="timer_kind_rest">Rest</string>
+    <string name="timer_kind_easy">Easy</string>
+    <string name="timer_n_of_m">%1$s %2$d of %3$d</string>
+    <string name="timer_rep_n_of_m">%1$s · rep %2$d of %3$d</string>
 </resources>

@@ -70,3 +70,11 @@ Numbered, dated, append-only.
   ET-35 adds a SessionEngine-backed core, so whole sessions run inside the service with one timing model
   instead of two engines that drift apart. The service wakes at the next whole-second or cue boundary
   (`msUntilNextCue`) rather than polling every 200 ms.
+- **D13 (2026-12-26) Engine-core timer runs (ET-35).** `timer/EngineCore` runs compiled Steps (readyMs = 0) and
+  rep doses on SessionEngine inside the service; its beeps and step changes replay StepClock exactly (tested on
+  every Steps row of the dose table), so the two cores cannot drift. The service owns the voice (a lazily
+  created Speaker, shut down in onDestroy), so reps are counted with the screen off. A rep run keeps the v1
+  5 s "Get ready", which announces the first set. A live rest edit is saved as the exercise's rest only for a
+  real Rest between rep sets: compiled Switch sides, Easy, Get ready and the page's timed-set Rest keep the
+  page's timings, and the switch between the sides of a rep pair is not the between-sets rest. The lock-screen
+  line is built from StepKind and counts, never from labels.

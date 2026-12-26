@@ -63,6 +63,8 @@ class Beeper(context: Context) {
                 tone(endPcm)
                 vibrate(longArrayOf(0, 200, 100, 200))
             }
+            // The service's voice speaks these; no tone.
+            is TimerCue.Rep, is TimerCue.Speak -> Unit
         }
     }
 

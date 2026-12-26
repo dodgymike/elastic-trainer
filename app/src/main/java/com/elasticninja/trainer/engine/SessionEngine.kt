@@ -22,6 +22,8 @@ data class PlanItem(
     /** Label and kind of the REST phase after this item, for compiled items ("Rest", "Switch sides"). */
     val restLabel: String? = null,
     val restKind: StepKind? = null,
+    /** The dose (card) this item came from, so two consecutive doses of one exercise stay apart; null for v1 sessions. */
+    val groupId: String? = null,
 )
 
 enum class Phase { READY, WORK, REST, DONE }
