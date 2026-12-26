@@ -22,7 +22,7 @@ signing, Terraform. Base URLs: `https://api.trainer.elasticninja.com` (live) and
 No passwords. The app uses Android Credential Manager ("Sign in with Google"); the backend checks the
 Google ID token and then issues its own tokens.
 
-1. `POST /v1/auth/nonce` (no auth) → `{ "nonce", "expiresIn" }`. Valid 10 minutes, single use.
+1. `POST /v1/auth/nonce` (no auth) → `{ "nonce", "expiresIn" }`. Valid 10 minutes, single use. `expiresIn` and `accessTokenExpiresIn` are in seconds.
 2. The app asks Credential Manager for a Google ID token with `serverClientId` = the backend's **Web**
    OAuth client ID and `setNonce(nonce)`.
 3. `POST /v1/auth/google { "idToken" }` → `{ "accessToken", "accessTokenExpiresIn", "refreshToken", "userId" }`.
@@ -128,6 +128,12 @@ and `EXERCISE_UPLOAD_FIELDS` leave the phone.
   method; sends `Allow`), 409, 413, 429, 5xx. A wrong content type is a 400. API Gateway sends some errors
   itself (throttling, oversized requests) without this body or `Retry-After`, so the app decides by status
   code and treats the body as optional. A 204 has no body.
+- Account gone: when the token belongs to an account that is being deleted or was deleted (a deletion
+  record, kept 14 days), every signed-in call, refresh, and Google sign-in during a deletion reply
+  `401 { "error": "account_gone" }`, including `DELETE /v1/me`, where the app treats it as success (an
+  earlier delete got through). An account that is simply not found gets an ordinary 401. The app purges
+  that account's queued results only on status 401 with exactly this code, never on a 404 or a bare 401
+  (API Gateway sends 404s of its own). Logout always replies 204.
 - Rate limits: per user, plus an overall limit on `/v1/auth/*`, both 429. No per-IP limit in v1.
 - `GET /v1/health` (no auth) for monitoring.
 - The app reads the base URL from the gradle property `-Pbackend.url=`; empty means uploads are off.
