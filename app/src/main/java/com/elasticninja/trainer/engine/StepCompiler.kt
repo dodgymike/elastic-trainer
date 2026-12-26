@@ -12,18 +12,25 @@ object StepCompiler {
     /** Rest between rep sets when the dose gives none (the owner's choice); a user override still wins. */
     const val DEFAULT_REP_REST_SECONDS = 20
 
+    /** SessionEngine clamps rests to this; a longer non-work step runs as a standalone hold instead. */
+    const val MAX_REST_SECONDS = 600
+
     /**
-     * Each work step is a one-set timed hold. A non-work step becomes the previous item's rest, or a
-     * standalone non-work hold when it leads, trails (a final "Easy") or follows another rest.
+     * Each work step is a one-set timed hold. A non-work step becomes the previous work item's rest, or
+     * a standalone non-work hold when it leads, has no work after it (a final "Easy"), follows another non-work step
+     * or is over [MAX_REST_SECONDS]. A 0 s non-work step is dropped.
      */
     fun compile(exercise: Exercise, plan: TimerPlan.Steps): List<PlanItem> {
         val timed = exercise.copy(kind = ExerciseKind.HOLD)
         val out = mutableListOf<PlanItem>()
         plan.steps.forEachIndexed { i, step ->
             val prev = out.lastOrNull()
-            val trailing = i == plan.steps.lastIndex
-            if (!step.isWork && prev != null && prev.restLabel == null && !trailing) {
-                out[out.lastIndex] = prev.copy(restSeconds = step.seconds, restLabel = step.label, restKind = step.kind)
+            // The engine runs no rest after the last item, so a non-work step with no work after it stands alone.
+            val workFollows = plan.steps.subList(i + 1, plan.steps.size).any { it.isWork }
+            if (!step.isWork && step.seconds <= 0) return@forEachIndexed
+            val prevIsBareWork = prev != null && prev.stepKind?.isWork == true && prev.restLabel == null
+            if (!step.isWork && prevIsBareWork && workFollows && step.seconds <= MAX_REST_SECONDS) {
+                out[out.lastIndex] = prev!!.copy(restSeconds = step.seconds, restLabel = step.label, restKind = step.kind)
             } else {
                 out += PlanItem(
                     exercise = timed, sets = 1, reps = 0, holdSeconds = step.seconds,

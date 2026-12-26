@@ -212,7 +212,7 @@ class SessionEngine(
             while (nextCountdown > 0 && end - nextCountdown * 1000L < t) nextCountdown--
             var rearm = 3
             while (rearm > nextCountdown && (rearm * 1000L > phaseDuration() || end - rearm * 1000L <= t)) rearm--
-            nextCountdown = if (phaseDuration() < MIN_COUNTDOWN_MS) 0 else maxOf(nextCountdown, rearm)
+            nextCountdown = maxOf(nextCountdown, rearm)
         }
     }
 
@@ -358,8 +358,10 @@ class SessionEngine(
         phase = p
         phaseStart = at
         out += EngineEvent.PhaseStarted(p, items[idx], set)
-        // 3-2-1 only for timed phases of 3 s or more.
-        nextCountdown = if (isRepsWork() || phaseDuration() < MIN_COUNTDOWN_MS) 0 else 3
+        // Countdowns only for timed phases, and only those that fit (a 2 s phase gives 2, 1).
+        nextCountdown = if (isRepsWork()) 0 else 3
+        val duration = phaseDuration()
+        while (nextCountdown > 0 && nextCountdown * 1000L > duration) nextCountdown--
     }
 
     private fun enterDone(at: Long, out: MutableList<EngineEvent>) {
@@ -397,8 +399,7 @@ class SessionEngine(
 
         const val MIN_REP_SECONDS = 0.5
         const val MAX_REP_SECONDS = 30.0
-        const val MAX_REST_SECONDS = 600
+        const val MAX_REST_SECONDS = StepCompiler.MAX_REST_SECONDS
         const val PREVIOUS_GRACE_MS = 2_000L
-        const val MIN_COUNTDOWN_MS = 3_000L
     }
 }

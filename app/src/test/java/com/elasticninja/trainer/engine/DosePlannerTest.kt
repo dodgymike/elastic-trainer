@@ -2,18 +2,19 @@ package com.elasticninja.trainer.engine
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class DosePlannerTest {
     internal data class Row(val key: String, val dose: String, val expected: String)
     private fun row(key: String, dose: String, expected: String) = Row(key, dose, expected)
 
-    /** Renders a plan as "label|seconds|W-or-dash; ...", "up N", "reps SxR[ each]" or "null", matching the table. */
+    /** Renders a plan as "label|seconds|W-or-dash|kind; ...", "up N", "reps SxR[ each]" or "null", matching the table. */
     private fun render(p: TimerPlan?): String = when (p) {
         null -> "null"
         is TimerPlan.CountUp -> "up ${p.maxSeconds}"
         is TimerPlan.Reps -> "reps ${p.sets}x${p.reps}${if (p.perSide) " each" else ""}"
-        is TimerPlan.Steps -> p.steps.joinToString("; ") { "${it.label}|${it.seconds}|${if (it.isWork) "W" else "-"}" }
+        is TimerPlan.Steps -> p.steps.joinToString("; ") { "${it.label}|${it.seconds}|${if (it.isWork) "W" else "-"}|${it.kind.name.lowercase()}" }
     }
 
     /** Every distinct (key, dose) pair in the designer page's W, with the page's plan() output. */
@@ -31,24 +32,24 @@ class DosePlannerTest {
         row("bug", "2 × 6 each side", "reps 2x6 each"),
         row("bug", "2 × 8 each side", "reps 2x8 each"),
         row("calf2", "3 × 6 each leg", "reps 3x6 each"),
-        row("calfh", "4 × 30 sec", "Get ready|5|-; Set 1 of 4|30|W; Rest|20|-; Set 2 of 4|30|W; Rest|20|-; Set 3 of 4|30|W; Rest|20|-; Set 4 of 4|30|W"),
+        row("calfh", "4 × 30 sec", "Get ready|5|-|get_ready; Set 1 of 4|30|W|work; Rest|20|-|rest; Set 2 of 4|30|W|work; Rest|20|-|rest; Set 3 of 4|30|W|work; Rest|20|-|rest; Set 4 of 4|30|W|work"),
         row("calfs", "2 × 10", "reps 2x10"),
         row("calfs", "3 × 10", "reps 3x10"),
         row("calfs", "3 × 8", "reps 3x8"),
-        row("carry", "2 × 30 sec each", "Get ready|5|-; Set 1 of 2, first side|30|W; Switch sides|8|-; Set 1 of 2, second side|30|W; Rest|20|-; Set 2 of 2, first side|30|W; Switch sides|8|-; Set 2 of 2, second side|30|W"),
-        row("carry", "2 × 40 sec each", "Get ready|5|-; Set 1 of 2, first side|40|W; Switch sides|8|-; Set 1 of 2, second side|40|W; Rest|20|-; Set 2 of 2, first side|40|W; Switch sides|8|-; Set 2 of 2, second side|40|W"),
+        row("carry", "2 × 30 sec each", "Get ready|5|-|get_ready; Set 1 of 2, first side|30|W|work; Switch sides|8|-|switch; Set 1 of 2, second side|30|W|work; Rest|20|-|rest; Set 2 of 2, first side|30|W|work; Switch sides|8|-|switch; Set 2 of 2, second side|30|W|work"),
+        row("carry", "2 × 40 sec each", "Get ready|5|-|get_ready; Set 1 of 2, first side|40|W|work; Switch sides|8|-|switch; Set 1 of 2, second side|40|W|work; Rest|20|-|rest; Set 2 of 2, first side|40|W|work; Switch sides|8|-|switch; Set 2 of 2, second side|40|W|work"),
         row("clock", "2 × 5 each leg", "reps 2x5 each"),
-        row("cool", "2 min", "Go|120|W"),
-        row("cool", "3 min", "Go|180|W"),
-        row("cush", "3 × 30 sec each", "Get ready|5|-; Set 1 of 3, first side|30|W; Switch sides|8|-; Set 1 of 3, second side|30|W; Rest|20|-; Set 2 of 3, first side|30|W; Switch sides|8|-; Set 2 of 3, second side|30|W; Rest|20|-; Set 3 of 3, first side|30|W; Switch sides|8|-; Set 3 of 3, second side|30|W"),
-        row("easy", "Up to 10 min", "Go|600|W"),
+        row("cool", "2 min", "Go|120|W|work"),
+        row("cool", "3 min", "Go|180|W|work"),
+        row("cush", "3 × 30 sec each", "Get ready|5|-|get_ready; Set 1 of 3, first side|30|W|work; Switch sides|8|-|switch; Set 1 of 3, second side|30|W|work; Rest|20|-|rest; Set 2 of 3, first side|30|W|work; Switch sides|8|-|switch; Set 2 of 3, second side|30|W|work; Rest|20|-|rest; Set 3 of 3, first side|30|W|work; Switch sides|8|-|switch; Set 3 of 3, second side|30|W|work"),
+        row("easy", "Up to 10 min", "Go|600|W|work"),
         row("ham", "2 × 10", "reps 2x10"),
-        row("inter", "5 × 30 sec hard, 90 sec easy", "Get ready|5|-; Hard 1 of 5|30|W; Easy 1 of 5|90|-; Hard 2 of 5|30|W; Easy 2 of 5|90|-; Hard 3 of 5|30|W; Easy 3 of 5|90|-; Hard 4 of 5|30|W; Easy 4 of 5|90|-; Hard 5 of 5|30|W; Easy 5 of 5|90|-"),
-        row("inter", "6 × 30 sec hard, 90 sec easy", "Get ready|5|-; Hard 1 of 6|30|W; Easy 1 of 6|90|-; Hard 2 of 6|30|W; Easy 2 of 6|90|-; Hard 3 of 6|30|W; Easy 3 of 6|90|-; Hard 4 of 6|30|W; Easy 4 of 6|90|-; Hard 5 of 6|30|W; Easy 5 of 6|90|-; Hard 6 of 6|30|W; Easy 6 of 6|90|-"),
-        row("inter", "8 × 40 sec hard, 80 sec easy", "Get ready|5|-; Hard 1 of 8|40|W; Easy 1 of 8|80|-; Hard 2 of 8|40|W; Easy 2 of 8|80|-; Hard 3 of 8|40|W; Easy 3 of 8|80|-; Hard 4 of 8|40|W; Easy 4 of 8|80|-; Hard 5 of 8|40|W; Easy 5 of 8|80|-; Hard 6 of 8|40|W; Easy 6 of 8|80|-; Hard 7 of 8|40|W; Easy 7 of 8|80|-; Hard 8 of 8|40|W; Easy 8 of 8|80|-"),
-        row("inter", "9 × 60 sec hard, 60 sec easy", "Get ready|5|-; Hard 1 of 9|60|W; Easy 1 of 9|60|-; Hard 2 of 9|60|W; Easy 2 of 9|60|-; Hard 3 of 9|60|W; Easy 3 of 9|60|-; Hard 4 of 9|60|W; Easy 4 of 9|60|-; Hard 5 of 9|60|W; Easy 5 of 9|60|-; Hard 6 of 9|60|W; Easy 6 of 9|60|-; Hard 7 of 9|60|W; Easy 7 of 9|60|-; Hard 8 of 9|60|W; Easy 8 of 9|60|-; Hard 9 of 9|60|W; Easy 9 of 9|60|-"),
-        row("lap", "2 × 2 min", "Get ready|5|-; Set 1 of 2|120|W; Rest|20|-; Set 2 of 2|120|W"),
-        row("lap", "3 × 2 min", "Get ready|5|-; Set 1 of 3|120|W; Rest|20|-; Set 2 of 3|120|W; Rest|20|-; Set 3 of 3|120|W"),
+        row("inter", "5 × 30 sec hard, 90 sec easy", "Get ready|5|-|get_ready; Hard 1 of 5|30|W|work; Easy 1 of 5|90|-|easy; Hard 2 of 5|30|W|work; Easy 2 of 5|90|-|easy; Hard 3 of 5|30|W|work; Easy 3 of 5|90|-|easy; Hard 4 of 5|30|W|work; Easy 4 of 5|90|-|easy; Hard 5 of 5|30|W|work; Easy 5 of 5|90|-|easy"),
+        row("inter", "6 × 30 sec hard, 90 sec easy", "Get ready|5|-|get_ready; Hard 1 of 6|30|W|work; Easy 1 of 6|90|-|easy; Hard 2 of 6|30|W|work; Easy 2 of 6|90|-|easy; Hard 3 of 6|30|W|work; Easy 3 of 6|90|-|easy; Hard 4 of 6|30|W|work; Easy 4 of 6|90|-|easy; Hard 5 of 6|30|W|work; Easy 5 of 6|90|-|easy; Hard 6 of 6|30|W|work; Easy 6 of 6|90|-|easy"),
+        row("inter", "8 × 40 sec hard, 80 sec easy", "Get ready|5|-|get_ready; Hard 1 of 8|40|W|work; Easy 1 of 8|80|-|easy; Hard 2 of 8|40|W|work; Easy 2 of 8|80|-|easy; Hard 3 of 8|40|W|work; Easy 3 of 8|80|-|easy; Hard 4 of 8|40|W|work; Easy 4 of 8|80|-|easy; Hard 5 of 8|40|W|work; Easy 5 of 8|80|-|easy; Hard 6 of 8|40|W|work; Easy 6 of 8|80|-|easy; Hard 7 of 8|40|W|work; Easy 7 of 8|80|-|easy; Hard 8 of 8|40|W|work; Easy 8 of 8|80|-|easy"),
+        row("inter", "9 × 60 sec hard, 60 sec easy", "Get ready|5|-|get_ready; Hard 1 of 9|60|W|work; Easy 1 of 9|60|-|easy; Hard 2 of 9|60|W|work; Easy 2 of 9|60|-|easy; Hard 3 of 9|60|W|work; Easy 3 of 9|60|-|easy; Hard 4 of 9|60|W|work; Easy 4 of 9|60|-|easy; Hard 5 of 9|60|W|work; Easy 5 of 9|60|-|easy; Hard 6 of 9|60|W|work; Easy 6 of 9|60|-|easy; Hard 7 of 9|60|W|work; Easy 7 of 9|60|-|easy; Hard 8 of 9|60|W|work; Easy 8 of 9|60|-|easy; Hard 9 of 9|60|W|work; Easy 9 of 9|60|-|easy"),
+        row("lap", "2 × 2 min", "Get ready|5|-|get_ready; Set 1 of 2|120|W|work; Rest|20|-|rest; Set 2 of 2|120|W|work"),
+        row("lap", "3 × 2 min", "Get ready|5|-|get_ready; Set 1 of 3|120|W|work; Rest|20|-|rest; Set 2 of 3|120|W|work; Rest|20|-|rest; Set 3 of 3|120|W|work"),
         row("pack", "5 min", "null"),
         row("pallof", "2 × 10 each side", "reps 2x10 each"),
         row("pallof", "2 × 8 each side", "reps 2x8 each"),
@@ -60,36 +61,36 @@ class DosePlannerTest {
         row("row", "2 × 10", "reps 2x10"),
         row("row", "2 × 12", "reps 2x12"),
         row("row", "3 × 10", "reps 3x10"),
-        row("rsq", "2 × 30 sec", "Get ready|5|-; Set 1 of 2|30|W; Rest|20|-; Set 2 of 2|30|W"),
-        row("rsq", "2 × 40 sec", "Get ready|5|-; Set 1 of 2|40|W; Rest|20|-; Set 2 of 2|40|W"),
-        row("rsq", "3 × 45 sec", "Get ready|5|-; Set 1 of 3|45|W; Rest|20|-; Set 2 of 3|45|W; Rest|20|-; Set 3 of 3|45|W"),
-        row("side", "2 × 20 sec each", "Get ready|5|-; Set 1 of 2, first side|20|W; Switch sides|8|-; Set 1 of 2, second side|20|W; Rest|20|-; Set 2 of 2, first side|20|W; Switch sides|8|-; Set 2 of 2, second side|20|W"),
-        row("side", "2 × 25 sec each", "Get ready|5|-; Set 1 of 2, first side|25|W; Switch sides|8|-; Set 1 of 2, second side|25|W; Rest|20|-; Set 2 of 2, first side|25|W; Switch sides|8|-; Set 2 of 2, second side|25|W"),
-        row("side", "2 × 30 sec each", "Get ready|5|-; Set 1 of 2, first side|30|W; Switch sides|8|-; Set 1 of 2, second side|30|W; Rest|20|-; Set 2 of 2, first side|30|W; Switch sides|8|-; Set 2 of 2, second side|30|W"),
-        row("side", "3 × 20 sec each", "Get ready|5|-; Set 1 of 3, first side|20|W; Switch sides|8|-; Set 1 of 3, second side|20|W; Rest|20|-; Set 2 of 3, first side|20|W; Switch sides|8|-; Set 2 of 3, second side|20|W; Rest|20|-; Set 3 of 3, first side|20|W; Switch sides|8|-; Set 3 of 3, second side|20|W"),
+        row("rsq", "2 × 30 sec", "Get ready|5|-|get_ready; Set 1 of 2|30|W|work; Rest|20|-|rest; Set 2 of 2|30|W|work"),
+        row("rsq", "2 × 40 sec", "Get ready|5|-|get_ready; Set 1 of 2|40|W|work; Rest|20|-|rest; Set 2 of 2|40|W|work"),
+        row("rsq", "3 × 45 sec", "Get ready|5|-|get_ready; Set 1 of 3|45|W|work; Rest|20|-|rest; Set 2 of 3|45|W|work; Rest|20|-|rest; Set 3 of 3|45|W|work"),
+        row("side", "2 × 20 sec each", "Get ready|5|-|get_ready; Set 1 of 2, first side|20|W|work; Switch sides|8|-|switch; Set 1 of 2, second side|20|W|work; Rest|20|-|rest; Set 2 of 2, first side|20|W|work; Switch sides|8|-|switch; Set 2 of 2, second side|20|W|work"),
+        row("side", "2 × 25 sec each", "Get ready|5|-|get_ready; Set 1 of 2, first side|25|W|work; Switch sides|8|-|switch; Set 1 of 2, second side|25|W|work; Rest|20|-|rest; Set 2 of 2, first side|25|W|work; Switch sides|8|-|switch; Set 2 of 2, second side|25|W|work"),
+        row("side", "2 × 30 sec each", "Get ready|5|-|get_ready; Set 1 of 2, first side|30|W|work; Switch sides|8|-|switch; Set 1 of 2, second side|30|W|work; Rest|20|-|rest; Set 2 of 2, first side|30|W|work; Switch sides|8|-|switch; Set 2 of 2, second side|30|W|work"),
+        row("side", "3 × 20 sec each", "Get ready|5|-|get_ready; Set 1 of 3, first side|20|W|work; Switch sides|8|-|switch; Set 1 of 3, second side|20|W|work; Rest|20|-|rest; Set 2 of 3, first side|20|W|work; Switch sides|8|-|switch; Set 2 of 3, second side|20|W|work; Rest|20|-|rest; Set 3 of 3, first side|20|W|work; Switch sides|8|-|switch; Set 3 of 3, second side|20|W|work"),
         row("squat", "2 × 10", "reps 2x10"),
         row("squat", "3 × 10", "reps 3x10"),
         row("squat", "3 × 12", "reps 3x12"),
-        row("stance", "3 × 40 sec", "Get ready|5|-; Set 1 of 3|40|W; Rest|20|-; Set 2 of 3|40|W; Rest|20|-; Set 3 of 3|40|W"),
-        row("stand", "2 × 30 sec each", "Get ready|5|-; Set 1 of 2, first side|30|W; Switch sides|8|-; Set 1 of 2, second side|30|W; Rest|20|-; Set 2 of 2, first side|30|W; Switch sides|8|-; Set 2 of 2, second side|30|W"),
-        row("stand", "3 × 30 sec each", "Get ready|5|-; Set 1 of 3, first side|30|W; Switch sides|8|-; Set 1 of 3, second side|30|W; Rest|20|-; Set 2 of 3, first side|30|W; Switch sides|8|-; Set 2 of 3, second side|30|W; Rest|20|-; Set 3 of 3, first side|30|W; Switch sides|8|-; Set 3 of 3, second side|30|W"),
-        row("steady", "10 min", "Go|600|W"),
-        row("steady", "12 min", "Go|720|W"),
-        row("steady", "15 min", "Go|900|W"),
-        row("steady", "16 min", "Go|960|W"),
+        row("stance", "3 × 40 sec", "Get ready|5|-|get_ready; Set 1 of 3|40|W|work; Rest|20|-|rest; Set 2 of 3|40|W|work; Rest|20|-|rest; Set 3 of 3|40|W|work"),
+        row("stand", "2 × 30 sec each", "Get ready|5|-|get_ready; Set 1 of 2, first side|30|W|work; Switch sides|8|-|switch; Set 1 of 2, second side|30|W|work; Rest|20|-|rest; Set 2 of 2, first side|30|W|work; Switch sides|8|-|switch; Set 2 of 2, second side|30|W|work"),
+        row("stand", "3 × 30 sec each", "Get ready|5|-|get_ready; Set 1 of 3, first side|30|W|work; Switch sides|8|-|switch; Set 1 of 3, second side|30|W|work; Rest|20|-|rest; Set 2 of 3, first side|30|W|work; Switch sides|8|-|switch; Set 2 of 3, second side|30|W|work; Rest|20|-|rest; Set 3 of 3, first side|30|W|work; Switch sides|8|-|switch; Set 3 of 3, second side|30|W|work"),
+        row("steady", "10 min", "Go|600|W|work"),
+        row("steady", "12 min", "Go|720|W|work"),
+        row("steady", "15 min", "Go|900|W|work"),
+        row("steady", "16 min", "Go|960|W|work"),
         row("step", "2 × 10 each leg", "reps 2x10 each"),
         row("step", "2 × 8 each leg", "reps 2x8 each"),
         row("step", "3 × 8 each leg", "reps 3x8 each"),
         row("stick", "2 × 8 each way", "reps 2x8 each"),
-        row("stick", "3 × 40 sec", "Get ready|5|-; Set 1 of 3|40|W; Rest|20|-; Set 2 of 3|40|W; Rest|20|-; Set 3 of 3|40|W"),
+        row("stick", "3 × 40 sec", "Get ready|5|-|get_ready; Set 1 of 3|40|W|work; Rest|20|-|rest; Set 2 of 3|40|W|work; Rest|20|-|rest; Set 3 of 3|40|W|work"),
         row("tb", "1 try each", "up 60"),
         row("tc", "1 try each", "up 120"),
-        row("td", "6 min", "Go|360|W"),
-        row("turn", "2 × 40 sec", "Get ready|5|-; Set 1 of 2|40|W; Rest|20|-; Set 2 of 2|40|W"),
-        row("turn", "3 × 40 sec", "Get ready|5|-; Set 1 of 3|40|W; Rest|20|-; Set 2 of 3|40|W; Rest|20|-; Set 3 of 3|40|W"),
+        row("td", "6 min", "Go|360|W|work"),
+        row("turn", "2 × 40 sec", "Get ready|5|-|get_ready; Set 1 of 2|40|W|work; Rest|20|-|rest; Set 2 of 2|40|W|work"),
+        row("turn", "3 × 40 sec", "Get ready|5|-|get_ready; Set 1 of 3|40|W|work; Rest|20|-|rest; Set 2 of 3|40|W|work; Rest|20|-|rest; Set 3 of 3|40|W|work"),
         row("tw", "1 try", "up 120"),
-        row("wall", "2 × 45 sec", "Get ready|5|-; Set 1 of 2|45|W; Rest|20|-; Set 2 of 2|45|W"),
-        row("warm", "4 min", "Go|240|W"),
+        row("wall", "2 × 45 sec", "Get ready|5|-|get_ready; Set 1 of 2|45|W|work; Rest|20|-|rest; Set 2 of 2|45|W|work"),
+        row("warm", "4 min", "Go|240|W|work"),
     )
 
     @Test fun tableCoversEveryDistinctPairInThePage() {
@@ -186,5 +187,24 @@ class DosePlannerTest {
         assertEquals(one, DosePlanner.plan("rsq", "99999999999 × 30 sec"))
         assertEquals(TimerPlan.Reps(1, 10, perSide = false), DosePlanner.plan("squat", "0 × 10"))
         assertEquals(TimerPlan.Reps(1, 1, perSide = false), DosePlanner.plan("squat", "99999999999 × 0"))
+    }
+
+    /** Regression: an overflowing duration threw; now the dose has no timer. */
+    @Test fun overflowingSecondsGiveNoTimer() {
+        assertNull(DosePlanner.plan("rsq", "2 × 99999999999 sec"))
+        assertNull(DosePlanner.plan("rsq", "35791395 min"))
+        assertNull(DosePlanner.plan("inter", "5 × 30 sec hard, 99999999999 sec easy"))
+        assertNull(DosePlanner.plan("inter", "5 × 30 sec hard, 35791395 min easy"))
+        assertEquals(TimerPlan.Steps(listOf(Step("Go", 35_791_394 * 60, true))), DosePlanner.plan("rsq", "35791394 min"))
+    }
+
+    @Test fun stepKindMustAgreeWithIsWork() {
+        assertThrows(IllegalArgumentException::class.java) { Step("x", 1, true, StepKind.REST) }
+        for (k in StepKind.entries.filter { !it.isWork }) {
+            assertThrows(IllegalArgumentException::class.java) { Step("x", 1, true, k) }
+            assertEquals(k, Step("x", 1, false, k).kind)
+        }
+        assertThrows(IllegalArgumentException::class.java) { Step("x", 1, false, StepKind.WORK) }
+        for (r in table) (DosePlanner.plan(r.key, r.dose) as? TimerPlan.Steps)?.steps?.forEach { assertEquals(it.kind.isWork, it.isWork) }
     }
 }
