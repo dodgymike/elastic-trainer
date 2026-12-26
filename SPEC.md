@@ -50,3 +50,11 @@
 - [ ] ET-20 · Upload results to the backend, sending only the keep-list fields — backend, P3
 - [ ] ET-21 · Backend auth and an offline retry queue for unsent sessions — backend, P3
 
+### EPIC REDESIGN — Redesign from the designer handover
+
+- [~] ET-22 · Data: extract the 28-day programme from the designer page. Acceptance: scripts/extract-handover.mjs evaluates only the data slice in a Node vm; output is assets/programmes/first-chair-28d.json plus assets/diagrams/first-chair-poses.json; a JVM test checks 4 weeks x 7 days, every exercise key resolves, and the doses match. — data, P1, in progress
+- [~] ET-25 · Timer: keep timing and beeping with the screen locked. Acceptance: foreground service of the correct type with a notification showing time left and Stop; time worked out from the wall clock; beeps duck music; vibration at the end; unit tests on the step clock; emulator check with the screen off. — engine, P1, in progress
+- [~] ET-23 · Engine: turn a dose into timer steps. Acceptance: engine/DosePlanner.kt is a port of the page's plan(); a unit test for every distinct timed dose in the programme; rest and pack give no timer; tests count up. — engine, P1, in progress
+- [~] ET-26 · UI: light theme and week colours from the handover. Acceptance: the handover colour tokens, week 1-4 colours and shapes, at least 48 dp targets, and a screenshot. — ui, P2, in progress
+- [~] ET-24 · Data: pain advice word for word. Acceptance: data/PainAdvice.kt is a port of painNote(), using the higher of today and the previous day; tests at 3, 4, 5 and 6 for both areas. — data, P1, in progress
+
