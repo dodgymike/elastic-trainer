@@ -60,7 +60,7 @@ class SessionEngine(
             sets = it.sets.coerceAtLeast(1),
             reps = it.reps.coerceAtLeast(0),
             holdSeconds = it.holdSeconds.coerceAtLeast(0),
-            repSeconds = it.repSeconds.coerceIn(MIN_REP_SECONDS, MAX_REP_SECONDS),
+            repSeconds = finitePace(it.repSeconds, it.exercise.defaultRepSeconds),
             restSeconds = it.restSeconds.coerceIn(0, MAX_REST_SECONDS),
         )
     }.toMutableList()
@@ -171,24 +171,36 @@ class SessionEngine(
         }
     }
 
-    /** Change rep timing for the current exercise; applies from the next rep. */
+    /**
+     * Change rep pace from the next rep. During REST before a different exercise it targets that
+     * upcoming item (state.nextItem). Applies to both halves of a per-side pair. NaN/infinite is ignored.
+     */
     fun setRepSeconds(seconds: Double) {
-        val i = idx.takeIf { it in items.indices } ?: return
-        items[i] = items[i].copy(repSeconds = seconds.coerceIn(MIN_REP_SECONDS, MAX_REP_SECONDS))
+        if (!seconds.isFinite() || items.isEmpty() || phase == Phase.DONE) return
+        val i = if (phase == Phase.REST) next(idx, set)?.first ?: idx else idx
+        val v = seconds.coerceIn(MIN_REP_SECONDS, MAX_REP_SECONDS)
+        for (j in withTwin(i)) items[j] = items[j].copy(repSeconds = v)
         // A faster pace whose boundary has already passed completes the rep now, not retroactively.
-        if (isRepsWork() && lastRepAt + repMs(i) < t) lastRepAt = t - repMs(i)
+        if (isRepsWork() && lastRepAt + repMs(idx) < t) lastRepAt = t - repMs(idx)
     }
 
-    /** Change rest for the current exercise; applies to a running rest immediately. */
+    /**
+     * Change rest for the current item (and its per-side twin); a running rest, including the one
+     * between exercises, is adjusted immediately. Values are clamped to 0..600 s.
+     */
     fun setRestSeconds(seconds: Int) {
-        val i = idx.takeIf { it in items.indices } ?: return
-        items[i] = items[i].copy(restSeconds = seconds.coerceIn(0, MAX_REST_SECONDS))
+        if (items.isEmpty() || phase == Phase.DONE) return
+        val v = seconds.coerceIn(0, MAX_REST_SECONDS)
+        for (j in withTwin(idx)) items[j] = items[j].copy(restSeconds = v)
         if (phase == Phase.REST) {
-            // Countdowns whose moment has already passed under the new duration are dropped.
             // An already-elapsed rest ends now (next tick), not retroactively.
             if (phaseStart + phaseDuration() < t) phaseStart = t - phaseDuration()
             val end = phaseStart + phaseDuration()
+            // Drop countdowns whose moment has passed; re-arm ones a longer rest moved into the future.
             while (nextCountdown > 0 && end - nextCountdown * 1000L < t) nextCountdown--
+            var rearm = 3
+            while (rearm > nextCountdown && (rearm * 1000L > phaseDuration() || end - rearm * 1000L <= t)) rearm--
+            nextCountdown = maxOf(nextCountdown, rearm)
         }
     }
 
@@ -223,6 +235,16 @@ class SessionEngine(
     private fun advance(nowMs: Long) {
         if (!paused && nowMs > lastNow) t += nowMs - lastNow
         lastNow = maxOf(lastNow, nowMs)
+    }
+
+    /** [i] plus the other half of its per-side pair, if any. */
+    private fun withTwin(i: Int): List<Int> {
+        val side = items[i].side ?: return listOf(i)
+        val j = if (side == "left") i + 1 else i - 1
+        val twin = items.getOrNull(j)
+        return if (twin != null && twin.side != null && twin.side != side && twin.exercise.id == items[i].exercise.id) {
+            listOf(i, j)
+        } else listOf(i)
     }
 
     private fun isRepsWork() = phase == Phase.WORK && items[idx].exercise.kind == ExerciseKind.REPS
@@ -301,7 +323,7 @@ class SessionEngine(
         val item = items[idx]
         val reps = when (item.exercise.kind) {
             ExerciseKind.REPS -> if (full) item.reps else curRep
-            ExerciseKind.HOLD -> if (full) 1 else 0
+            ExerciseKind.HOLD -> 0  // holds are not reps; sets and workSeconds still count
         }
         records[idx][set] = SetRecord(reps, at - phaseStart, full)
         val n = next(idx, set)
@@ -357,6 +379,12 @@ class SessionEngine(
     }
 
     private companion object {
+        const val DEFAULT_REP_SECONDS = 3.0
+
+        fun finitePace(s: Double, fallback: Double): Double =
+            (if (s.isFinite()) s else if (fallback.isFinite()) fallback else DEFAULT_REP_SECONDS)
+                .coerceIn(MIN_REP_SECONDS, MAX_REP_SECONDS)
+
         const val MIN_REP_SECONDS = 0.5
         const val MAX_REP_SECONDS = 30.0
         const val MAX_REST_SECONDS = 600

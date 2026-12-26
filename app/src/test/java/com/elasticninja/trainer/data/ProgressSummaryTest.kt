@@ -1,8 +1,11 @@
 package com.elasticninja.trainer.data
 
+import com.elasticninja.trainer.engine.SessionEngine
+import com.elasticninja.trainer.engine.SessionPlanner
 import com.elasticninja.trainer.model.*
 import org.junit.Assert.*
 import org.junit.Test
+import kotlin.math.ceil
 
 class ProgressSummaryTest {
     private fun data(results: List<SessionResult> = emptyList(), overrides: Map<String, TimingOverride> = emptyMap(),
@@ -65,7 +68,8 @@ class ProgressSummaryTest {
     }
 
     @Test fun estimatesFollowItemOverrideDefaultPrecedence() {
-        // a: 2 sets * (10 reps * 3s) + 30 rest * 1 + 5 = 95s -> 2 min
+        // Engine estimate: 5 s READY + work + every rest except after the final set.
+        // a: 5 + 2 sets * (10 reps * 3s) + 30 rest = 95s -> 2 min
         assertEquals(2, ProgressSummary.from(data(), 100).weeks[0].sessions[0].estimatedMinutes)
         // h: 2 * 30 + 30 + 5 = 95s -> 2 min
         assertEquals(2, ProgressSummary.from(data(), 100).weeks[0].sessions[1].estimatedMinutes)
@@ -83,9 +87,38 @@ class ProgressSummaryTest {
         assertEquals(6, w[1].estimatedMinutes)
     }
 
+    @Test fun estimateIncludesRestBetweenExercisesAndOneReady() {
+        // Regression: the old formula skipped inter-item rest and added READY per item.
+        // 5 + 3 * 90 + 2 * 30 between items = 335 s -> 6 min (old formula said 5).
+        val b = TestFixtures.bundle(sessions = listOf(
+            PlannedSession("s1", 1, 1, "t", items = listOf(SessionItem("a"), SessionItem("a"), SessionItem("a"))),
+        ))
+        assertEquals(6, ProgressSummary.from(data(bundle = b), 100).weeks[0].sessions[0].estimatedMinutes)
+    }
+
+    @Test fun estimateCountsBothSidesOfPerSideExercise() {
+        val side = TestFixtures.exercise("a").copy(perSide = true)
+        val b = TestFixtures.bundle(exercises = listOf(side))
+        // 5 + 90 (left) + 30 switch + 90 (right) = 215 s -> 4 min
+        assertEquals(4, ProgressSummary.from(data(bundle = b), 100).weeks[0].sessions[0].estimatedMinutes)
+    }
+
+    @Test fun estimateMatchesWhatTheEngineRuns() {
+        val b = AppJson.decodeFromString<ProgrammeBundle>(TestFixtures.seedText)
+        val d = AppData(b, UserState(b.programme.id, 0, 35))
+        val s = ProgressSummary.from(d, 0)
+        s.weeks.flatMap { it.sessions }.forEach {
+            val engine = SessionEngine(SessionPlanner.plan(it.session, d.exercisesById, d.user.overrides))
+            engine.start(0)
+            engine.tick(10L * 60 * 60 * 1000)
+            val ranMs = 5_000 + engine.state.sessionElapsedMs // READY is not part of sessionElapsedMs
+            assertEquals(it.session.id, ceil(ranMs / 60_000.0).toInt(), it.estimatedMinutes)
+        }
+    }
+
     @Test fun bundledProgrammeSessionsAreRealisticLength() {
         val b = AppJson.decodeFromString<ProgrammeBundle>(TestFixtures.seedText)
         val s = ProgressSummary.from(AppData(b, UserState(b.programme.id, 0, 35)), 0)
-        s.weeks.flatMap { it.sessions }.forEach { assertTrue("${it.session.id}=${it.estimatedMinutes}", it.estimatedMinutes in 10..45) }
+        s.weeks.flatMap { it.sessions }.forEach { assertTrue("${it.session.id}=${it.estimatedMinutes}", it.estimatedMinutes in 15..55) }
     }
 }

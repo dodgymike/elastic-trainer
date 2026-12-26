@@ -13,17 +13,19 @@ object SessionPlanner {
         session: PlannedSession,
         exercises: Map<String, Exercise>,
         overrides: Map<String, TimingOverride>,
-    ): List<PlanItem> = session.items.mapNotNull { item ->
-        val ex = exercises[item.exerciseId] ?: return@mapNotNull null
+    ): List<PlanItem> = session.items.flatMap { item ->
+        val ex = exercises[item.exerciseId] ?: return@flatMap emptyList()
         val user = overrides[item.exerciseId]
-        PlanItem(
+        val base = PlanItem(
             exercise = ex,
             sets = item.sets ?: ex.defaultSets,
             reps = item.reps ?: ex.defaultReps,
             holdSeconds = item.holdSeconds ?: ex.defaultHoldSeconds,
-            // SessionItem has no repSeconds, so pace is override > default.
-            repSeconds = user?.repSeconds ?: ex.defaultRepSeconds,
+            // SessionItem has no repSeconds, so pace is override > default. A NaN override falls through.
+            repSeconds = user?.repSeconds?.takeIf { it.isFinite() } ?: ex.defaultRepSeconds,
             restSeconds = user?.restSeconds ?: item.restSeconds ?: ex.defaultRestSeconds,
         )
+        // perSide: left then right, identical timings; the left half's rest is the switch between sides.
+        if (ex.perSide) listOf(base.copy(side = "left"), base.copy(side = "right")) else listOf(base)
     }
 }
