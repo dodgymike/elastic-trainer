@@ -26,6 +26,9 @@ class DayCardRulesTest {
         assertEquals(CardAction.START_TIMER, DayCardRules.action(Item("aa", "3 × 30 sec each")))
         assertEquals(CardAction.COUNT_REPS, DayCardRules.action(Item("aa", "3 × 10")))
         assertEquals(CardAction.COUNT_REPS, DayCardRules.action(Item("aa", "2 × 8 each leg")))
+        // A test item counts up (with a cap), still behind "Start timer", even with a rep-like dose.
+        assertEquals(CardAction.START_TIMER, DayCardRules.action(Item("aa", "Max", resultKey = "r1")))
+        assertEquals(CardAction.START_TIMER, DayCardRules.action(Item("aa", "3 × 10", resultKey = "r1")))
         // The page never times rest or pack, even with a dose.
         assertEquals(CardAction.NONE, DayCardRules.action(Item("rest", "5 min")))
         assertEquals(CardAction.NONE, DayCardRules.action(Item("pack", "5 min")))

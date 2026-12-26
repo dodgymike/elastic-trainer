@@ -34,11 +34,7 @@
     <string name="home_settings_open">Open</string>
     <string name="home_settings_closed">Closed</string>
     <string name="home_coming_soon">Coming soon: %1$s</string>
-    <string name="home_slot_diagram">diagram</string>
     <string name="home_slot_trail_map">trail map</string>
-    <string name="home_slot_details">how to and tips</string>
-    <string name="home_slot_pain_advice">advice</string>
-    <string name="home_slot_pain_log">daily log</string>
     <string name="home_slot_timer">timer</string>
     <string name="home_slot_scores">scores, achievements and safety</string>
     <string name="home_slot_settings">settings</string>

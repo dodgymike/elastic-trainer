@@ -183,19 +183,23 @@ private fun ScorePicker(name: String, value: Int?, prevDay: Int?, previous: Int?
                 }
             }
             ScoreOption(stringResource(R.string.pain_no_score), value == null, stringResource(R.string.pain_no_score_option, name),
-                Modifier.fillMaxWidth()) { onPick(null) }
+                Modifier.fillMaxWidth(), quiet = true) { onPick(null) }
         }
     }
 }
 
-/** TalkBack reads [description] with the radio state; the visible number is not announced on its own. */
+/**
+ * TalkBack reads [description] with the radio state; the visible number is not announced on its own.
+ * A [quiet] option (the default "No score") shows selection as a heavier outline and a tick, not a dark fill.
+ */
 @Composable
-private fun ScoreOption(text: String, selected: Boolean, description: String, modifier: Modifier, onClick: () -> Unit) {
+private fun ScoreOption(text: String, selected: Boolean, description: String, modifier: Modifier, quiet: Boolean = false, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(12.dp)
-    val fg = if (selected) Color.White else scheme.onSurface
+    val filled = selected && !quiet
+    val fg = if (filled) Color.White else scheme.onSurface
     Row(
-        modifier.heightIn(min = CELL).clip(shape).background(if (selected) TrainerColors.Text else scheme.surface)
+        modifier.heightIn(min = CELL).clip(shape).background(if (filled) TrainerColors.Text else scheme.surface)
             .border(if (selected) 2.dp else 1.dp, if (selected) TrainerColors.Text else scheme.outline, shape)
             // One accessibility node per chip: the label, radio role, state and click, nothing from inside.
             .clearAndSetSemantics {

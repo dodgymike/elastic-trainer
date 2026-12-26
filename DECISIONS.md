@@ -211,9 +211,17 @@ Numbered, dated, append-only.
     pack still get none. The choice is a pure rule (`DayCardRules.action`), unit-tested.
   - The "How to" sheet is hidden only when it would be empty (no text, no easier option, no weight box).
     Its open state is kept per day and item, like the page's `openMore`, and survives rotation.
-  - The weight box uses a visible "Weight or reps" label and puts "Last time" in its supporting text, so
-    TalkBack reads both with the field. The page's aria-label also names the move; a Compose content
-    description would replace the typed value, and the field sits inside the named card.
+  - The weight box has a visible "Weight or reps" label, "Last time" as its supporting text and a TalkBack
+    label that names the move ("Weight or reps for ..."), like the page's aria-label. "Last time" is also shown
+    in the card body while the sheet is closed. A long paste is cut to 40 characters, not dropped.
+  - The sheet title lists what is inside ("How to", "How to · easier way", "How to · easier way · weight"),
+    with the chevron inline after the last word. Diagrams are decorative for TalkBack (the card names the move).
   - The done button reads "Mark as not done" when the day is done (it said "Undo"), as on the page.
-  - Known gap, not fixed here: at font 2.0 on a 360dp screen the tick row's long dose can squeeze the
-    exercise name until it breaks mid-word (the page's grid behaves the same); left for the layout work in ET-45.
+  - Amended after review (2026-12-26): stop advice is seen wherever you are. The day's advice is worked out
+    once in HomeContent; the stop announcement (`PainStopAnnouncer`, split out of `PainAdviceBanner`) runs outside
+    the LazyColumn, keyed by day, so it fires even when the banner has scrolled out of composition. Below the pain
+    log a notice says the stop advice is at the top, with a "Show me" button that scrolls there. While stop advice
+    is active the card action is outlined, not filled. The action is hidden until a timer callback is passed
+    (ET-42), so no dead button ships. From font scale 1.5 the dose sits under the name, so names never break
+    mid-word. The selected "No score" chip is outlined with a tick instead of filled, so it reads quieter.
+  - Deferred to ET-45: landscape and wide screens keep the single column (two-column cards come with ET-45).

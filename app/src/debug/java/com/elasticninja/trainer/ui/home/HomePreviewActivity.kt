@@ -83,9 +83,9 @@ private class DemoSource(weeksDone: Boolean, private val panel: SafetyPanel) : H
     )
 
     // Invented debug poses, reused across the demo moves.
-    private val poses = HandoverPoses(diagrams = exercises.keys.mapIndexed { i, k ->
-        k to DiagramFixtures.all[i % DiagramFixtures.all.size].second
-    }.toMap())
+    private val poses = DiagramFixtures.all.map { it.second }.let { f ->
+        HandoverPoses(diagrams = mapOf("march" to f[0], "wallpush" to f[1], "stepup" to DiagramFixtures.stepUpFrames, "hold" to f[3], "reach" to f[0]))
+    }
 
     override suspend fun selectedDesigner() = LoadedProgramme(programme, poses)
     override suspend fun load(programme: Programme): LoadResult = LoadResult.Ok(stored)
