@@ -24,9 +24,9 @@ class ResultExportTest {
         }
     }
 
-    @Test fun localIdIsAbsent() {
+    @Test fun resultIdCarriesTheLocalIdUnderItsContractName() {
         parsed.forEach { assertFalse(it.jsonObject.containsKey("id")) }
-        assertFalse(ResultExport.toUploadJson(listOf(TestFixtures.result("local-id-1"))).contains("local-id-1"))
+        assertEquals(listOf("local-id-1", "local-id-2"), parsed.map { it.jsonObject["resultId"]!!.jsonPrimitive.content })
     }
 
     @Test fun valuesAreCarriedOver() {
@@ -41,7 +41,8 @@ class ResultExportTest {
     // Fails when a field is added to the model without deciding: upload it or exclude it.
     @Test fun everyResultFieldIsEitherUploadedOrExcluded() {
         val fields = SessionResult.serializer().descriptor.let { d -> (0 until d.elementsCount).map(d::getElementName) }.toSet()
-        assertEquals(ResultExport.UPLOAD_FIELDS + ResultExport.EXCLUDED, fields)
+        // The model's `id` is uploaded as `resultId` (D28).
+        assertEquals(ResultExport.UPLOAD_FIELDS - "resultId" + "id" + ResultExport.EXCLUDED, fields)
     }
 
     @Test fun everyExerciseLogFieldIsEitherUploadedOrExcluded() {
