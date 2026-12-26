@@ -1,0 +1,10 @@
+<resources>
+    <!-- Caption under pose diagrams drawn from above (no ground line). -->
+    <string name="diagram_seen_from_above">Seen from above</string>
+    <!-- Prepended to a two-frame diagram's description for screen readers. -->
+    <string name="diagram_two_steps">2 steps</string>
+    <!-- Screen-reader tap actions on an alternating diagram. -->
+    <string name="diagram_pause">Pause</string>
+    <string name="diagram_resume">Resume</string>
+    <string name="diagram_replay">Replay</string>
+</resources>
