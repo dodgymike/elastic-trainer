@@ -63,6 +63,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -166,7 +167,7 @@ fun SettingsPanel(
         OutlinedButton(
             onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
             modifier = Modifier.heightIn(min = 48.dp),
-        ) { Text(stringResource(R.string.settings_import)) }
+        ) { Text(stringResource(R.string.settings_import), textAlign = TextAlign.Center) }
         Help(R.string.settings_import_help)
 
         HorizontalDivider(color = TrainerColors.Track)

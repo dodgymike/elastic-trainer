@@ -53,6 +53,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -151,7 +152,9 @@ internal fun HomeTabHost(
 /** Material 3 bar: icon plus label; the selected tab has a filled icon, a bold label and the indicator. */
 @Composable
 private fun HomeNavBar(selected: HomeTab, onSelect: (HomeTab) -> Unit) {
-    val style = tabLabelStyle((LocalConfiguration.current.screenWidthDp.dp - 16.dp) / HomeTab.entries.size - 12.dp)
+    // The bar's 8dp side padding and 8dp gaps between items; a label gets about 4dp less than its item (measured).
+    val items = HomeTab.entries.size
+    val labels = tabLabels((LocalConfiguration.current.screenWidthDp.dp - 16.dp - 8.dp * (items - 1)) / items - 6.dp)
     NavigationBar(containerColor = TrainerColors.Surface, contentColor = TrainerColors.Text) {
         HomeTab.entries.forEach { tab ->
             val on = tab == selected
@@ -159,7 +162,7 @@ private fun HomeNavBar(selected: HomeTab, onSelect: (HomeTab) -> Unit) {
                 selected = on,
                 onClick = { if (!on) onSelect(HomeNav.tabTap(tab).tab) },
                 icon = { TabIcon(tab, on) },
-                label = { TabLabel(tab, on, style) },
+                label = { TabLabel(tab, on, labels) },
                 colors = NavigationBarItemDefaults.colors(
                     selectedIconColor = TrainerColors.Text, selectedTextColor = TrainerColors.Text, indicatorColor = TrainerColors.SurfaceHigh,
                     unselectedIconColor = TrainerColors.TextMuted, unselectedTextColor = TrainerColors.TextMuted,
@@ -172,17 +175,29 @@ private fun HomeNavBar(selected: HomeTab, onSelect: (HomeTab) -> Unit) {
 /** The same four destinations as a Material 3 rail, for landscape. */
 @Composable
 private fun HomeNavRail(selected: HomeTab, onSelect: (HomeTab) -> Unit) {
-    val style = tabLabelStyle(80.dp)
-    // Scrolls at large fonts, where four items can be taller than a landscape screen.
-    Box(Modifier.fillMaxHeight().background(TrainerColors.Surface).verticalScroll(rememberScrollState())) {
-        NavigationRail(containerColor = TrainerColors.Surface, contentColor = TrainerColors.Text, windowInsets = WindowInsets(0)) {
+    val labels = tabLabels(80.dp - 8.dp)
+    // Measured with every label shown; when that is taller than the room, only the selected item keeps its label.
+    val fontScale = LocalDensity.current.fontScale
+    var fullPx by remember(fontScale) { mutableIntStateOf(0) }
+    var roomPx by remember { mutableIntStateOf(0) }
+    val hide = railHidesLabels(fullPx, roomPx)
+    // Still scrolls, in case even that is taller than a landscape screen.
+    Box(
+        Modifier.fillMaxHeight().background(TrainerColors.Surface).onSizeChanged { roomPx = it.height }
+            .verticalScroll(rememberScrollState()),
+    ) {
+        NavigationRail(
+            Modifier.onSizeChanged { if (!hide) fullPx = it.height },
+            containerColor = TrainerColors.Surface, contentColor = TrainerColors.Text, windowInsets = WindowInsets(0),
+        ) {
             HomeTab.entries.forEach { tab ->
                 val on = tab == selected
                 NavigationRailItem(
                     selected = on,
                     onClick = { if (!on) onSelect(HomeNav.tabTap(tab).tab) },
-                    icon = { TabIcon(tab, on) },
-                    label = { TabLabel(tab, on, style, Modifier.padding(horizontal = 4.dp)) },
+                    icon = { TabIcon(tab, on, named = hide && !on) },
+                    // No label slot at all when hidden, so the item shrinks to its icon height.
+                    label = if (hide && !on) null else { { TabLabel(tab, on, labels, Modifier.padding(horizontal = 4.dp)) } },
                     colors = NavigationRailItemDefaults.colors(
                         selectedIconColor = TrainerColors.Text, selectedTextColor = TrainerColors.Text, indicatorColor = TrainerColors.SurfaceHigh,
                         unselectedIconColor = TrainerColors.TextMuted, unselectedTextColor = TrainerColors.TextMuted,
@@ -193,30 +208,49 @@ private fun HomeNavRail(selected: HomeTab, onSelect: (HomeTab) -> Unit) {
     }
 }
 
+/** [named]: the label is hidden, so the icon carries the tab's name for TalkBack. */
 @Composable
-private fun TabIcon(tab: HomeTab, on: Boolean) = Icon(if (on) tab.icon.first else tab.icon.second, contentDescription = null)
+private fun TabIcon(tab: HomeTab, on: Boolean, named: Boolean = false) = Icon(
+    if (on) tab.icon.first else tab.icon.second,
+    contentDescription = if (named) stringResource(tab.label) else null,
+)
+
+/** The one style and line mode shared by all four labels. */
+private class TabLabels(val style: TextStyle, val twoLines: Boolean)
 
 /**
- * One label size for all four: full size on one line normally; from font scale 1.5 up to two lines, shrunk only
- * as far as the longest single word needs to fit its item, so no word is ever broken.
+ * Full size on one line while every whole label fits [room] (measured, bold as when selected). Otherwise all four
+ * go to two lines, shrunk only as far as the longest single word needs, so no word is ever broken (D23).
  */
 @Composable
-private fun tabLabelStyle(room: Dp): TextStyle {
+private fun tabLabels(room: Dp): TabLabels {
     val base = MaterialTheme.typography.labelMedium
-    if (LocalDensity.current.fontScale < 1.5f) return base
-    val labels = HomeTab.entries.map { stringResource(it.label) }.joinToString(" ")
-    return fitWords(labels, base.copy(fontWeight = FontWeight.Bold), room)
-        .copy(fontWeight = null)
+    val bold = base.copy(fontWeight = FontWeight.Bold)
+    val names = HomeTab.entries.map { stringResource(it.label) }
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val widths = remember(names, bold, density.density, density.fontScale) {
+        names.map { measurer.measure(it, bold, softWrap = false, maxLines = 1).size.width }
+    }
+    if (!tabLabelsNeedTwoLines(widths, with(density) { room.toPx() })) return TabLabels(base, false)
+    return TabLabels(fitWords(names.joinToString(" "), bold, room).copy(fontWeight = null), true)
 }
 
+/** True when any label, on one line, is wider than its item's room: then every label gets two lines. */
+internal fun tabLabelsNeedTwoLines(labelWidthsPx: List<Int>, roomPx: Float): Boolean =
+    roomPx > 0f && labelWidthsPx.any { it > roomPx }
+
+/** True when the rail with every label shown ([fullPx]) is taller than its room: then only the selected keeps one. */
+internal fun railHidesLabels(fullPx: Int, roomPx: Int): Boolean = fullPx > 0 && roomPx > 0 && fullPx > roomPx
+
 @Composable
-private fun TabLabel(tab: HomeTab, on: Boolean, style: TextStyle, modifier: Modifier = Modifier) {
-    val large = LocalDensity.current.fontScale >= 1.5f
+private fun TabLabel(tab: HomeTab, on: Boolean, labels: TabLabels, modifier: Modifier = Modifier) {
+    val two = labels.twoLines
     Text(
-        stringResource(tab.label), modifier, style = style,
+        stringResource(tab.label), modifier, style = labels.style,
         fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, textAlign = TextAlign.Center,
-        // Two lines tall for every label at large fonts, so the icons line up when one wraps.
-        maxLines = if (large) 2 else 1, minLines = if (large) 2 else 1, softWrap = large,
+        // Two lines tall for every label when one needs them, so the icons line up.
+        maxLines = if (two) 2 else 1, minLines = if (two) 2 else 1, softWrap = two,
     )
 }
 
