@@ -60,8 +60,9 @@
   Depends on: ET-22, ET-37.
 - [~] ET-35 · Timer: controller running exercises on TimerPlan with rep voice — audio, P1, in progress
   A finished run ticks the exercise (rep runs too, 20 s default rest, adjustable); records SessionResult. Depends on: ET-23, ET-25, ET-29, ET-30.
-- [~] ET-28 · Model: programme model v2 and loader — model, P1, in progress
+- [x] ET-28 · Model: programme model v2 and loader — model, P1
   A parity test against the generated programme for all 28 days; gym falls back to home; doses parsed via DosePlanner. Depends on: ET-22, ET-23.
+  _Proof: ./gradlew testDebugUnitTest --tests '*HandoverProgrammeLoaderTest*'_
 - [ ] ET-39 · UI: trail map — ui, P2
   Depends on: ET-22, ET-37.
 - [x] ET-49 · Engine: ET-29 review cleanups — engine, P2
@@ -109,8 +110,9 @@
   _Proof: ./gradlew testDebugUnitTest; screenshots docs/screenshots/32-34_
 - [ ] ET-40 · UI: day card — ui, P1
   Ticks, how-to sheet, easier option, weight box with Last time, Home/Gym switch, mark day done, Count reps button. Depends on: ET-37, ET-38.
-- [~] ET-32 · Domain: safety copy rendered from generated copy — domain, P1, in progress
+- [x] ET-32 · Domain: safety copy rendered from generated copy — domain, P1
   Depends on: ET-24.
+  _Proof: ./gradlew testDebugUnitTest --tests '*SafetyDomainTest*'_
 - [ ] ET-43 · UI: test scores, achievements and safety sections — ui, P2
   Depends on: ET-32, ET-33, ET-37.
 - [x] ET-29 · Engine: compile TimerPlan onto SessionEngine, keeping rep counting — engine, P1
@@ -118,7 +120,7 @@
   _Proof: ./gradlew testDebugUnitTest --tests '*StepCompilerTest*'_
 - [ ] ET-42 · UI: timer panel in both styles; retire the old session runner — ui, P1
   Keep-screen-on toggle default on. Depends on: ET-25, ET-35, ET-37.
-- [ ] ET-31 · Domain: day progress rules — domain, P1
+- [~] ET-31 · Domain: day progress rules — domain, P1, in progress
   Ticks/done, mark day done, firstOpen, openStart, week tap, 28-day count, weekDone days 1-6, Ready to ride from, Last time. Depends on: ET-28.
 - [x] ET-24 · Data: pain advice word for word — data, P1
   Acceptance: data/PainAdvice.kt is a port of painNote(), using the higher of today and the previous day; tests at 3, 4, 5 and 6 for both areas.
