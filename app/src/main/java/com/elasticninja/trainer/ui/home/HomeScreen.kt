@@ -154,6 +154,12 @@ private fun HomeContent(ui: HomeUi, vm: HomeViewModel, onSelectionChanged: () ->
                     }
                 }
                 Column(Modifier.padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (ui.setAside) Text(
+                        stringResource(R.string.home_set_aside),
+                        Modifier.fillMaxWidth().border(2.dp, TrainerColors.Accent, RoundedCornerShape(8.dp)).padding(12.dp)
+                            .semantics { liveRegion = LiveRegionMode.Polite },
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
                     Text(countLine(ui, fmt), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.titleMedium)
                     if (settingsOpen) SettingsSlot(ui.programme, ui.state, vm::edit, onProgrammeChanged = onSelectionChanged)
                     TrailMapSlot(ui.programme, ui.state.done, ui.selectedDay.index, onSelectDay = vm::selectDay)

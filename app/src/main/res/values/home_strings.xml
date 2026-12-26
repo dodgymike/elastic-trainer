@@ -29,6 +29,7 @@
     <string name="home_retry">Retry</string>
     <string name="home_unreadable">Couldn\'t read your progress. Your saved file is kept; tap Try again.</string>
     <string name="home_try_again">Try again</string>
+    <string name="home_set_aside">We couldn\'t read your saved progress, so it was set aside and a new record started. Your old file is kept on this phone.</string>
     <string name="home_change_dropped">Your last change wasn\'t saved because your progress was reloaded.</string>
     <string name="home_settings_open">Open</string>
     <string name="home_settings_closed">Closed</string>

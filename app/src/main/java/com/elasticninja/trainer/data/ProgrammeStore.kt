@@ -57,21 +57,31 @@ class ProgrammeStore(
         } else catalog.selected(saved)
     }
 
+    /** How a load went: read (or no file), [UNREADABLE] (saves blocked), or [SET_ASIDE] (quarantined, fresh record). */
+    enum class LoadStatus { OK, UNREADABLE, SET_ASIDE }
+
+    data class LoadOutcome(val progress: ProgrammeProgress, val status: LoadStatus)
+
     /**
      * Saved progress for [programme], reconciled with its current content; fresh when none. A file that cannot
      * be read right now gives the last known progress and blocks [save] until a later load reads it.
      */
-    suspend fun load(programme: Programme): ProgrammeProgress = io {
+    suspend fun load(programme: Programme): ProgrammeProgress = loadOutcome(programme).progress
+
+    /** [load], plus what happened to the file, reported in the same locked step. */
+    suspend fun loadOutcome(programme: Programme): LoadOutcome = io {
         val f = fileFor(programme.id)
         val fresh = ProgrammeProgress(ProgressState(programmeId = programme.id))
+        fun ok(p: ProgrammeProgress) = LoadOutcome(p.also { last[programme.id] = it }, LoadStatus.OK)
+        fun setAside() = LoadOutcome(fresh.also { last[programme.id] = it }, LoadStatus.SET_ASIDE)
         if (!f.isFile) {
             forget(listOf(programme.id))
-            return@io fresh.also { last[programme.id] = it }
+            return@io ok(fresh)
         }
         if (f.length() > MAX_FILE_BYTES) {
             AtomicFiles.quarantine(f, quarantineDir)
             forget(listOf(programme.id))
-            return@io fresh.also { last[programme.id] = it }
+            return@io setAside()
         }
         val text = try {
             files.readText(f)
@@ -83,12 +93,12 @@ class ProgrammeStore(
             if (failures >= MAX_READ_FAILURES && !f.exists()) {
                 forget(listOf(programme.id))
                 writeErrors.emit("Your saved progress couldn't be read, so it was set aside and a new record started.")
-                return@io fresh.also { last[programme.id] = it }
+                return@io setAside()
             }
             readFailures[programme.id] = failures
             unreadable += programme.id
             writeErrors.emit("Couldn't read your progress. Changes won't be saved until it can be read.")
-            return@io last[programme.id] ?: fresh
+            return@io LoadOutcome(last[programme.id] ?: fresh, LoadStatus.UNREADABLE)
         }
         readFailures -= programme.id
         unreadable -= programme.id
@@ -96,13 +106,10 @@ class ProgrammeStore(
             AppJson.parseToJsonElement(text).jsonObject
         } catch (e: Exception) {
             AtomicFiles.quarantine(f, quarantineDir)
-            return@io fresh.also { last[programme.id] = it }
+            return@io setAside()
         }
-        ProgressCodec.decode(root, programme).also { last[programme.id] = it }
+        ok(ProgressCodec.decode(root, programme))
     }
-
-    /** True while [programmeId]'s file exists but its last load could not read it (saves are refused). */
-    suspend fun isUnreadable(programmeId: String): Boolean = io { programmeId in unreadable }
 
     /** True once durably saved; false on a write failure or over an unreadable file (see [writeError]). */
     suspend fun save(programme: Programme, progress: ProgrammeProgress): Boolean = io {

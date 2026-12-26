@@ -56,7 +56,8 @@ class HomeViewModelTest {
 
     /**
      * Models ProgrammeStore: saves and loads suspend on [saveGate] / [loadGate] while set; [ok] is what save()
-     * returns. While [readFails], load() reports Unreadable and saves are refused until a load reads the file.
+     * returns. While [readFails], load() reports Unreadable and saves are refused until a load reads the file;
+     * at [SET_ASIDE_AFTER] failed reads in a row the file is set aside and a fresh record returned (ProgrammeStore).
      */
     private class FakeSource(var loaded: LoadedProgramme?, var stored: ProgrammeProgress, private val safety: SafetyCopy) : HomeSource {
         val saves = mutableListOf<ProgrammeProgress>()
@@ -65,13 +66,22 @@ class HomeViewModelTest {
         var throwOnSelect = false
         private var unreadable = false
         var clears = 0
+        var clearThrows = false
+        private var failedReads = 0
         var saveGate: CompletableDeferred<Unit>? = null
         var loadGate: CompletableDeferred<Unit>? = null
         override suspend fun selectedDesigner(): LoadedProgramme? { if (throwOnSelect) throw IllegalStateException("boom"); return loaded }
         override suspend fun load(programme: Programme): LoadResult {
             loadGate?.await()
-            unreadable = readFails
-            return if (readFails) LoadResult.Unreadable else LoadResult.Ok(stored)
+            if (!readFails) { failedReads = 0; unreadable = false; return LoadResult.Ok(stored) }
+            failedReads++
+            if (failedReads >= SET_ASIDE_AFTER) {
+                failedReads = 0; unreadable = false; readFails = false
+                stored = ProgrammeProgress(ProgressState("fx"))
+                return LoadResult.SetAside(stored)
+            }
+            unreadable = true
+            return LoadResult.Unreadable
         }
         override suspend fun save(programme: Programme, progress: ProgrammeProgress): Boolean {
             saveGate?.await()
@@ -80,9 +90,10 @@ class HomeViewModelTest {
             if (ok) stored = progress
             return ok
         }
-        override suspend fun clearAll(): Boolean { clears++; stored = ProgrammeProgress(ProgressState("fx")); return true }
+        override suspend fun clearAll(): Boolean { if (clearThrows) throw java.io.IOException("x"); clears++; stored = ProgrammeProgress(ProgressState("fx")); return true }
         override suspend fun safetyCopy() = safety
         override val writeError = MutableStateFlow<WriteError?>(null)
+        companion object { const val SET_ASIDE_AFTER = 3 }
     }
 
     private val dispatcher = StandardTestDispatcher()
@@ -398,6 +409,65 @@ class HomeViewModelTest {
         val savesAfter = src.saves.size
         advanceUntilIdle()
         assertEquals(savesAfter, src.saves.size)
+    }
+
+    @Test fun tickDuringReloadsOwnFlushIsKept() = test {
+        // Regression (review probe): the reload's flush is saving when the second tick arrives.
+        val src = source()
+        val vm = vm(src)
+        src.ok = false
+        vm.setTick(0, true)
+        advanceUntilIdle()
+        src.ok = true
+        src.saveGate = CompletableDeferred()
+        vm.onResume()
+        runCurrent()
+        vm.setTick(1, true)
+        src.saveGate!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(setOf(0, 1), vm.ui().state.ticks[0])
+        assertEquals(setOf(0, 1), src.stored.state.ticks[0])
+        assertEquals(0, vm.ui().dropped)
+    }
+
+    @Test fun setAsideAfterRepeatedFailedReadsShowsANotice() = test {
+        val src = source(ProgressState("fx", done = setOf(0, 1)))
+        src.readFails = true
+        val vm = vm(src)
+        repeat(FakeSource.SET_ASIDE_AFTER - 1) {
+            assertEquals(HomeState.Unreadable, vm.state.value)
+            vm.tryAgain()
+            advanceUntilIdle()
+        }
+        val ui = vm.ui()
+        assertTrue(ui.setAside)
+        assertEquals(ProgressState("fx"), ui.state)
+        vm.setTick(0, true)
+        advanceUntilIdle()
+        assertTrue(vm.ui().setAside)
+        assertEquals(setOf(0), src.stored.state.ticks[0])
+        vm.reload()
+        advanceUntilIdle()
+        assertFalse(vm.ui().setAside)
+    }
+
+    @Test fun tryAgainOnlyActsWhenUnreadable() = test {
+        val src = source()
+        val vm = vm(src)
+        src.stored = ProgrammeProgress(ProgressState("fx", done = setOf(3)))
+        vm.tryAgain()
+        advanceUntilIdle()
+        assertTrue(vm.ui().state.done.isEmpty())
+    }
+
+    @Test fun clearAllReportsAFailureFromTheSource() = test {
+        val src = source(ProgressState("fx", done = setOf(2))).apply { clearThrows = true }
+        val vm = vm(src)
+        var result: Boolean? = null
+        vm.clearAll { result = it }
+        advanceUntilIdle()
+        assertEquals(false, result)
+        assertEquals(setOf(2), vm.ui().state.done)
     }
 
     @Test fun reloadPicksUpAChangedSelection() = test {

@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.elasticninja.trainer.AppContainer
 import com.elasticninja.trainer.data.CatalogSource
 import com.elasticninja.trainer.data.ProgrammeProgress
+import com.elasticninja.trainer.data.ProgrammeStore
 import com.elasticninja.trainer.data.WriteError
 import com.elasticninja.trainer.data.handover.LoadedProgramme
 import com.elasticninja.trainer.domain.progress.DayProgress
@@ -38,10 +39,14 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/** A progress load: the progress, or [Unreadable] when the file exists but can't be read (it is kept, saves are refused). */
+/**
+ * A progress load: the progress; [Unreadable] when the file exists but can't be read (it is kept, saves are refused);
+ * or [SetAside] when the store gave up on it, moved it aside and started a new record.
+ */
 sealed interface LoadResult {
     data class Ok(val progress: ProgrammeProgress) : LoadResult
     data object Unreadable : LoadResult
+    data class SetAside(val progress: ProgrammeProgress) : LoadResult
 }
 
 /** What the home screen reads and writes; [ContainerHomeSource] in the app, a fake in tests and the debug preview. */
@@ -67,8 +72,12 @@ class ContainerHomeSource(private val container: AppContainer, context: Context)
         return (entry?.source as? CatalogSource.Designer)?.loaded
     }
     override suspend fun load(programme: Programme): LoadResult {
-        val progress = container.programmeStore.load(programme)
-        return if (container.programmeStore.isUnreadable(programme.id)) LoadResult.Unreadable else LoadResult.Ok(progress)
+        val out = container.programmeStore.loadOutcome(programme)
+        return when (out.status) {
+            ProgrammeStore.LoadStatus.OK -> LoadResult.Ok(out.progress)
+            ProgrammeStore.LoadStatus.UNREADABLE -> LoadResult.Unreadable
+            ProgrammeStore.LoadStatus.SET_ASIDE -> LoadResult.SetAside(out.progress)
+        }
     }
     override suspend fun clearAll() = container.clearAllProgress(confirm = true)
     override suspend fun save(programme: Programme, progress: ProgrammeProgress) = container.programmeStore.save(programme, progress)
@@ -111,6 +120,8 @@ data class HomeUi(
     val failures: Int = 0,
     /** Bumped when a reload dropped a change made on progress that turned out to differ from the file. */
     val dropped: Int = 0,
+    /** The saved file couldn't be read and was set aside; this is a new record. Shown until the next load. */
+    val setAside: Boolean = false,
 ) {
     val programme: Programme get() = loaded.programme
     val state: ProgressState get() = progress.state
@@ -160,12 +171,14 @@ class HomeViewModel(
 
     /** Loads the selection again (e.g. after the programme changed), after saving any queued change. */
     fun reload() {
-        viewModelScope.launch { lock.withLock { if (flush()) loadLocked() } }
+        viewModelScope.launch { lock.withLock { if (flushAll()) loadLocked() } }
     }
 
-    /** "Try again" on the read-error screen: reads again without writing anything first. */
+    /** "Try again" on the read-error screen: reads again without writing anything first. Only when unreadable. */
     fun tryAgain() {
-        viewModelScope.launch { lock.withLock { loadLocked() } }
+        viewModelScope.launch {
+            lock.withLock { if (_state.value == HomeState.Unreadable) loadLocked() }
+        }
     }
 
     /** On resume: re-read after a read failure; retry a failed save by reloading (which flushes it first). */
@@ -187,9 +200,16 @@ class HomeViewModel(
     fun clearAll(onDone: (Boolean) -> Unit = {}) {
         viewModelScope.launch {
             val ok = lock.withLock {
-                flush()
+                flushAll()
                 pending.set(null)
-                val cleared = withContext(io) { source.clearAll() }
+                val cleared = try {
+                    withContext(io) { source.clearAll() }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "clear failed: ${e.javaClass.simpleName}")
+                    false
+                }
                 loadLocked()
                 cleared
             }
@@ -273,12 +293,14 @@ class HomeViewModel(
         }
         val progress = when (result) {
             is LoadResult.Ok -> result.progress
+            is LoadResult.SetAside -> result.progress
             LoadResult.Unreadable -> {
                 pending.set(null) // the store refuses saves over the kept file anyway
                 _state.value = HomeState.Unreadable
                 return
             }
         }
+        val setAside = result is LoadResult.SetAside
         val now = today()
         val restored = savedState.get<Int>(KEY_DAY)?.let { i -> loaded.programme.days.firstOrNull { it.index == i } }
         val day = restored ?: DayProgress.openStart(loaded.programme, progress.state, now)
@@ -290,11 +312,20 @@ class HomeViewModel(
                 day == null -> { pending.set(null); HomeState.Empty }
                 changedMeanwhile -> {
                     pending.set(null)
-                    HomeState.Ready(HomeUi(loaded, progress, day, now, safety, dropped = curUi!!.dropped + 1))
+                    HomeState.Ready(HomeUi(loaded, progress, day, now, safety, dropped = curUi!!.dropped + 1, setAside = setAside))
                 }
-                else -> HomeState.Ready(HomeUi(loaded, progress, day, now, safety, dropped = curUi?.dropped ?: 0))
+                else -> HomeState.Ready(HomeUi(loaded, progress, day, now, safety, dropped = curUi?.dropped ?: 0, setAside = setAside))
             }
         }
+    }
+
+    /**
+     * Saves until the queue is empty, so a change made while a save was in flight is written too before a load.
+     * Call under [lock]. False when a write failed (that change stays queued).
+     */
+    private suspend fun flushAll(): Boolean {
+        while (pending.get() != null) if (!flush()) return false
+        return true
     }
 
     /** Saves the queued change, if any. Call under [lock]. False when the write failed (it stays queued). */
