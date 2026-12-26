@@ -1,5 +1,6 @@
 package com.elasticninja.trainer.ui.home
 
+import android.os.SystemClock
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -52,6 +53,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -61,7 +63,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -83,7 +84,7 @@ private val BarFill = Color(0xFFFF8A5C)
 /**
  * The timer panel over the home screen while TimerHub has a timer open (ET-42, D20). Controls go to TimerService,
  * which keeps counting with the screen locked. [keepScreenOn] is the user's toggle. [tickedOff] is true once this
- * run's finish ticked its item. [onSaveTest] stores a stopped count-up's seconds and reports whether it was saved;
+ * run's finish ticked its item. [onSaveTest] stores a stopped count-up's seconds; [saveState] tracks that save and
  * the caller closes the timer on success.
  */
 @Composable
@@ -91,16 +92,20 @@ fun TimerPanel(
     timer: TimerState,
     keepScreenOn: Boolean,
     tickedOff: Boolean,
-    onSaveTest: (Int, (Boolean) -> Unit) -> Unit,
+    saveState: TimerSaveState,
+    onSaveTest: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val ui = TimerPanelModel.from(timer)
     val context = LocalContext.current
     KeepScreenOn(timer, ui.paused, keepScreenOn)
 
-    var saveFailed by remember(timer.tag) { mutableStateOf(false) }
+    val saving = saveState.savingFor(timer.tag)
+    val saveFailed = saveState.failedFor(timer.tag)
     var asking by remember(timer.tag) { mutableStateOf(CloseAsk.NONE) }
-    val save: (Int) -> Unit = { s -> saveFailed = false; onSaveTest(s) { ok -> saveFailed = !ok } }
+    val save: (Int) -> Unit = { s -> if (!saving) onSaveTest(s) }
+    // Resuming the count-up while "Save first?" is open drops the question rather than closing with old seconds.
+    LaunchedEffect(ui.closeAsk) { if (asking == CloseAsk.SAVE_FIRST && ui.closeAsk != CloseAsk.SAVE_FIRST) asking = CloseAsk.NONE }
     val onClose = { if (ui.closeAsk == CloseAsk.NONE) TimerService.close(context) else asking = ui.closeAsk }
 
     val config = LocalConfiguration.current
@@ -128,7 +133,7 @@ fun TimerPanel(
                 }
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Adjusters(ui)
-                    Actions(ui, saveFailed, save)
+                    Actions(ui, saving, saveFailed, save)
                 }
             }
         } else {
@@ -139,7 +144,7 @@ fun TimerPanel(
             ) { Figures(ui, tickedOff) }
             Column(Modifier.padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Adjusters(ui)
-                Actions(ui, saveFailed, save)
+                Actions(ui, saving, saveFailed, save)
             }
         }
     }
@@ -148,7 +153,10 @@ fun TimerPanel(
         CloseAsk.END -> AlertDialog(
             onDismissRequest = { asking = CloseAsk.NONE },
             title = { Text(stringResource(R.string.home_timer_end_title)) },
-            text = { Text(stringResource(R.string.home_timer_end_text)) },
+            text = {
+                val body = if (ui.style == PanelStyle.COUNT_UP) R.string.home_timer_end_text_test else R.string.home_timer_end_text
+                Text(stringResource(body))
+            },
             // Keep going is the filled, default choice; ending is the quiet one.
             confirmButton = { Button(onClick = { asking = CloseAsk.NONE }) { Text(stringResource(R.string.home_timer_keep_going)) } },
             dismissButton = {
@@ -157,9 +165,9 @@ fun TimerPanel(
         )
         CloseAsk.SAVE_FIRST -> AlertDialog(
             onDismissRequest = { asking = CloseAsk.NONE },
-            title = { Text(stringResource(R.string.home_timer_save_first, ui.saveSeconds ?: 0)) },
+            title = { Text((ui.saveSeconds ?: 0).let { pluralStringResource(R.plurals.home_timer_save_first, it, it) }) },
             confirmButton = {
-                Button(onClick = { asking = CloseAsk.NONE; ui.saveSeconds?.let(save) }) { Text(stringResource(R.string.home_timer_save_short)) }
+                Button(onClick = { asking = CloseAsk.NONE; ui.saveSeconds?.let(save) }, enabled = !saving) { Text(stringResource(R.string.home_timer_save_short)) }
             },
             dismissButton = {
                 TextButton(onClick = { asking = CloseAsk.NONE; TimerService.close(context) }) { Text(stringResource(R.string.home_timer_dont_save)) }
@@ -172,8 +180,14 @@ fun TimerPanel(
 /** On while running, and while paused for up to five minutes, if the toggle allows. */
 @Composable
 private fun KeepScreenOn(timer: TimerState, paused: Boolean, enabled: Boolean) {
-    var pausedLongEnough by remember(paused) { mutableStateOf(false) }
-    if (paused) LaunchedEffect(Unit) { delay(TimerPanelModel.PAUSED_SCREEN_ON_MS); pausedLongEnough = true }
+    // When the pause began survives a rotation, so the five minutes are not restarted.
+    val pausedAt = rememberSaveable(paused) { if (paused) SystemClock.elapsedRealtime() else 0L }
+    var pausedLongEnough by remember(pausedAt) {
+        mutableStateOf(paused && TimerPanelModel.pausedGraceLeftMs(pausedAt, SystemClock.elapsedRealtime()) == 0L)
+    }
+    if (paused && !pausedLongEnough) LaunchedEffect(pausedAt) {
+        delay(TimerPanelModel.pausedGraceLeftMs(pausedAt, SystemClock.elapsedRealtime())); pausedLongEnough = true
+    }
     val keep = TimerPanelModel.keepScreenOn(enabled, timer, pausedLongEnough)
     val view = LocalView.current
     DisposableEffect(view, keep) {
@@ -185,7 +199,7 @@ private fun KeepScreenOn(timer: TimerState, paused: Boolean, enabled: Boolean) {
 @Composable
 private fun ColumnScope.Figures(ui: TimerPanelUi, tickedOff: Boolean) {
     Status(ui, tickedOff)
-    Bar(ui.progress)
+    if (ui.style != PanelStyle.COUNT_UP) Bar(ui.progress)
     Overall(ui)
 }
 
@@ -196,10 +210,12 @@ private fun Status(ui: TimerPanelUi, tickedOff: Boolean) {
     val base = when {
         ui.finished && tickedOff -> stringResource(R.string.home_timer_finished_ticked)
         ui.finished -> stringResource(R.string.home_timer_finished)
+        ui.style == PanelStyle.COUNT_UP && ui.paused -> stringResource(R.string.home_timer_stopped)
         ui.style == PanelStyle.COUNT_UP -> stringResource(R.string.home_timer_counting)
         else -> ui.stepLabel ?: kindWord(ui.kind)
     }
-    val spokenLabel = if (ui.paused) stringResource(R.string.home_timer_paused_label, base) else base
+    val stoppedTest = ui.style == PanelStyle.COUNT_UP && ui.paused
+    val spokenLabel = if (ui.paused && !stoppedTest) stringResource(R.string.home_timer_paused_label, base) else base
     val bigSpoken = when {
         ui.bigIsRep -> stringResource(R.string.home_timer_rep, ui.rep, ui.targetReps)
         ui.style == PanelStyle.COUNT_UP -> stringResource(R.string.home_timer_seconds_counted, time)
@@ -215,7 +231,7 @@ private fun Status(ui: TimerPanelUi, tickedOff: Boolean) {
             )
         }
         Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (ui.paused) Text(
+            if (ui.paused && !stoppedTest) Text(
                 stringResource(R.string.home_timer_paused).uppercase(),
                 Modifier.background(BarFill, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 2.dp).clearAndSetSemantics { },
                 color = Ink, fontWeight = FontWeight.Black, style = MaterialTheme.typography.labelLarge,
@@ -315,7 +331,7 @@ private fun Stepper(label: String, value: String, less: String, more: String, on
             StepButton(Icons.Filled.Remove, "$less, $label") { onStep(-1) }
             // The value alone is announced after a press.
             Text(
-                value, Modifier.widthIn(min = 88.dp).semantics { liveRegion = LiveRegionMode.Polite; stateDescription = value },
+                value, Modifier.widthIn(min = 88.dp).semantics { liveRegion = LiveRegionMode.Polite },
                 color = OnInk, style = TrainerType.Stat, textAlign = TextAlign.Center, maxLines = 1, softWrap = false,
             )
             StepButton(Icons.Filled.Add, "$more, $label") { onStep(1) }
@@ -334,7 +350,7 @@ private fun StepButton(icon: ImageVector, description: String, onClick: () -> Un
 /** The primary fills the row; Resume (stopped test), Reset (paused only) and Skip (rep runs) sit below it. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Actions(ui: TimerPanelUi, saveFailed: Boolean, onSave: (Int) -> Unit) {
+private fun Actions(ui: TimerPanelUi, saving: Boolean, saveFailed: Boolean, onSave: (Int) -> Unit) {
     val context = LocalContext.current
     if (saveFailed) Text(
         stringResource(R.string.home_timer_save_failed),
@@ -343,6 +359,7 @@ private fun Actions(ui: TimerPanelUi, saveFailed: Boolean, onSave: (Int) -> Unit
     Button(
         onClick = { if (ui.primary == PrimaryAction.SAVE) ui.saveSeconds?.let(onSave) else TimerService.toggle(context) },
         modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+        enabled = !(saving && ui.primary == PrimaryAction.SAVE),
         shape = RoundedCornerShape(8.dp),
         colors = ButtonDefaults.buttonColors(containerColor = TrainerColors.AccentFill, contentColor = TrainerColors.OnAccent),
     ) {
@@ -352,7 +369,7 @@ private fun Actions(ui: TimerPanelUi, saveFailed: Boolean, onSave: (Int) -> Unit
                 PrimaryAction.RESUME -> stringResource(R.string.home_timer_resume)
                 PrimaryAction.START -> stringResource(R.string.home_timer_start)
                 PrimaryAction.AGAIN -> stringResource(R.string.home_timer_again)
-                PrimaryAction.SAVE -> stringResource(R.string.home_timer_save, ui.saveSeconds ?: 0)
+                PrimaryAction.SAVE -> (ui.saveSeconds ?: 0).let { pluralStringResource(R.plurals.home_timer_save, it, it) }
             },
             fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center,
         )

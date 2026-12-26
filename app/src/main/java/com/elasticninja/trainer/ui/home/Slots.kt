@@ -135,9 +135,10 @@ fun TimerPanelSlot(
     modifier: Modifier = Modifier,
     keepScreenOn: Boolean = true,
     tickedOff: Boolean = false,
-    onSaveTest: (Int, (Boolean) -> Unit) -> Unit = { _, done -> done(false) },
+    saveState: TimerSaveState = TimerSaveState(),
+    onSaveTest: (Int) -> Unit = {},
 ) {
-    if (timer != null) TimerPanel(timer, keepScreenOn, tickedOff, onSaveTest, modifier)
+    if (timer != null) TimerPanel(timer, keepScreenOn, tickedOff, saveState, onSaveTest, modifier)
 }
 
 /**

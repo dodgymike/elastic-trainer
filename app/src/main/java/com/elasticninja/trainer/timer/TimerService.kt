@@ -48,6 +48,13 @@ data class CompletedRun(
     val groupId: String? get() = result.groupId
 }
 
+/** What a run with `record = false` (the debug preview) keeps out of storage: its result and its pace/rest edits. */
+internal object RecordGate {
+    fun reportsRuns(record: Boolean): Boolean = record
+    fun rest(record: Boolean, edit: RestEdit?, programmeId: String): RestEdit? = edit?.takeIf { record }?.copy(programmeId = programmeId)
+    fun pace(record: Boolean, edit: PaceEdit?, programmeId: String): PaceEdit? = edit?.takeIf { record }?.copy(programmeId = programmeId)
+}
+
 /** Process-wide holder between [TimerService] and the UI (a core is not Parcelable). */
 object TimerHub {
     private val mutable = MutableStateFlow<TimerState?>(null)
@@ -258,7 +265,7 @@ class TimerService : Service() {
                 val change = c.adjustRest(delta, now())
                 debugLog("rest ${change.edit}")
                 play(change.cues)
-                if (record) TimerHub.restEdited(change.edit?.copy(programmeId = programmeId))
+                TimerHub.restEdited(RecordGate.rest(record, change.edit, programmeId))
                 afterCommand(c)
             } ?: stopSelf(startId)
             ACTION_ADJUST_PACE -> core?.let { c ->
@@ -267,7 +274,7 @@ class TimerService : Service() {
                 val change = c.adjustPace(steps, now())
                 debugLog("pace ${change.edit}")
                 play(change.cues)
-                if (record) TimerHub.paceEdited(change.edit?.copy(programmeId = programmeId))
+                TimerHub.paceEdited(RecordGate.pace(record, change.edit, programmeId))
                 afterCommand(c)
             } ?: stopSelf(startId)
             else -> if (core == null) stopSelf(startId)
@@ -311,7 +318,7 @@ class TimerService : Service() {
             }
         }
         core?.let { syncSetFocus(it) }
-        if (record) core?.let { c ->
+        if (RecordGate.reportsRuns(record)) core?.let { c ->
             TimerHub.reportIfFinished(c, runStartedEpochMs, System.currentTimeMillis(), programmeId)?.let { debugLog("completed $it") }
         }
     }
