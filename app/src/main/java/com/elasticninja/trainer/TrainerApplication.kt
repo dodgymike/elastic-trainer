@@ -14,6 +14,7 @@ import com.elasticninja.trainer.data.handover.AssetProgrammeSource
 import com.elasticninja.trainer.data.handover.LoadedProgramme
 import com.elasticninja.trainer.timer.TimerHub
 import com.elasticninja.trainer.upload.OutboxStore
+import com.elasticninja.trainer.upload.UploadSettingsStore
 import java.io.File
 import java.time.LocalDate
 import java.util.concurrent.atomic.AtomicBoolean
@@ -54,6 +55,9 @@ class AppContainer(context: Context) {
 
     /** Results waiting to upload, under noBackupFilesDir: they hold account ids (D29). */
     val outbox = OutboxStore(OutboxStore.location(app.noBackupFilesDir, app.filesDir))
+
+    /** The "Upload my results" choice and the account it was given for, also under noBackupFilesDir (D29). */
+    val uploadSettings = UploadSettingsStore(UploadSettingsStore.location(app.noBackupFilesDir, app.filesDir))
 
     /** The 28-day designer programme, or null in a build without the handover (then only the 5-week plan exists). */
     private val designer: LoadedProgramme? by lazy { AssetProgrammeSource { app.assets.open(it) }.load() }

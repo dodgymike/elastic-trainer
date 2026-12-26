@@ -72,11 +72,11 @@ object Outbox {
     private val CODE = Regex("^[a-z0-9_]{1,32}$")
 
     /**
-     * Queues [resultId] for [userId] only when someone is signed in and has turned uploads on. A result is queued
-     * at most once; queuing also means [userId] is signed in, so its sign-out mark is dropped.
+     * Queues [resultId] for [userId] only when [consent] says uploads are on for that signed-in account. A result
+     * is queued at most once; queuing also means [userId] is signed in, so its sign-out mark is dropped.
      */
-    fun enqueue(state: OutboxState, resultId: String, userId: String?, uploadEnabled: Boolean, nowMs: Long): OutboxState {
-        if (userId.isNullOrBlank() || !uploadEnabled || resultId.isBlank()) return state
+    fun enqueue(state: OutboxState, resultId: String, userId: String?, consent: UploadSettings, nowMs: Long): OutboxState {
+        if (userId.isNullOrBlank() || !consent.uploadEnabledFor(userId) || resultId.isBlank()) return state
         val signedIn = state.copy(signedOutAtEpochMs = state.signedOutAtEpochMs - userId)
         if (state.entries.any { it.resultId == resultId }) return signedIn
         return signedIn.copy(entries = state.entries + OutboxEntry(resultId, userId, nowMs))
@@ -85,14 +85,23 @@ object Outbox {
     /** Every entry queued for [userId]; never another account's. */
     fun pendingFor(state: OutboxState, userId: String): List<OutboxEntry> = state.entries.filter { it.userId == userId }
 
-    /** The next batch to send for [userId]: not held, due by [nowMs], oldest first, at most [BATCH_LIMIT]. */
-    fun dueFor(state: OutboxState, userId: String, nowMs: Long): List<OutboxEntry> =
-        pendingFor(state, userId).filter { !it.held && it.nextAttemptAtEpochMs <= nowMs }
+    /**
+     * The next batch to send for [userId]: nothing unless [consent] is on for it (switched off, entries wait unsent);
+     * else not held, due by [nowMs], oldest first, at most [BATCH_LIMIT]. A wait longer than any rule sets
+     * ([MAX_RETRY_AFTER_MS]) means the clock went back, so that entry is due now.
+     */
+    fun dueFor(state: OutboxState, userId: String, consent: UploadSettings, nowMs: Long): List<OutboxEntry> {
+        if (!consent.uploadEnabledFor(userId)) return emptyList()
+        return pendingFor(state, userId)
+            .filter { !it.held && (it.nextAttemptAtEpochMs <= nowMs || it.nextAttemptAtEpochMs - nowMs > MAX_RETRY_AFTER_MS) }
             .sortedBy { it.queuedAtEpochMs }.take(BATCH_LIMIT)
+    }
 
     /**
      * Applies [outcome] to [userId]'s entries named in [resultIds]. [refreshed] is true when this batch was already
-     * retried after a token refresh, so a second 401 stops instead of looping.
+     * retried after a token refresh, so a second 401 stops instead of looping. One 200 response can need up to three
+     * calls (accepted, duplicate, rejected ids); a crash between them is safe, as a resend is reported duplicate.
+     * When no id names one of [userId]'s entries, nothing changes and the signal is [UploadSignal.Continue].
      */
     fun onOutcome(
         state: OutboxState, userId: String, resultIds: Collection<String>, outcome: UploadOutcome,
@@ -100,6 +109,7 @@ object Outbox {
     ): OutboxStep {
         val ids = resultIds.toSet()
         fun hit(e: OutboxEntry) = e.userId == userId && e.resultId in ids
+        if (state.entries.none(::hit)) return OutboxStep(state, UploadSignal.Continue)
         fun map(f: (OutboxEntry) -> OutboxEntry) = state.copy(entries = state.entries.map { if (hit(it)) f(it) else it })
         fun hold(code: String) = map { it.copy(attempts = it.attempts + 1, lastError = code, held = true) }
         fun later(code: String, delay: (OutboxEntry) -> Long): Pair<OutboxState, Long> {
@@ -110,7 +120,7 @@ object Outbox {
                 earliest = minOf(earliest, at)
                 it.copy(attempts = attempts, nextAttemptAtEpochMs = at, lastError = code)
             }
-            return next to (if (earliest == Long.MAX_VALUE) nowMs else earliest)
+            return next to earliest
         }
         return when (outcome) {
             UploadOutcome.Accepted, UploadOutcome.Duplicate ->
@@ -121,9 +131,10 @@ object Outbox {
                 if (!refreshed) OutboxStep(state, UploadSignal.RefreshThenRetry)
                 else later(OutboxError.UNAUTHORIZED) { backoff(it.attempts, random) }.let { OutboxStep(it.first, UploadSignal.Stop) }
             is UploadOutcome.RateLimited -> {
-                val after = outcome.retryAfterSeconds?.takeIf { it >= 0 }
+                // A Retry-After of 0 or less counts as missing, so a 429 never retries at once.
+                val after = outcome.retryAfterSeconds?.takeIf { it > 0 }
                     ?.let { minOf(it, MAX_RETRY_AFTER_MS / 1000) * 1000 }
-                later(OutboxError.RATE_LIMITED) { after ?: backoff(it.attempts, random) }
+                later(OutboxError.RATE_LIMITED) { after ?: maxOf(BASE_BACKOFF_MS, backoff(it.attempts, random)) }
                     .let { OutboxStep(it.first, UploadSignal.WaitUntil(it.second)) }
             }
             is UploadOutcome.ServerError, UploadOutcome.NetworkError -> {
@@ -141,10 +152,15 @@ object Outbox {
         return delay / 2 + random.nextLong(delay / 2 + 1)
     }
 
-    /** Marks [userId] signed out at [nowMs] (the first time only); its entries stay, unsent, for 30 days. */
-    fun signOut(state: OutboxState, userId: String, nowMs: Long): OutboxState =
-        if (userId in state.signedOutAtEpochMs) state
-        else state.copy(signedOutAtEpochMs = state.signedOutAtEpochMs + (userId to nowMs))
+    /**
+     * Marks [userId] signed out at [nowMs] (the first time only); its entries stay, unsent, for 30 days. A mark
+     * later than now (the clock went back) becomes now.
+     */
+    fun signOut(state: OutboxState, userId: String, nowMs: Long): OutboxState {
+        val at = state.signedOutAtEpochMs[userId]
+        if (at != null && at <= nowMs) return state
+        return state.copy(signedOutAtEpochMs = state.signedOutAtEpochMs + (userId to nowMs))
+    }
 
     /** [userId] signed in again: its entries are no longer counting down. */
     fun signIn(state: OutboxState, userId: String): OutboxState =
@@ -156,14 +172,18 @@ object Outbox {
     /** The user deleted the account (DELETE /v1/me): purge its entries at once. */
     fun accountDeleted(state: OutboxState, userId: String): OutboxState = purge(state, userId)
 
-    /** Purges every account signed out for [SIGNED_OUT_KEEP_MS] or more. */
+    /**
+     * Purges every account signed out for [SIGNED_OUT_KEEP_MS] or more. A sign-out later than now (the clock went
+     * back) is moved to now, so the 30 days count from here rather than from a future time.
+     */
     fun purgeExpired(state: OutboxState, nowMs: Long): OutboxState {
-        val expired = state.signedOutAtEpochMs.filterValues { nowMs - it >= SIGNED_OUT_KEEP_MS }.keys
-        if (expired.isEmpty()) return state
-        return OutboxState(
+        val marks = state.signedOutAtEpochMs.mapValues { minOf(it.value, nowMs) }
+        val expired = marks.filterValues { nowMs - it >= SIGNED_OUT_KEEP_MS }.keys
+        val next = OutboxState(
             entries = state.entries.filterNot { it.userId in expired },
-            signedOutAtEpochMs = state.signedOutAtEpochMs - expired,
+            signedOutAtEpochMs = marks - expired,
         )
+        return if (next == state) state else next
     }
 
     private fun purge(state: OutboxState, userId: String) = OutboxState(

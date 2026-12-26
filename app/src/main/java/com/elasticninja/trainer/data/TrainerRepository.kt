@@ -55,8 +55,6 @@ interface TrainerRepository {
     suspend fun setKeepScreenOn(on: Boolean): Boolean = false
     /** Records that the lock-screen timer notice was offered (UserState.timerNoticeAsked). True once durable. */
     suspend fun markTimerNoticeAsked(): Boolean = false
-    /** Saves the "Upload my results" choice (UserState.upload, D28). True once durable. */
-    suspend fun setUploadEnabled(on: Boolean): Boolean = false
 }
 
 /** Limits for the user preferences kept in user.json (D21). */

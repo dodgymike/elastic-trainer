@@ -14,6 +14,7 @@ import kotlinx.coroutines.withContext
 /**
  * The outbox as one JSON file in [dir] (under noBackupFilesDir, D29), written atomically. Its temp and quarantined
  * copies stay inside [dir] too, so [clearAll] removes every trace. [nowMs] and [random] are injected for tests.
+ * AppContainer.outbox is the only instance: two would not share the lock or the cache.
  */
 class OutboxStore(
     private val dir: File,
@@ -32,11 +33,12 @@ class OutboxStore(
 
     suspend fun pendingFor(userId: String): List<OutboxEntry> = locked { Outbox.pendingFor(current() ?: OutboxState(), userId) }
 
-    suspend fun dueFor(userId: String): List<OutboxEntry> = locked { Outbox.dueFor(current() ?: OutboxState(), userId, nowMs()) }
+    suspend fun dueFor(userId: String, consent: UploadSettings): List<OutboxEntry> =
+        locked { Outbox.dueFor(current() ?: OutboxState(), userId, consent, nowMs()) }
 
     /** True once durable (or when nothing needed queuing). */
-    suspend fun enqueue(resultId: String, userId: String?, uploadEnabled: Boolean): Boolean =
-        update { Outbox.enqueue(it, resultId, userId, uploadEnabled, nowMs()) }
+    suspend fun enqueue(resultId: String, userId: String?, consent: UploadSettings): Boolean =
+        update { Outbox.enqueue(it, resultId, userId, consent, nowMs()) }
 
     /** Applies [outcome]; null if the new state could not be saved (the uploader should stop). */
     suspend fun onOutcome(userId: String, resultIds: Collection<String>, outcome: UploadOutcome, refreshed: Boolean = false): UploadSignal? =
@@ -52,11 +54,19 @@ class OutboxStore(
     suspend fun accountDeleted(userId: String): Boolean = update { Outbox.accountDeleted(it, userId) }
     suspend fun purgeExpired(): Boolean = update { Outbox.purgeExpired(it, nowMs()) }
 
-    /** "Clear all progress": deletes the outbox file and its temp and quarantined copies. True once all are gone. */
+    /**
+     * "Clear all progress": deletes the outbox file and its temp and quarantined copies. If the file won't delete it
+     * is overwritten empty. The cache empties only once the file is gone or empty. True once every copy is gone.
+     */
     suspend fun clearAll(): Boolean = locked {
-        cached = OutboxState()
-        val leftovers = listOf(dir, tmpDir, File(dir, QUARANTINE_DIR)).flatMap { d -> d.listFiles { f -> f.isFile }.orEmpty().toList() }
-        leftovers.map { runCatching { files.delete(it) }.getOrDefault(false) }.all { it }
+        val main = file
+        val leftovers = listOf(dir, tmpDir, File(dir, QUARANTINE_DIR))
+            .flatMap { d -> d.listFiles { f -> f.isFile && f != main }.orEmpty().toList() }
+        val leftoversGone = leftovers.map { runCatching { files.delete(it) }.getOrDefault(false) }.all { it }
+        val mainGone = runCatching { files.delete(main) }.getOrDefault(false)
+        if (mainGone) cached = OutboxState()
+        val emptied = mainGone || save(OutboxState())
+        emptied && leftoversGone
     }
 
     /** False when the change could not be saved, or the file cannot be read (saving would overwrite it). */
@@ -113,11 +123,13 @@ class OutboxStore(
          * The outbox folder under [noBackupDir]. It holds account ids that mean nothing on another phone, so it must
          * never sit under [filesDir], where the backup rules apply (D29).
          */
-        fun location(noBackupDir: File, filesDir: File): File {
-            val outbox = File(noBackupDir, DIR).canonicalFile
-            val files = filesDir.canonicalFile
-            require(!outbox.toPath().startsWith(files.toPath())) { "The outbox must not be under filesDir" }
-            return outbox
-        }
+        fun location(noBackupDir: File, filesDir: File): File = noBackupChild(noBackupDir, filesDir, DIR)
     }
+}
+
+/** [name] under [noBackupDir]; throws if that is under [filesDir], where the backup rules apply (D29). */
+internal fun noBackupChild(noBackupDir: File, filesDir: File, name: String): File {
+    val child = File(noBackupDir, name).canonicalFile
+    require(!child.toPath().startsWith(filesDir.canonicalFile.toPath())) { "Upload data must not be under filesDir" }
+    return child
 }

@@ -1,7 +1,9 @@
 package com.elasticninja.trainer.upload
 
+import com.elasticninja.trainer.data.FileOps
 import com.elasticninja.trainer.data.FileTrainerRepository
 import com.elasticninja.trainer.data.ProgrammeStore
+import com.elasticninja.trainer.data.RealFileOps
 import com.elasticninja.trainer.data.StorageLayout
 import com.elasticninja.trainer.data.TestFixtures
 import com.elasticninja.trainer.data.clearAllProgress
@@ -23,8 +25,8 @@ class OutboxStoreTest {
 
     @Test fun entriesSurviveARestart() = runTest {
         val a = store()
-        assertTrue(a.enqueue("r1", "u1", uploadEnabled = true))
-        assertTrue(a.enqueue("r2", "u2", uploadEnabled = true))
+        assertTrue(a.enqueue("r1", "u1", UploadSettings("u1")))
+        assertTrue(a.enqueue("r2", "u2", UploadSettings("u2")))
         assertTrue(a.signOut("u2"))
         val b = store()
         assertEquals(listOf("r1"), b.pendingFor("u1").map { it.resultId })
@@ -32,14 +34,14 @@ class OutboxStoreTest {
     }
 
     @Test fun nothingIsWrittenWhenNothingIsQueued() = runTest {
-        assertTrue(store().enqueue("r1", null, uploadEnabled = true))
-        assertTrue(store().enqueue("r1", "u1", uploadEnabled = false))
+        assertTrue(store().enqueue("r1", null, UploadSettings("u1")))
+        assertTrue(store().enqueue("r1", "u1", UploadSettings.OFF))
         assertFalse(File(dir, OutboxStore.FILE).exists())
     }
 
     @Test fun theFileHoldsIdsAndCodesOnly() = runTest {
         val s = store()
-        s.enqueue("r1", "u1", uploadEnabled = true)
+        s.enqueue("r1", "u1", UploadSettings("u1"))
         s.onOutcome("u1", listOf("r1"), UploadOutcome.Rejected("Some long sentence from a server"))
         val text = File(dir, OutboxStore.FILE).readText()
         assertFalse(text.contains("sentence"))
@@ -48,21 +50,21 @@ class OutboxStoreTest {
 
     @Test fun outcomesArePersistedAndSignalled() = runTest {
         val s = store()
-        s.enqueue("r1", "u1", uploadEnabled = true)
+        s.enqueue("r1", "u1", UploadSettings("u1"))
         assertEquals(UploadSignal.RefreshThenRetry, s.onOutcome("u1", listOf("r1"), UploadOutcome.Unauthorized))
         assertEquals(UploadSignal.WaitUntil(now + 5_000), s.onOutcome("u1", listOf("r1"), UploadOutcome.RateLimited(5)))
-        assertTrue(store().dueFor("u1").isEmpty())
+        assertTrue(store().dueFor("u1", UploadSettings("u1")).isEmpty())
         now += 5_000
-        assertEquals(listOf("r1"), store().dueFor("u1").map { it.resultId })
+        assertEquals(listOf("r1"), store().dueFor("u1", UploadSettings("u1")).map { it.resultId })
         assertEquals(UploadSignal.Continue, s.onOutcome("u1", listOf("r1"), UploadOutcome.Accepted))
         assertTrue(store().state().entries.isEmpty())
     }
 
     @Test fun purgesRunThroughTheStore() = runTest {
         val s = store()
-        s.enqueue("r1", "u1", uploadEnabled = true)
-        s.enqueue("r2", "u2", uploadEnabled = true)
-        s.enqueue("r3", "u3", uploadEnabled = true)
+        s.enqueue("r1", "u1", UploadSettings("u1"))
+        s.enqueue("r2", "u2", UploadSettings("u2"))
+        s.enqueue("r3", "u3", UploadSettings("u3"))
         s.signOut("u1")
         now += Outbox.SIGNED_OUT_KEEP_MS
         s.purgeExpired()
@@ -78,13 +80,13 @@ class OutboxStoreTest {
         val s = store()
         assertTrue(s.state().entries.isEmpty())
         assertEquals(1, File(dir, OutboxStore.QUARANTINE_DIR).listFiles()!!.size)
-        assertTrue(s.enqueue("r1", "u1", uploadEnabled = true))
+        assertTrue(s.enqueue("r1", "u1", UploadSettings("u1")))
         assertEquals(1, store().state().entries.size)
     }
 
     @Test fun clearAllRemovesTheFileTempAndSetAsideCopies() = runTest {
         val s = store()
-        s.enqueue("r1", "u1", uploadEnabled = true)
+        s.enqueue("r1", "u1", UploadSettings("u1"))
         File(dir, OutboxStore.TMP_DIR).apply { mkdirs() }.resolve("${OutboxStore.FILE}123.tmp").writeText("x")
         File(dir, OutboxStore.QUARANTINE_DIR).apply { mkdirs() }.resolve("${OutboxStore.FILE}.corrupt-1").writeText("x")
         assertTrue(s.clearAll())
@@ -98,7 +100,7 @@ class OutboxStoreTest {
         repo.recordResult(TestFixtures.result())
         val programmes = ProgrammeStore(File(filesDir, StorageLayout.PROGRAMMES_DIR), root = filesDir)
         val outbox = store()
-        outbox.enqueue("r1", "u1", uploadEnabled = true)
+        outbox.enqueue("r1", "u1", UploadSettings("u1"))
         assertFalse(clearAllProgress(programmes, repo, confirm = false, outbox = outbox))
         assertEquals(1, store().state().entries.size)
         assertTrue(clearAllProgress(programmes, repo, confirm = true, outbox = outbox))
@@ -113,27 +115,85 @@ class OutboxStoreTest {
         assertThrows(IllegalArgumentException::class.java) { OutboxStore.location(File(filesDir, "../files"), filesDir) }
     }
 
-    @Test fun theAppBuildsTheOutboxFromNoBackupFilesDir() {
+    @Test fun theAppBuildsTheOutboxAndConsentFromNoBackupFilesDir() {
         val src = File("src/main/java/com/elasticninja/trainer/TrainerApplication.kt").readText()
         assertTrue(src.contains("OutboxStore(OutboxStore.location(app.noBackupFilesDir, app.filesDir))"))
+        assertTrue(src.contains("UploadSettingsStore(UploadSettingsStore.location(app.noBackupFilesDir, app.filesDir))"))
+        assertEquals("one instance each", 1, Regex("OutboxStore\\(OutboxStore\\.location").findAll(src).count())
     }
 
-    @Test fun uploadSettingDefaultsOffAndSurvivesARestartAndAnImport() = runTest {
-        val a = FileTrainerRepository(filesDir, { TestFixtures.seedText }, { 20000L })
-        a.load()
-        assertFalse(a.data.value!!.user.upload.uploadEnabled)
-        assertTrue(a.setUploadEnabled(true))
-        val b = FileTrainerRepository(filesDir, { TestFixtures.seedText }, { 20000L })
-        b.load()
-        assertTrue(b.data.value!!.user.upload.uploadEnabled)
-        val bundle = com.elasticninja.trainer.data.AppJson.encodeToString(
-            com.elasticninja.trainer.model.ProgrammeBundle.serializer(), TestFixtures.bundle(id = "other"),
-        )
-        assertTrue(b.importBundle(bundle) is com.elasticninja.trainer.data.ImportResult.Ok)
-        assertTrue(b.data.value!!.user.upload.uploadEnabled)
-        assertTrue(b.setUploadEnabled(false))
-        val c = FileTrainerRepository(filesDir, { TestFixtures.seedText }, { 20000L })
-        c.load()
-        assertFalse(c.data.value!!.user.upload.uploadEnabled)
+    /** Fails deletes (and, if asked, writes) of files named [name]. */
+    private class Stuck(private val name: String, private val writesFail: Boolean = false) : FileOps by RealFileOps {
+        override fun delete(file: File) = if (file.name == name) false else file.delete()
+        override fun writeSynced(file: File, text: String) {
+            if (writesFail) throw java.io.IOException("full")
+            RealFileOps.writeSynced(file, text)
+        }
+    }
+
+    @Test fun anOutboxFileThatWontDeleteIsEmptiedSoNothingComesBack() = runTest {
+        val s = OutboxStore(dir, { now }, Random(1), Stuck(OutboxStore.FILE))
+        s.enqueue("r1", "u1", UploadSettings("u1"))
+        assertTrue(s.clearAll())
+        assertTrue(s.state().entries.isEmpty())
+        assertTrue("after a restart", store().state().entries.isEmpty())
+    }
+
+    @Test fun ifTheFileCanBeNeitherDeletedNorEmptiedTheClearFailsAndSaysSo() = runTest {
+        store().enqueue("r1", "u1", UploadSettings("u1"))
+        val s = OutboxStore(dir, { now }, Random(1), Stuck(OutboxStore.FILE, writesFail = true))
+        assertEquals(1, s.state().entries.size)
+        assertFalse(s.clearAll())
+        assertEquals("the cache still matches the file", 1, s.state().entries.size)
+    }
+
+    @Test fun consentIsSavedForOneAccountAndOffKeepsEntries() = runTest {
+        val consentDir = UploadSettingsStore.location(noBackup, filesDir)
+        val c = UploadSettingsStore(consentDir)
+        assertEquals(UploadSettings.OFF, c.get())
+        assertFalse("nobody signed in", c.enable(""))
+        assertTrue(c.enable("u1"))
+        val again = UploadSettingsStore(consentDir).get()
+        assertTrue(again.uploadEnabledFor("u1"))
+        assertFalse("another account sees it off", again.uploadEnabledFor("u2"))
+        val s = store()
+        s.enqueue("r1", "u1", again)
+        assertTrue(c.disable())
+        val off = UploadSettingsStore(consentDir).get()
+        assertTrue(s.dueFor("u1", off).isEmpty())
+        assertEquals("kept, unsent", 1, s.pendingFor("u1").size)
+        assertTrue(c.enable("u1"))
+        assertEquals("resumes for the same account", 1, s.dueFor("u1", c.get()).size)
+        assertFalse(consentDir.toPath().startsWith(filesDir.canonicalFile.toPath()))
+        assertThrows(IllegalArgumentException::class.java) { UploadSettingsStore.location(File(filesDir, "nb"), filesDir) }
+    }
+
+    @Test fun aCorruptConsentFileMeansOff() = runTest {
+        val consentDir = UploadSettingsStore.location(noBackup, filesDir).apply { mkdirs() }
+        File(consentDir, UploadSettingsStore.FILE).writeText("{ nope")
+        assertEquals(UploadSettings.OFF, UploadSettingsStore(consentDir).get())
+    }
+
+    private fun userJson(extra: String) = """{"programmeId":"snowboard-5wk","startEpochDay":19990,"eventEpochDay":20030,
+        |"results":[${com.elasticninja.trainer.data.AppJson.encodeToString(com.elasticninja.trainer.model.SessionResult.serializer(), TestFixtures.result())}],
+        |"name":"Sam","keepScreenOn":false,"timerNoticeAsked":true$extra}""".trimMargin()
+
+    @Test fun aUserFileFromBeforeTheOutboxLoadsWithEverythingKept() = runTest {
+        for (extra in listOf("", ""","upload":{"uploadEnabled":true}""")) {
+            File(filesDir, StorageLayout.USER_FILE).writeText(userJson(extra))
+            val r = FileTrainerRepository(filesDir, { TestFixtures.seedText }, { 20000L })
+            r.load()
+            val u = r.data.value!!.user
+            assertEquals(19990L, u.startEpochDay)
+            assertEquals(20030L, u.eventEpochDay)
+            assertEquals("Sam", u.name)
+            assertFalse(u.keepScreenOn)
+            assertTrue(u.timerNoticeAsked)
+            assertEquals(1, u.results.size)
+            assertFalse("an old user.json never turns uploads on",
+                UploadSettingsStore(UploadSettingsStore.location(noBackup, filesDir)).get().uploadEnabledFor("u1"))
+            assertTrue(r.setName("Sam"))
+            assertFalse(File(filesDir, StorageLayout.USER_FILE).readText().contains("upload"))
+        }
     }
 }
