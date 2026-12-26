@@ -384,3 +384,77 @@ Numbered, dated, append-only.
     optional `motion` for a card whose timer runs; nothing passes it yet.
   - The debug preview's invented poses were reshuffled so it has a two-frame rep, a two-frame loop and a one-frame
     hold to show.
+
+- **D27 (2026-12-26) Release build with R8 and a local signing config (ET-56).** The owner wants a build for
+  the phone that is smaller and closer to what ships. The release type turns on R8 (`isMinifyEnabled`,
+  `isShrinkResources`, `proguard-android-optimize.txt` plus `app/proguard-rules.pro`): about 1.9 MB against
+  17.9 MB for debug.
+  - Keep rules: kotlinx.serialization, AndroidX and Compose ship their own; AGP keeps manifest components
+    (including `timer.TimerService`). The app adds `-keepnames` for its own exceptions (shown by `simpleName` on
+    the load-error screen and in logs) and, labelled belt-and-braces, its `$$serializer`s and
+    `Companion.serializer()`. Handover assets are read by file name from `assets/`, which shrinking never touches.
+  - Signing: a gitignored `keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`;
+    template in `keystore.properties.example`), looked up in the checkout and then the main checkout (so worktree
+    builds find it). A missing key, a relative `storeFile`, one inside the repo or a missing file fails release
+    tasks only (`preReleaseBuild`), naming the key, never its value; debug builds are unaffected. Without the file
+    the APK is unsigned, never silently debug-signed; `-Prelease.debugSign=true` signs it with the debug key
+    for local testing. The keystore lives outside the repo (public, auto-pushed); `*.jks`, `*.keystore`, `*.p12`,
+    `*.pfx` and `keystore.properties*` (except the example) are gitignored.
+  - Versions: debug is fixed at versionCode 1 (`0.2-debug`), so a debug build from any worktree or older branch
+    installs over another without a downgrade failure. Release takes `-PversionCode=N`, else
+    `git rev-list --count HEAD`, so each newer commit can update the last install; a shallow clone or missing git
+    FAILS the release build (a wrong, low versionCode would block later updates silently), as does a
+    `-PversionCode` that is not a positive integer. `versionName` is
+    `0.2.<versionCode>` (overridable). Going from a release back to debug needs `adb install -r -d`.
+  - Data: a key change means uninstalling, which deletes the app's data, and Android backup does not restore it
+    across a key change. Until there is an export/import path the docs recommend the debug build or the
+    debug-signed release (same key, `install -r`), and give `run-as` copy and stdin-streamed restore
+    commands (plain debug build only) for a private copy outside the repo, plus keeping `mapping.txt` per installed build.
+  - `scripts/release.sh [page]` clears old release APKs, builds, and prints the APK path, size, mapping file and
+    signing state via `apksigner verify --print-certs` (certificate name and digest only). How-to: `docs/release.md`.
+- **D25 (2026-12-26) Swipe between exercises (ET-54).** The owner asked to swipe between exercises with how much
+  time and how many exercises are done and left. Exercises now shows one exercise per page (`HorizontalPager`) under
+  the week selector, day strip, day head with Home/Gym, the stop advice and Run whole day (or its "off" note), which
+  stay outside the pages; the vertical list of cards is gone. The page logic is pure and unit-tested
+  (`ExercisePager`); `DayCard`, the slots and the timers are unchanged.
+  - The indicator over the pager reads "Exercise 3 of 6", "2 done · 4 left" ("All 6 done") and "About 12 min to go",
+    between 56dp previous and next buttons (TalkBack users cannot swipe a pager reliably), with one segment per
+    exercise: filled once ticked, taller with a dark outline for the one shown. A segment tap jumps there while there
+    are at most 6 and each is at least 48dp wide ("Exercise N: name", plus ", done"); otherwise the bar is a picture,
+    hidden from TalkBack, and swipe or previous/next move. In landscape the three run on one line, the place in bold.
+    Done and left count every item of the day, as How it went's "N of M exercises ticked" does. The next card peeks
+    in at the right edge (24dp end padding, 8dp between pages) as a hint that the pages swipe.
+  - Minutes to go add up the unticked items with the day run's figures (D22): for each item a day run takes, its
+    get-ready plus its timer's own length; count-up tests, rest, pack and text-only items count 0, as the run leaves
+    them out. So with nothing ticked it equals the Run whole day button (a test asserts it). Rounded up to whole
+    minutes, hidden at 0, and hidden during a whole-day run on that day, whose panel owns the time; the run panel's
+    place says what it counts ("Timed 2 of 5", "Next up: timed 2 of 5"), since the run takes only the timed items.
+  - Once any item the run takes is ticked, the button reads "Start the day over · N timed · M min": the run still
+    starts from its first exercise. Starting from the first unticked one would need a start index through DayChain,
+    its restart, ticks and the estimate; not worth it for this change.
+  - The indicator's text is one polite live region ("Exercise 3 of 6: name. 2 done, 4 left, about 12 minutes to go";
+    "Day summary." on the last page). It is live only for 1.5 s after a page settles, so a page change is spoken once
+    and a tick on the same page (which updates the counts at once) is not; it is never live during a whole-day run on
+    that day, whose panel is the one that speaks (D23), nor after an auto-advance, which moves focus to the new page. Checked with TalkBack on the emulator by counting speech
+    requests (page change: spoken; tick: nothing), not by ear.
+  - A summary page follows the last exercise: what is still to do, then while items are left (and the day is not
+    done) a filled "Back to <first unticked>" with Mark day as done outlined; otherwise Mark day as done (or the
+    day-done state). Log how it went shows in both, also before the day is done. Done, left and minutes stay in the
+    indicator above it.
+  - The page opened: the first unticked item (the summary when all are ticked) when a day is opened from Progress or
+    the trail map (D24's fresh Exercises); otherwise the page each day was left on, kept per day in a saveable map
+    (rotation, tab changes and process restore), keyed by programme id and day. After a single card's timer ticks its
+    item the pager moves to the next unticked item after it (else the first unticked one, else the summary), once per
+    run, only on that day and only while that item's page is still shown (`ExercisePager.advanceAfterTimer`, with
+    `HomeViewModel.timerItem`). It then closes that finished timer panel if it is still shown (the tick stays), so the
+    only filled button is the shown page's. Pages have a faint 1dp outline so the peeking next card reads as one; the
+    summary has no end padding. Counts, minutes and the button's figures keep number and word together (non-breaking
+    spaces); the day run speaks "Timed 2 of 5: name", as its panel reads. While a whole-day run on that day is open the pager follows its exercise, including
+    the get-ready before it, and shows the summary when the run ends (`runDay`).
+  - Layout: one vertical scroll holds the head, the indicator and the pager, whose height is the screen less the
+    indicator (at least 40% of it). Dragging a page up first scrolls the head away, so the indicator ends up pinned
+    over the page; each page scrolls on its own after that (large fonts, landscape, an open timer's room at the foot).
+    Landscape keeps the two-column card inside each page. While stop advice shows, each page starts with the "stop
+    advice is at the top" notice; "Show me" scrolls the head back and focuses the advice, so `ExercisesRow` and its
+    computed row index are gone (the advice is always in the head).
+  - Debug preview: `--ei page N` opens that page of the first day shown, until a day is opened afresh.

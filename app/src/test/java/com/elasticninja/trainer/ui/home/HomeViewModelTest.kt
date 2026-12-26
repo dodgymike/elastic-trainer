@@ -775,4 +775,52 @@ class HomeViewModelTest {
         advanceUntilIdle()
         assertTrue(DayProgress.isTicked(vm.ui().state, day, 0))
     }
+
+    // --- ET-54: which day and item a run belongs to, for the pager ---
+
+    @Test fun timerItemNamesTheCardRunByItsOwnTagOnly() = test {
+        val vm = vm(source())
+        var request: TimerStartRequest? = null
+        vm.startTimer(1) { request = it }
+        advanceUntilIdle()
+        val r = request!!
+        assertEquals(vm.ui().selectedDay.index to 1, vm.timerItem(r.tag))
+        assertNull(vm.timerItem("another-run"))
+        assertNull(vm.runDay(r.tag)) // a card run is not a day run
+    }
+
+    @Test fun runDayNamesTheDayRunByItsOwnTagAndClearsTheCardRun() = test {
+        val vm = vm(source())
+        var card: TimerStartRequest? = null
+        vm.startTimer(1) { card = it }
+        advanceUntilIdle()
+        var run: DayRunRequest? = null
+        vm.startDayRun { run = it }
+        advanceUntilIdle()
+        assertEquals(vm.ui().selectedDay.index, vm.runDay(run!!.tag))
+        assertNull(vm.runDay("another-run"))
+        assertNull(vm.timerItem(card!!.tag)) // starting the day run replaced the card run
+        assertNull(vm.timerItem(run!!.tag))
+    }
+
+    @Test fun bothForgetTheRunOnceTheTimerCloses() = test {
+        val vm = vm(source())
+        var card: TimerStartRequest? = null
+        vm.startTimer(1) { card = it }
+        advanceUntilIdle()
+        timers.value = com.elasticninja.trainer.timer.TimerState("T", card!!.core().snapshot(0), card!!.tag)
+        advanceUntilIdle()
+        timers.value = null
+        advanceUntilIdle()
+        assertNull(vm.timerItem(card!!.tag))
+        var run: DayRunRequest? = null
+        vm.startDayRun { run = it }
+        advanceUntilIdle()
+        timers.value = com.elasticninja.trainer.timer.TimerState("Day", run!!.core().snapshot(0), run!!.tag)
+        advanceUntilIdle()
+        assertEquals(vm.ui().selectedDay.index, vm.runDay(run!!.tag))
+        timers.value = null
+        advanceUntilIdle()
+        assertNull(vm.runDay(run!!.tag))
+    }
 }

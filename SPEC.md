@@ -33,7 +33,8 @@
   _Proof: ./gradlew testDebugUnitTest_
 - [x] ET-12 · Emulator scripts plus a verification run with screenshots of both views (mid-session and finished) — verify, P1
   _Proof: scripts/emulator.sh && scripts/install-run.sh_
-- [~] ET-18 · Progress view + theme polish (split from ET-17): countdown no longer wraps, active minutes rounded up, current-week titles not grey, on-palette secondary buttons, two-line start button — ui, P2, in progress
+- [x] ET-18 · Progress view + theme polish (split from ET-17): countdown no longer wraps, active minutes rounded up, current-week titles not grey, on-palette secondary buttons, two-line start button — ui, P2
+  _Proof: ./gradlew testDebugUnitTest -Phandover.page=<local page>_
 - [x] ET-19 · Data durability leftovers: reconcile bundle/user after a crash between import moves, fsync the directory after a rename, re-show a repeated save error — data, P3
   _Proof: ./gradlew testDebugUnitTest --tests '*DataDurabilityTest*'_
 - [x] ET-13 · Engine fixes: per-side exercises timed for both sides, one shared session-duration estimate for progress and runner, NaN guard, pace change during rest applies to the next exercise, HOLD reps not counted as reps — engine, P1
@@ -44,7 +45,8 @@
   _Proof: ./gradlew testDebugUnitTest_
 - [x] ET-15 · UI hardening: auto-pause on ON_STOP (no catch-up burst), bounded import read, dataExtractionRules excluding app data, writeError snackbar, perSide labels — ui, P1
   _Proof: ./gradlew testDebugUnitTest_
-- [~] ET-17 · UI polish from the emulator run + ui-reviewer: exercise counter counts per-side halves, skipped-session headline, countdown wrapping, <1 active min — ui, P2, in progress
+- [x] ET-17 · UI polish from the emulator run + ui-reviewer: exercise counter counts per-side halves, skipped-session headline, countdown wrapping, <1 active min — ui, P2
+  _Proof: ./gradlew testDebugUnitTest -Phandover.page=<local page>_
 
 ### EPIC BACKEND — Backend: upload results (later)
 
@@ -53,6 +55,9 @@
 
 ### EPIC REDESIGN — Redesign from the designer handover
 
+- [x] ET-56 · Build: release build with R8 and a local signing config — build, P2
+  A release APK for the owner's phone: R8/minify with keep rules verified (kotlinx.serialization, the timer service), signing from a gitignored keystore.properties when present (never committed), versionCode/versionName, and a scripts/release.sh. The keystore itself is the owner's to create.
+  _Proof: ./gradlew assembleRelease testDebugUnitTest lintVitalRelease -Phandover.page=<local page>_
 - [x] ET-41 · UI: pain log and advice banner — ui, P1
   Depends on: ET-24, ET-37.
   _Proof: ./gradlew testDebugUnitTest lintVitalRelease -Phandover.page=<local page>_
@@ -157,6 +162,8 @@
 - [x] ET-42 · UI: timer panel in both styles; retire the old session runner — ui, P1
   Keep-screen-on toggle default on. Depends on: ET-25, ET-35, ET-37.
   _Proof: ./gradlew testDebugUnitTest lintVitalRelease -Phandover.page=<local page>_
+- [~] ET-55 · UI: animate the exercise figure while exercising — ui, P2, in progress
+  Owner request 2026-12-26: "I want the figures to be animated while I exercise". Show the current exercise's figure in the timer and whole-day panels and animate it from the timer state: in time with the rep pace for rep sets, a steady loop for timed movements, steady for holds, still during get-ready/rest, frozen when paused. Smooth joint interpolation between the two pose frames; respects Remove animations. Depends on: ET-53.
 - [x] ET-31 · Domain: day progress rules — domain, P1
   Ticks/done, mark day done, firstOpen, openStart, week tap, 28-day count, weekDone days 1-6, Ready to ride from, Last time. Depends on: ET-28.
   _Proof: ./gradlew testDebugUnitTest --tests '*DayProgressTest*'_

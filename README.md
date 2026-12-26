@@ -45,6 +45,8 @@ designer's page in `design/handover/` (gitignored). Point the build at a page wi
 still succeeds, the 17 tests that need the real text are skipped, and the app falls back to the
 5-week plan. Without the property, the build looks for `design/handover/index.html`.
 
+Release build (R8, your own signing key): `scripts/release.sh <page>`; see [docs/release.md](docs/release.md).
+
 ## Installing on a phone
 
 1. On the phone, enable Developer options (Settings, About phone, tap Build number 7 times), then turn

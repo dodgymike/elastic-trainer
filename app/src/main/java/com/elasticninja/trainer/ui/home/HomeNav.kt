@@ -92,24 +92,3 @@ object HomeNav {
         return days.getOrNull(at + delta)?.index
     }
 }
-
-/**
- * The Exercises list's rows in order. Scroll targets ("Show me") are looked up here, never hard-coded, so adding a
- * row cannot send the scroll to the wrong place (D24). Room for the timer panel is the list's bottom padding.
- */
-sealed interface ExercisesRow {
-    val key: String
-
-    data object Weeks : ExercisesRow { override val key = "weeks" }
-    data object SheetTop : ExercisesRow { override val key = "sheet-top" }
-    data class Card(val dayIndex: Int, val position: Int) : ExercisesRow { override val key = "item-$dayIndex-$position" }
-    data object SheetBottom : ExercisesRow { override val key = "sheet-bottom" }
-
-    companion object {
-        fun list(dayIndex: Int, positions: List<Int>): List<ExercisesRow> =
-            listOf(Weeks, SheetTop) + positions.map { Card(dayIndex, it) } + listOf(SheetBottom)
-
-        /** The row holding the day's advice banner (the day head's sheet). */
-        fun adviceIndex(rows: List<ExercisesRow>): Int = rows.indexOf(SheetTop)
-    }
-}
