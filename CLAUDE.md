@@ -10,14 +10,16 @@ Adapted from `~/source/agent-harness` (software pack only: no AWS/Miro/PCB/slide
 ## Build / test / run
 
 ```
-export ANDROID_HOME=/opt/homebrew/share/android-commandlinetools
-export JAVA_HOME=$(/usr/libexec/java_home -v 17 2>/dev/null || echo /opt/homebrew/opt/openjdk@17)
-./gradlew testDebugUnitTest          # JVM unit tests (engine, repository, export)
+. scripts/env.sh                     # JDK 17 + ~/Library/Android/sdk on PATH
+./gradlew testDebugUnitTest          # JVM unit tests (engine, repository, import, export)
 ./gradlew assembleDebug              # build APK
-scripts/emulator.sh                  # boot the 'trainer' AVD headless
-scripts/install-run.sh               # install + launch on the running emulator
+scripts/emulator.sh                  # boot the 'trainer' AVD headless (API 35, arm64)
+scripts/install-run.sh               # build, install and launch on the running emulator
 scripts/screenshot.sh <name>         # save docs/screenshots/<name>.png
 ```
+Toolchain: `brew install --cask android-commandlinetools` + `brew install openjdk@17`, then
+`android sdk install platform-tools emulator platforms/android-35 build-tools/35.0.0
+system-images/android-35/google_apis/arm64-v8a` (the new `android` CLI; sdkmanager is deprecated).
 
 ## Architecture (one module, `app/`)
 
