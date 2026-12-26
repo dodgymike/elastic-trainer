@@ -314,6 +314,18 @@ Numbered, dated, append-only.
     were tried and work on the emulator (TalkBack follows a requested focus); they belong to the new screen layout.
   - Deferred: the "A goal of your own" placeholder clips at font 2.0 on 360dp; trail-map day nodes overlap
     (taps resolve to the nearest marker, as in ET-39); the progress bar track is decorative (time is in text).
+  - Part two (2026-12-26), from the final check. The bar and rail decide their label mode by measuring, not by
+    font scale: when any whole label (bold, as when selected) is wider than its item, all four go to two lines,
+    shrunk only as far as the longest word needs (`tabLabelsNeedTwoLines`), so "How it went" is never cut
+    mid-word (it was at font 1.3 on 360dp). The rail measures itself with every label shown; when that is taller
+    than its room (landscape, font 2.0, 360dp tall) only the selected item keeps its label and the others' icons
+    carry the name for TalkBack (`railHidesLabels`). Non-breaking spaces keep numbers with their words in the
+    pace and rest chip and values, "N timed" and "N min" on Run whole day, "about N min" and "of N" under the
+    rep count. "Load a plan from a file" is centred when it wraps.
+  - Left for later: the day-run "of N" lines (reworded with ET-54); the space before "of N" under the rep count
+    comes from Kotlin concatenation in TimerPanel/DayRunPanel (ET-55); the bar track contrast (`BarTrack` lives in
+    TimerPanel, ET-55). Once ET-54 and ET-55 merge: focus after `freshExercises` goes to the day title; "Log how it
+    went" moves focus to How it went's day header; a scroll hint for the panel in compact landscape.
 - **D24 (2026-12-26) Four screens with bottom navigation (ET-53).** The owner asked for the plan's settings on a
   screen of their own and the home split by purpose. The v2 home now has a Material 3 bar with Progress,
   Exercises, How it went and Settings (icon plus label, 80dp items, selected state for TalkBack; in landscape a
