@@ -326,16 +326,17 @@ internal fun Adjusters(ui: TimerPanelUi) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Stepper(label: String, value: String, less: String, more: String, onStep: (Int) -> Unit) {
+    // The value is a live region only once a stepper was pressed, so a new exercise's values stay quiet (D23).
+    var pressed by remember { mutableStateOf(false) }
     FlowRow(verticalArrangement = Arrangement.Center, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(label, Modifier.align(Alignment.CenterVertically).widthIn(min = 120.dp), color = OnInk, style = MaterialTheme.typography.titleMedium)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            StepButton(Icons.Filled.Remove, "$less, $label") { onStep(-1) }
-            // The value alone is announced after a press.
+            StepButton(Icons.Filled.Remove, "$less, $label") { pressed = true; onStep(-1) }
             Text(
-                value, Modifier.widthIn(min = 88.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                value, Modifier.widthIn(min = 88.dp).then(if (pressed) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier),
                 color = OnInk, style = TrainerType.Stat, textAlign = TextAlign.Center, maxLines = 1, softWrap = false,
             )
-            StepButton(Icons.Filled.Add, "$more, $label") { onStep(1) }
+            StepButton(Icons.Filled.Add, "$more, $label") { pressed = true; onStep(1) }
         }
     }
 }

@@ -293,3 +293,24 @@ Numbered, dated, append-only.
     start time (`RunResult.startedAtClockMs`) and drained through `RecordGate`, so the preview (record = false) still
     stores nothing. The wake lock covers the day left but is capped at 3 hours and re-taken at each exercise boundary.
     A late tick (the device did not wake) starts the next get-ready late rather than shortening it.
+- **D23 (2026-12-26) Accessibility pass over components, the timer and the day run (ET-45, part one).** Checked at
+  font 1.0, 1.3 and 2.0, 360dp and default width, portrait and landscape, with uiautomator dumps for labels, order
+  and 48dp targets, and WCAG contrast for the theme pairs (all text pairs 4.5:1 or more).
+  - Week tabs and the day strip size to their room instead of a fixed size: a tab label shrinks only as far as its
+    longest word needs to fit (it never breaks mid-word), the day circles grow with the font up to the cell, and
+    "Today" shrinks to fit its cell. TalkBack labels are unchanged.
+  - From 600dp wide a day card puts the diagram left and the tip, action and How-to sheet right.
+  - The weight box's name moves into the label slot: a description on the field itself is not exposed, because the
+    field merges its children. It now reads the typed value and "Weight or reps for <name>", without a duplicate.
+  - Day run: the home count line is not a live region while a day run is open, and a stepper value becomes live only
+    after a stepper press (keyed per exercise), so the run header is the one thing that speaks at a change. The
+    spoken text comes from `DayRunUi.announce` only. The button's count and minutes come from the one run it would
+    start (`DayRun.estimate`). The done screen has a "Total time" label, no X, and says "All N done. Nice work."
+    ("Done. Nice work." for one); "Tick any you did in today's list". The restart dialog asks "Start from the first
+    exercise?" with a filled Cancel. The get-ready countdown is a step smaller than the name (two with large fonts,
+    where Android scales big sizes less).
+  - Left for the four-screen restructure: getting to the first card's action sooner (a jump link or a shorter
+    header) and the "Show me" scroll (a computed row index, then the advice brought into view and focused). Both
+    were tried and work on the emulator (TalkBack follows a requested focus); they belong to the new screen layout.
+  - Deferred: the "A goal of your own" placeholder clips at font 2.0 on 360dp; trail-map day nodes overlap
+    (taps resolve to the nearest marker, as in ET-39); the progress bar track is decorative (time is in text).

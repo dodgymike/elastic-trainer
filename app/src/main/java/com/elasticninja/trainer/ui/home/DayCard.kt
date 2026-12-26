@@ -157,7 +157,8 @@ private fun WeightBox(details: CardDetails, name: String, day: Day, mode: Mode, 
             text = capped
             onEdit { DayProgress.logWeight(it, day, mode, exercise, capped) }
         },
-        label = { Text(stringResource(R.string.daycard_weight_label)) },
+        // The name goes in the label slot: a description on the field itself is not exposed (it merges its children), D23.
+        label = { Text(stringResource(R.string.daycard_weight_label), Modifier.semantics { contentDescription = label }) },
         supportingText = details.lastTime?.let { { Text(stringResource(R.string.daycard_last_time, it), style = MaterialTheme.typography.bodyMedium) } },
         singleLine = true,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
@@ -165,8 +166,7 @@ private fun WeightBox(details: CardDetails, name: String, day: Day, mode: Mode, 
             .onFocusChanged {
                 if (it.isFocused && !focused) text = details.weight
                 focused = it.isFocused
-            }
-            .semantics { contentDescription = label },
+            },
     )
 }
 

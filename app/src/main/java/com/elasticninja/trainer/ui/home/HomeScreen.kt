@@ -3,6 +3,11 @@ package com.elasticninja.trainer.ui.home
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
+import com.elasticninja.trainer.ui.components.diagramFor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -181,7 +186,7 @@ fun HomeScreen(vm: HomeViewModel, onSelectionChanged: () -> Unit) {
                     Text(stringResource(R.string.home_unreadable), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
                     Button(onClick = vm::tryAgain, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.home_try_again)) }
                 }
-                is HomeState.Ready -> HomeContent(s.ui, vm, onSelectionChanged, snackbar, scope, startTimer)
+                is HomeState.Ready -> HomeContent(s.ui, vm, onSelectionChanged, snackbar, scope, startTimer, dayRunActive = timer?.snapshot?.chain != null)
             }
             // The snackbar sits above the timer panel, so neither hides the other.
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
@@ -218,6 +223,7 @@ private fun TimerNoticeSheet(onAllow: () -> Unit, onNotNow: () -> Unit) {
 private fun HomeContent(
     ui: HomeUi, vm: HomeViewModel, onSelectionChanged: () -> Unit, snackbar: SnackbarHostState, scope: CoroutineScope,
     onStartTimer: (Int) -> Unit,
+    dayRunActive: Boolean,
 ) {
     val fmt = rememberDayFormat()
     val weekColor = WeekStyle.forWeek(ui.weekIndex + 1).color
@@ -233,7 +239,8 @@ private fun HomeContent(
     DayStopAnnouncer(advice, ui.selectedDay.index)
     val listState = rememberLazyListState()
     val overrides by vm.timingOverrides.collectAsStateWithLifecycle()
-    val runMinutes = remember(ui.programme, ui.selectedDay, ui.mode, overrides) { DayRun.minutes(ui.programme, ui.selectedDay, ui.mode, overrides) }
+    val run = remember(ui.programme, ui.selectedDay, ui.mode, overrides) { DayRun.estimate(ui.programme, ui.selectedDay, ui.mode, overrides) }
+    val wide = LocalConfiguration.current.screenWidthDp >= 600
     LazyColumn(Modifier.fillMaxSize(), state = listState) {
         item(key = "header") {
             Column(Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -252,7 +259,9 @@ private fun HomeContent(
                             .semantics { liveRegion = LiveRegionMode.Polite },
                         style = MaterialTheme.typography.bodyLarge,
                     )
-                    Text(countLine(ui, fmt), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.titleMedium)
+                    // Not live during a day run: the run's header is then the one thing that speaks at a change (D22, D23).
+                    Text(countLine(ui, fmt), if (dayRunActive) Modifier else Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        style = MaterialTheme.typography.titleMedium)
                     if (settingsOpen) CompositionLocalProvider(LocalSettingsHost provides remember(vm, snackbar, scope) { SettingsHost(vm, snackbar, scope) { settingsOpen = false } }) {
                         SettingsSlot(ui.programme, ui.state, vm::edit, onProgrammeChanged = {
                             focus.clearFocus() // a focused score cell would ignore the new programme's values
@@ -272,15 +281,15 @@ private fun HomeContent(
                 // Advice sits above the items, as on the page; its height changes animate.
                 PainAdviceSlot(advice, Modifier.padding(horizontal = 14.dp).animateContentSize())
                 // Hidden for a done day; while stop advice shows a note takes its place (D22). DAY_RUN starts the run.
-                if (DayRun.shows(ui.selectedDay, ui.dayDone)) {
+                if (DayRun.shows(ui.selectedDay, ui.dayDone) && run != null) {
                     if (stopActive) DayRunOffNote(Modifier.padding(horizontal = 14.dp))
-                    else DayRunButton(DayRun.positions(ui.selectedDay).size, runMinutes, { onStartTimer(DAY_RUN) }, Modifier.padding(horizontal = 14.dp))
+                    else DayRunButton(run.count, run.minutes, { onStartTimer(DAY_RUN) }, Modifier.padding(horizontal = 14.dp))
                 }
             }
         }
         items(ui.items, key = { "item-${ui.selectedDay.index}-${it.position}" }) { row ->
             ItemCard(ui, row, weekColor, onTick = { vm.setTick(row.position, it) }, onEdit = vm::edit, stopActive = stopActive,
-                onStartTimer = { onStartTimer(row.position) })
+                onStartTimer = { onStartTimer(row.position) }, wide = wide)
         }
         item(key = "sheet-bottom") {
             Column(Modifier.background(TrainerColors.Surface).padding(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -314,7 +323,11 @@ private fun weekHead(ui: HomeUi) = buildAnnotatedString {
 
 /** Four tabs. The selected one has a filled marker, a heavier label and a bar on top, so it reads without colour. */
 @Composable
-private fun WeekTabs(ui: HomeUi, onTap: (Int) -> Unit) {
+private fun WeekTabs(ui: HomeUi, onTap: (Int) -> Unit) = BoxWithConstraints(Modifier.fillMaxWidth()) {
+    // The label shrinks only as far as needed for its longest word to fit, so it never breaks mid-word (D23).
+    val n = ui.weeks.size.coerceAtLeast(1)
+    val inner = (maxWidth - 16.dp - 6.dp * (n - 1)) / n - 20.dp
+    val labelStyle = fitWords(stringResource(R.string.home_week, ui.weeks.size), MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black), inner)
     // Equal heights, so the selected tab always meets the sheet below.
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(horizontal = 8.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         ui.weeks.forEach { tab ->
@@ -329,7 +342,7 @@ private fun WeekTabs(ui: HomeUi, onTap: (Int) -> Unit) {
                 Box(Modifier.fillMaxWidth().height(3.dp).background(if (tab.selected) TrainerColors.Text else Color.Transparent))
                 Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     WeekMarker(tab.number, filled = tab.selected, size = 18.dp)
-                    Text(stringResource(R.string.home_week, tab.number), style = MaterialTheme.typography.titleMedium,
+                    Text(stringResource(R.string.home_week, tab.number), style = labelStyle,
                         fontWeight = if (tab.selected) FontWeight.Black else FontWeight.Medium)
                     if (tab.done) Text(
                         buildAnnotatedString {
@@ -346,7 +359,13 @@ private fun WeekTabs(ui: HomeUi, onTap: (Int) -> Unit) {
 
 /** Seven cells: the day number, or a tick once done. The selected cell is outlined; today has a dot and a label. */
 @Composable
-private fun DayStrip(ui: HomeUi, color: Color, onSelect: (Int) -> Unit) {
+private fun DayStrip(ui: HomeUi, color: Color, onSelect: (Int) -> Unit) = BoxWithConstraints(Modifier.fillMaxWidth()) {
+    // With large fonts the circle grows up to the cell and its figure stays inside it; "Today" shrinks to fit (D23).
+    val cell = (maxWidth - 20.dp) / 7
+    val fontScale = LocalDensity.current.fontScale
+    val circle = (32.dp * fontScale).coerceAtMost(cell - 10.dp).coerceAtLeast(32.dp)
+    val figure = (circle.value * 0.5f / fontScale).coerceAtMost(16f).sp
+    val todayStyle = fitWords(stringResource(R.string.home_today), TextStyle(fontSize = 12.sp, lineHeight = 14.sp), cell - 8.dp)
     Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp).selectableGroup()) {
         ui.days.forEach { d ->
             val label = stringResource(R.string.home_day_label, d.number, d.day.title) +
@@ -363,16 +382,16 @@ private fun DayStrip(ui: HomeUi, color: Color, onSelect: (Int) -> Unit) {
                 verticalArrangement = Arrangement.Center,
             ) {
                 Box(
-                    Modifier.size(32.dp).then(if (d.done) Modifier.background(color, CircleShape) else Modifier.border(2.dp, color, CircleShape)),
+                    Modifier.size(circle).then(if (d.done) Modifier.background(color, CircleShape) else Modifier.border(2.dp, color, CircleShape)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(if (d.done) "✓" else "${d.number}", fontWeight = FontWeight.Bold,
+                    Text(if (d.done) "✓" else "${d.number}", fontWeight = FontWeight.Bold, fontSize = figure, lineHeight = figure * 1.2f,
                         color = if (d.done) TrainerColors.OnAccent else TrainerColors.Text, textAlign = TextAlign.Center)
                 }
                 if (d.isToday) {
                     Spacer(Modifier.height(3.dp))
                     Box(Modifier.size(4.dp).background(TrainerColors.Text, CircleShape))
-                    Text(stringResource(R.string.home_today), fontSize = 12.sp, lineHeight = 14.sp, color = TrainerColors.Text)
+                    Text(stringResource(R.string.home_today), style = todayStyle, color = TrainerColors.Text, maxLines = 1, softWrap = false)
                 }
             }
         }
@@ -419,7 +438,10 @@ private fun DoneSection(done: Boolean, onToggle: () -> Unit) {
 }
 
 @Composable
-private fun ItemCard(ui: HomeUi, row: ItemRow, color: Color, onTick: (Boolean) -> Unit, onEdit: ProgressEdit, stopActive: Boolean, onStartTimer: () -> Unit) {
+private fun ItemCard(
+    ui: HomeUi, row: ItemRow, color: Color, onTick: (Boolean) -> Unit, onEdit: ProgressEdit, stopActive: Boolean, onStartTimer: () -> Unit,
+    wide: Boolean,
+) {
     val name = row.text?.name ?: row.item.exerciseKey
     Column(Modifier.background(TrainerColors.Surface).padding(horizontal = 14.dp)) {
         HorizontalDivider(color = TrainerColors.Track)
@@ -445,13 +467,39 @@ private fun ItemCard(ui: HomeUi, row: ItemRow, color: Color, onTick: (Boolean) -
             }
         }
         if (row.exercise != null) {
-            Column(Modifier.padding(start = 48.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.exercise.diagramKey?.let { DiagramSlot(it, ui.mode, ui.loaded.poses, name) }
+            val details: @Composable () -> Unit = {
                 DayCardDetailsSlot(ui.programme, ui.selectedDay, row.position, row.item, row.exercise, ui.mode, ui.state,
                     onEdit = onEdit, onStartTimer = onStartTimer, stopActive = stopActive)
             }
+            val hasDiagram = row.exercise.diagramKey?.let { diagramFor(ui.loaded.poses, it, ui.mode) } != null
+            // From 600dp wide (landscape, tablets) the diagram sits left and the tip, action and sheet right (D23).
+            if (wide && hasDiagram) {
+                Row(Modifier.padding(start = 48.dp, bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Box(Modifier.weight(1f)) { DiagramSlot(row.exercise.diagramKey!!, ui.mode, ui.loaded.poses, name) }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) { details() }
+                }
+            } else {
+                Column(Modifier.padding(start = 48.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.exercise.diagramKey?.let { DiagramSlot(it, ui.mode, ui.loaded.poses, name) }
+                    details()
+                }
+            }
         }
     }
+}
+
+/** [style], shrunk just enough for the longest word of [text] to fit [maxWidth] on one line. */
+@Composable
+private fun fitWords(text: String, style: TextStyle, maxWidth: Dp): TextStyle {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val widest = remember(text, style, density.density, density.fontScale) {
+        text.split(' ').filter { it.isNotEmpty() }.maxOfOrNull { measurer.measure(it, style, softWrap = false, maxLines = 1).size.width } ?: 0
+    }
+    val room = with(density) { maxWidth.toPx() }
+    if (widest <= 0 || widest <= room) return style
+    val k = room / widest * 0.97f // a little slack for rounding
+    return style.copy(fontSize = style.fontSize * k, lineHeight = if (style.lineHeight.isSp) style.lineHeight * k else style.lineHeight)
 }
 
 /** Short weekday, day and month in the phone's locale, like the page's toLocaleDateString. */
