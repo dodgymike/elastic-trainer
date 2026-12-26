@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "exercises": [
+    {"id": "squat", "name": "Bodyweight squat", "howTo": "Sit your hips back and down, then stand tall.", "cues": ["Chest up"], "kind": "REPS", "defaultSets": 2, "defaultReps": 3, "defaultRepSeconds": 1.0, "defaultRestSeconds": 3},
+    {"id": "side-plank", "name": "Side plank", "howTo": "Hold on your forearm, body straight. Repeat on each side.", "kind": "HOLD", "perSide": true, "defaultSets": 1, "defaultHoldSeconds": 4, "defaultRestSeconds": 3}
+  ],
+  "programme": {
+    "id": "quick-test", "name": "Quick test", "event": "Demo day", "weeks": 1,
+    "sessions": [
+      {"id": "q1", "week": 1, "day": 1, "title": "Two-minute taster", "focus": "Try the app", "items": [{"exerciseId": "squat"}, {"exerciseId": "side-plank"}]},
+      {"id": "q2", "week": 1, "day": 3, "title": "Second taster", "items": [{"exerciseId": "squat", "sets": 1}]}
+    ]
+  }
+}
