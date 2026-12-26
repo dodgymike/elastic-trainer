@@ -14,6 +14,10 @@
             android:exported="true"
             android:permission="android.permission.DUMP"
             tools:replace="android:exported" />
+        <activity
+            android:name="com.elasticninja.trainer.ui.components.TrailMapPreviewActivity"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
         <!-- Diagram gallery for screenshots; DUMP limits launching to adb. -->
         <activity
             android:name="com.elasticninja.trainer.debug.DiagramGalleryActivity"
