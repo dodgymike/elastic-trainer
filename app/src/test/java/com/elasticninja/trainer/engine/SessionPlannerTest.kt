@@ -88,4 +88,19 @@ class SessionPlannerTest {
         assertEquals(11, rest(keyed, null))
         assertEquals(45, rest(mapOf("gym:squat" to TimingOverride(restSeconds = 33)), "home"))
     }
+
+    @Test fun keyedAndBareOverridesMergeFieldByField() {
+        val o = mapOf(
+            "squat" to TimingOverride(repSeconds = 2.0, restSeconds = 11),
+            "home:squat" to TimingOverride(restSeconds = 22),
+            "gym:squat" to TimingOverride(repSeconds = 4.0),
+            "nan:squat" to TimingOverride(repSeconds = Double.NaN),
+        )
+        assertEquals(TimingOverride(repSeconds = 2.0, restSeconds = 22), SessionPlanner.override(o, "home", "squat"))
+        assertEquals(TimingOverride(repSeconds = 4.0, restSeconds = 11), SessionPlanner.override(o, "gym", "squat"))
+        assertEquals(TimingOverride(repSeconds = 2.0, restSeconds = 11), SessionPlanner.override(o, "nan", "squat"))
+        val item = SessionPlanner.plan(session(SessionItem("squat")), exercises, o, "home").single()
+        assertEquals(2.0, item.repSeconds, 0.0) // a keyed rest does not hide the bare pace
+        assertEquals(22, item.restSeconds)
+    }
 }

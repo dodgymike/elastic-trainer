@@ -4,6 +4,7 @@ import com.elasticninja.trainer.engine.EngineEvent.Countdown
 import com.elasticninja.trainer.engine.EngineEvent.Finished
 import com.elasticninja.trainer.engine.EngineEvent.PhaseStarted
 import com.elasticninja.trainer.engine.EngineEvent.Rep
+import com.elasticninja.trainer.audio.SpeechCues
 import com.elasticninja.trainer.model.Exercise
 import com.elasticninja.trainer.model.ExerciseKind
 import org.junit.Assert.assertEquals
@@ -402,10 +403,46 @@ class SessionEngineTest {
         assertEquals(2_000L, e.state.sessionElapsedMs)
     }
 
-    @Test fun noCountdownInPhasesShorterThanThreeSeconds() {
-        val e = working(reps(sets = 2, reps = 1, repSeconds = 1.0, rest = 2), hold(seconds = 2))
-        val ev = (1..10).flatMap { e.tick(it * 1_000L) }
-        assertEquals(emptyList<EngineEvent>(), ev.filterIsInstance<Countdown>())
+    @Test fun shortPhasesGiveTheCountdownsThatFit() {
+        val e = working(hold(seconds = 1, rest = 0), hold(seconds = 2, rest = 0), hold(seconds = 3, rest = 0))
+        assertEquals(listOf(Countdown(2)), e.tick(1_000).filterIsInstance<Countdown>())
+        assertEquals(listOf(Countdown(1)), e.tick(2_000))
+        assertEquals(listOf(Countdown(3)), e.tick(3_000).filterIsInstance<Countdown>())
+        assertEquals(listOf(Countdown(2)), e.tick(4_000))
+        assertEquals(listOf(Countdown(1)), e.tick(5_000))
+        e.tick(6_000)
         assertEquals(Phase.DONE, e.state.phase)
+        val one = SessionEngine(listOf(hold(seconds = 1)), readyMs = 0)
+        assertEquals(listOf(PhaseStarted(Phase.WORK, hold(seconds = 1), 1), Countdown(1)), one.start(0))
+    }
+
+    @Test fun twoSecondRestCountsTwoOne() {
+        val a = reps(sets = 2, reps = 1, repSeconds = 1.0, rest = 2)
+        val e = working(a)
+        assertEquals(listOf(Rep(1, 1), PhaseStarted(Phase.REST, a, 1), Countdown(2)), e.tick(1_000))
+        assertEquals(listOf(Countdown(1)), e.tick(2_000))
+        assertEquals(listOf(PhaseStarted(Phase.WORK, a, 2)), e.tick(3_000))
+    }
+
+    /** Regression: the 5 s READY and what SpeechCues says each second are as before ET-29. */
+    @Test fun fiveSecondReadyAndSpokenCuesAreUnchanged() {
+        val plan = listOf(reps(sets = 2, reps = 2, repSeconds = 1.0, rest = 4), hold(seconds = 4, rest = 0))
+        val e = SessionEngine(plan)
+        val cues = SpeechCues()
+        val heard = mutableListOf<String>()
+        fun say(now: Long, events: List<EngineEvent>) {
+            cues.utterances(events, e.state).forEach { heard += "${now / 1000}:${it.text}${if (it.flush) "!" else ""}" }
+        }
+        say(0, e.start(0))
+        for (s in 1..30) say(s * 1_000L, e.tick(s * 1_000L))
+        assertEquals(Phase.DONE, e.state.phase)
+        assertEquals(
+            listOf(
+                "0:Get ready. Squat. Set 1 of 2. 2 reps.!", "2:3", "3:2", "4:1", "5:Go.", "6:1", "7:2!",
+                "7:Rest. Next: last set, 2 reps.", "8:3", "9:2", "10:1", "11:Go.", "12:1", "13:2!",
+                "13:Rest. Next: Plank, hold for 4 seconds.", "14:3", "15:2", "16:1", "17:Hold.", "18:3!", "19:2!", "20:1!",
+            ),
+            heard,
+        )
     }
 }

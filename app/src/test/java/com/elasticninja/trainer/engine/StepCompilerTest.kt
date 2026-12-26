@@ -5,9 +5,9 @@ import com.elasticninja.trainer.engine.EngineEvent.PhaseStarted
 import com.elasticninja.trainer.engine.EngineEvent.Rep
 import com.elasticninja.trainer.model.Exercise
 import com.elasticninja.trainer.model.ExerciseKind
+import com.elasticninja.trainer.model.ExerciseLog
 import com.elasticninja.trainer.model.TimingOverride
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -77,13 +77,107 @@ class StepCompilerTest {
         assertEquals(240_000L, engine.state.phaseDurationMs)
     }
 
-    @Test fun countdownFiresOnlyInStepsOfThreeSecondsOrMore() {
+    @Test fun oneTwoAndThreeSecondStepsGiveTheCountdownsThatFit() {
         val engine = SessionEngine(
-            StepCompiler.compile(ex, TimerPlan.Steps(listOf(Step("a", 2, true), Step("b", 3, true)))), readyMs = 0,
+            StepCompiler.compile(ex, TimerPlan.Steps(listOf(Step("a", 1, true), Step("b", 2, true), Step("c", 3, true)))), readyMs = 0,
         )
-        val events = engine.start(0) + (1..5).flatMap { engine.tick(it * 1_000L) }
-        assertEquals(listOf(Countdown(3), Countdown(2), Countdown(1)), events.filterIsInstance<Countdown>())
-        assertFalse(events.subList(0, events.indexOfFirst { it is PhaseStarted && it.item?.label == "b" }).any { it is Countdown })
+        val events = engine.start(0) + (1..6).flatMap { engine.tick(it * 1_000L) }
+        assertEquals(listOf(1, 2, 1, 3, 2, 1), events.filterIsInstance<Countdown>().map { it.secondsLeft })
+    }
+
+    @Test fun nonWorkStepOverTheRestClampStandsAlone() {
+        val steps = listOf(Step("a", 30, true), Step("long", 601, false), Step("b", 30, true), Step("max", 600, false), Step("c", 30, true))
+        val plan = StepCompiler.compile(ex, TimerPlan.Steps(steps))
+        assertEquals(listOf("a", "long", "b", "c"), plan.map { it.label })
+        assertEquals(listOf(0, 0, 600, 0), plan.map { it.restSeconds })
+        assertEquals(601, plan[1].holdSeconds)
+        assertEquals(StepKind.REST, plan[1].stepKind)
+        assertEquals(steps.map { Seg(it.label, it.seconds, it.isWork, it.kind) }, replay(steps))
+    }
+
+    @Test fun zeroSecondNonWorkStepIsDropped() {
+        val steps = listOf(Step("g", 0, false, StepKind.GET_READY), Step("a", 30, true), Step("r", 0, false), Step("b", 30, true), Step("e", 0, false, StepKind.EASY))
+        val plan = StepCompiler.compile(ex, TimerPlan.Steps(steps))
+        assertEquals(listOf("a", "b"), plan.map { it.label })
+        assertEquals(listOf(0, 0), plan.map { it.restSeconds })
+        assertEquals(listOf(null, null), plan.map { it.restLabel })
+    }
+
+    @Test fun consecutiveNonWorkStepsGiveARestThenAStandaloneHold() {
+        val steps = listOf(Step("a", 10, true), Step("r", 5, false), Step("s", 6, false, StepKind.SWITCH), Step("b", 10, true))
+        val plan = StepCompiler.compile(ex, TimerPlan.Steps(steps))
+        assertEquals(listOf("a", "s", "b"), plan.map { it.label })
+        assertEquals(listOf("r", null, null), plan.map { it.restLabel })
+        assertEquals(listOf(StepKind.WORK, StepKind.SWITCH, StepKind.WORK), plan.map { it.stepKind })
+        assertEquals(steps.map { Seg(it.label, it.seconds, it.isWork, it.kind) }, replay(steps))
+    }
+
+    @Test fun leadingNonWorkThenAnotherNonWorkBothStandAlone() {
+        val steps = listOf(Step("g", 5, false, StepKind.GET_READY), Step("r", 6, false), Step("a", 10, true))
+        val plan = StepCompiler.compile(ex, TimerPlan.Steps(steps))
+        assertEquals(listOf("g", "r", "a"), plan.map { it.label })
+        assertEquals(listOf(StepKind.GET_READY, StepKind.REST, StepKind.WORK), plan.map { it.stepKind })
+        assertTrue(plan.all { it.restSeconds == 0 && it.restLabel == null })
+        assertEquals(steps.map { Seg(it.label, it.seconds, it.isWork, it.kind) }, replay(steps))
+    }
+
+    @Test fun nonWorkStepsWithNoWorkAfterThemStandAlone() {
+        val steps = listOf(Step("a", 10, true), Step("r", 5, false), Step("e", 7, false, StepKind.EASY))
+        val plan = StepCompiler.compile(ex, TimerPlan.Steps(steps))
+        assertEquals(listOf("a", "r", "e"), plan.map { it.label })
+        assertEquals(steps.map { Seg(it.label, it.seconds, it.isWork, it.kind) }, replay(steps))
+    }
+
+    @Test fun skipGetReadyAndPreviousWithinTheGraceWindowOnACompiledPlan() {
+        val plan = StepCompiler.compile(ex, DosePlanner.plan("calfh", "4 × 30 sec") as TimerPlan.Steps)
+        val engine = SessionEngine(plan, readyMs = 0)
+        assertEquals(listOf(PhaseStarted(Phase.WORK, plan[0], 1)), engine.start(0))
+        assertEquals(listOf(PhaseStarted(Phase.WORK, plan[1], 1)), engine.skip(1_000)) // Get ready has no rest
+        assertEquals(listOf(PhaseStarted(Phase.WORK, plan[0], 1)), engine.previous(2_000)) // 1 s in: back a step
+        assertEquals(listOf(PhaseStarted(Phase.WORK, plan[0], 1)), engine.previous(2_500)) // first item restarts
+        engine.skip(3_000)
+        assertEquals(listOf(PhaseStarted(Phase.WORK, plan[1], 1)), engine.previous(6_000)) // 3 s in: restart
+        assertEquals("Set 1 of 4", engine.state.item!!.label)
+        assertEquals(6_000L, engine.state.sessionElapsedMs)
+    }
+
+    @Test fun logsForAPartlySkippedCompiledPlan() {
+        val plan = StepCompiler.compile(ex, DosePlanner.plan("rsq", "2 × 30 sec") as TimerPlan.Steps)
+        val engine = SessionEngine(plan, readyMs = 0)
+        engine.start(0)
+        engine.skip(1_000)   // Get ready cut short after 1 s
+        engine.tick(31_000)  // Set 1 runs in full, then its rest
+        engine.skip(35_000)  // rest skipped
+        engine.skip(45_000)  // Set 2 cut short after 10 s
+        assertEquals(Phase.DONE, engine.state.phase)
+        assertEquals(
+            listOf(ExerciseLog("x", 0, 0, 1, true), ExerciseLog("x", 1, 0, 30, false), ExerciseLog("x", 0, 0, 10, true)),
+            engine.logs(),
+        )
+    }
+
+    @Test fun perSideRepPlanRunsLeftThenRightAndMergesReps() {
+        val plan = StepCompiler.compile(ex, TimerPlan.Reps(2, 2, perSide = true))
+        val engine = SessionEngine(plan, readyMs = 0)
+        val events = (engine.start(0) + engine.tick(100_000)).map {
+            when (it) {
+                is PhaseStarted -> "${it.phase} ${it.item?.side} ${it.setNumber}"
+                is Rep -> "rep ${it.rep}/${it.of}"
+                is Countdown -> "cd ${it.secondsLeft}"
+                EngineEvent.Finished -> "finished"
+            }
+        }
+        val countdown = listOf("cd 3", "cd 2", "cd 1")
+        val reps = listOf("rep 1/2", "rep 2/2")
+        assertEquals(
+            listOf("WORK left 1") + reps + "REST left 1" + countdown +
+                "WORK left 2" + reps + "REST left 2" + countdown + // the switch between sides
+                "WORK right 1" + reps + "REST right 1" + countdown +
+                "WORK right 2" + reps + "DONE null 2" + "finished",
+            events,
+        )
+        assertEquals((4 * 2 * 2 + 3 * 20) * 1000L, engine.state.sessionElapsedMs)
+        assertEquals(listOf(ExerciseLog("x", 2, 8, 16, false)), ExerciseLogs.mergeSides(plan, engine.logs()))
     }
 
     @Test fun repPlanUsesRepCountingWithTwentySecondDefaultRest() {
