@@ -41,8 +41,11 @@ class TimerResultsTest {
         val ackedRest = mutableListOf<Pair<String, Int>>()
         val scope = kotlinx.coroutines.CoroutineScope(UnconfinedTestDispatcher(testScheduler))
         sink.collect(scope, runs, { acked += it; runs.value = emptyList() }, rests, { id, s -> ackedRest += id to s; rests.value = emptyMap() })
+        // Real time: the repository writes on Dispatchers.IO.
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            while (acked.isEmpty() || ackedRest.isEmpty()) Thread.sleep(5)
+            kotlinx.coroutines.withTimeout(10_000) {
+                while (acked.isEmpty() || ackedRest.isEmpty()) kotlinx.coroutines.delay(5)
+            }
         }
         assertEquals(listOf("run-1"), acked)
         assertEquals(listOf("squat" to 40), ackedRest)
@@ -58,5 +61,59 @@ class TimerResultsTest {
         val sink = TimerResults(repo) { "d28" }
         assertFalse(sink.persist(run))
         assertFalse(sink.persistRest("squat", 40))
+    }
+
+    /** In memory, no IO, so the backoff runs on virtual time. */
+    private class FlakyRepo : TrainerRepository {
+        var ok = false
+        val attempts = mutableListOf<String>()
+        override val data = MutableStateFlow<com.elasticninja.trainer.model.AppData?>(null)
+        override val writeError = MutableStateFlow<WriteError?>(null)
+        override suspend fun load() = Unit
+        override suspend fun importBundle(json: String) = ImportResult.Ok(0, 0)
+        override suspend fun setEventDate(epochDay: Long) = Unit
+        override suspend fun saveOverride(programmeId: String, exerciseId: String, override: TimingOverride): Boolean {
+            attempts += "rest:$exerciseId"; return ok
+        }
+        override suspend fun recordResult(result: com.elasticninja.trainer.model.SessionResult): Boolean {
+            attempts += "run:${result.id}"; return ok
+        }
+    }
+
+    @Test fun failedSavesRetryWithBackoffAndAcknowledgeOnlyOnceSaved() = runTest {
+        val repo = FlakyRepo()
+        val runs = MutableStateFlow(listOf(run))
+        val rests = MutableStateFlow(mapOf("squat" to 40))
+        val acked = mutableListOf<String>()
+        val ackedRest = mutableListOf<String>()
+        TimerResults(repo) { "d28" }.collect(
+            backgroundScope, runs, { acked += it; runs.value = runs.value.filterNot { r -> r.runId == it } },
+            rests, { id, _ -> ackedRest += id; rests.value = rests.value - id },
+        )
+        testScheduler.runCurrent()
+        assertEquals(listOf("run:run-1", "rest:squat"), repo.attempts.sorted().reversed())
+        assertTrue(acked.isEmpty() && ackedRest.isEmpty())
+        testScheduler.advanceTimeBy(4_999); testScheduler.runCurrent()
+        assertEquals(2, repo.attempts.size) // nothing before 5 s
+        testScheduler.advanceTimeBy(1); testScheduler.runCurrent()
+        assertEquals(4, repo.attempts.size) // retry at 5 s
+        testScheduler.advanceTimeBy(9_999); testScheduler.runCurrent()
+        assertEquals(4, repo.attempts.size) // next wait is 10 s
+        assertTrue(acked.isEmpty())
+        repo.ok = true
+        testScheduler.advanceTimeBy(1); testScheduler.runCurrent()
+        assertEquals(listOf("run-1"), acked)
+        assertEquals(listOf("squat"), ackedRest)
+        testScheduler.advanceTimeBy(120_000); testScheduler.runCurrent()
+        assertEquals(6, repo.attempts.size) // done: no more passes
+    }
+
+    @Test fun backoffIsCappedAtSixtySeconds() = runTest {
+        val repo = FlakyRepo()
+        TimerResults(repo) { "d28" }.collect(backgroundScope, MutableStateFlow(listOf(run)), {}, MutableStateFlow(emptyMap()), { _, _ -> })
+        testScheduler.runCurrent()
+        // Attempts at 0, 5, 15, 35, 75, 135, 195 s.
+        testScheduler.advanceTimeBy(195_000); testScheduler.runCurrent()
+        assertEquals(7, repo.attempts.size)
     }
 }
