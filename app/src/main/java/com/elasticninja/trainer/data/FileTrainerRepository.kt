@@ -36,7 +36,26 @@ class FileTrainerRepository(
         mutex.withLock { loadLocked() }
     }
 
-    override suspend fun importBundle(json: String): ImportResult = TODO("ET-10")
+    override suspend fun importBundle(json: String): ImportResult = withContext(Dispatchers.IO) {
+        val (bundle, errors) = BundleValidator.validate(json)
+        if (bundle == null) return@withContext ImportResult.Invalid(errors)
+        mutex.withLock {
+            val old = _data.value ?: loadLocked()
+            val ids = bundle.exercises.map { it.id }.toSet()
+            val user = freshUser(bundle).copy(
+                overrides = old.user.overrides.filterKeys { it in ids },
+                results = old.user.results,
+            )
+            try {
+                writeAtomic(bundleFile, AppJson.encodeToString(bundle))
+                writeAtomic(userFile, AppJson.encodeToString(user))
+            } catch (e: java.io.IOException) {
+                return@withLock ImportResult.Invalid(listOf("Could not save the programme: ${e.message}"))
+            }
+            _data.value = AppData(bundle, user)
+            ImportResult.Ok(bundle.exercises.size, bundle.programme.sessions.size)
+        }
+    }
 
     override suspend fun setEventDate(epochDay: Long) =
         update { it.copy(user = it.user.copy(eventEpochDay = epochDay)) }
