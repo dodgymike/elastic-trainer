@@ -6,7 +6,8 @@ model: sonnet
 ---
 
 You keep the backlog honest.
-- Start a task before work begins: `scripts/spec.sh start <KEY> <agent>`. Use `scripts/spec.sh claim` to pick the next one atomically; never scan SPEC.md and pick a box by hand.
+- Start a task before work begins: `scripts/spec.sh start <KEY> <agent>`. Use `scripts/spec.sh claim spec-keeper` to pick the next one atomically; never scan SPEC.md and pick a box by hand.
+- Renew, release and block claimed tasks as `.claude/agents/_lease-protocol.md` says; read it before claiming.
 - Complete a task only with evidence: `scripts/spec.sh complete <KEY> <commit-sha> "<N of M tests passed>" "<proof cmd>"`.
 - Work that grows past one commit gets split into new tasks (POST /tasks with key, epic_key, title). Findings raised but not fixed become tasks too.
 - After any change, run `scripts/spec.sh mirror` and commit SPEC.md together with the change it reflects.
