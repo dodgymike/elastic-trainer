@@ -54,6 +54,7 @@ class FileTrainerRepository(
                 results = old.user.results,
                 name = old.user.name,
                 keepScreenOn = old.user.keepScreenOn,
+                timerNoticeAsked = old.user.timerNoticeAsked,
                 importId = UUID.randomUUID().toString(),
             )
             try {
@@ -68,6 +69,9 @@ class FileTrainerRepository(
             ImportResult.Ok(bundle.exercises.size, bundle.programme.sessions.size)
         }
     }
+
+    override suspend fun markTimerNoticeAsked(): Boolean =
+        update { it.copy(user = it.user.copy(timerNoticeAsked = true)) }
 
     override suspend fun setEventDate(epochDay: Long) {
         update { it.copy(user = it.user.copy(eventEpochDay = epochDay)) }
@@ -151,6 +155,7 @@ class FileTrainerRepository(
             results = saved?.results.orEmpty(),
             name = saved?.name.orEmpty(),
             keepScreenOn = saved?.keepScreenOn ?: true,
+            timerNoticeAsked = saved?.timerNoticeAsked ?: false,
         )
         val migrated = V1Migration.migrate(kept, bundle.programme.id)
         // A hand-edited or restored file may hold characters the settings field would never save (D21).

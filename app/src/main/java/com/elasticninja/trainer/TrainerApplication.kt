@@ -87,7 +87,8 @@ class AppContainer(context: Context) {
 
     fun ensureLoaded() {
         if (collecting.compareAndSet(false, true)) {
-            timerResults.collect(scope, TimerHub.pendingResults, TimerHub::acknowledge, TimerHub.pendingRestOverrides, TimerHub::acknowledgeRest)
+            timerResults.collect(scope, TimerHub.pendingResults, TimerHub::acknowledge, TimerHub.pendingRestOverrides, TimerHub::acknowledgeRest,
+                TimerHub.pendingPaceOverrides, TimerHub::acknowledgePace)
         }
         if (!loadStarted.compareAndSet(false, true)) return
         scope.launch {

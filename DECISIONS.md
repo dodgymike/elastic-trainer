@@ -225,6 +225,31 @@ Numbered, dated, append-only.
     (ET-42), so no dead button ships. From font scale 1.5 the dose sits under the name, so names never break
     mid-word. The selected "No score" chip is outlined with a tick instead of filled, so it reads quieter.
   - Deferred to ET-45: landscape and wide screens keep the single column (two-column cards come with ET-45).
+- **D20 (2026-12-26) Timer panel in both styles; the v1 runner stays for the 5-week plan (ET-42).**
+  - Timed doses run the designer's timer on StepClock (beeps and countdowns, no voice). Rep doses run on EngineCore
+    with the spoken count, Skip and live pace and rest steppers; in a rep set the big figure is the rep, with the
+    step time on the small line. The service gained ADJUST_PACE (0.5 s steps within 1-10 s, the v1 runner's limits).
+    Pace and rest edits carry the run's programme id (`OverrideTarget`) through TimerHub and are saved under it,
+    falling back to the selection when it is no longer catalogued, like runs (D14, ET-51). Rest moves 5 s a press.
+  - Hard to lose: the close button asks "End this exercise?" once time has run (Keep going is the default), and a
+    stopped test asks to save first. Reset shows only when paused. Copy is Pause / Resume / Do it again.
+  - A run carries a tag from the request that started it (`TimerState.tag`); only that run's finish ticks the item,
+    as on the page, and the panel then says it was ticked off. A stopped count-up's Save writes the week's score and
+    ticks the item; the panel closes only after a durable save, otherwise it stays with an error. After a process
+    restart a finished run is still saved but not ticked.
+  - The screen stays on (View.keepScreenOn) while the timer runs and for up to 5 minutes while paused, when the
+    toggle allows it. The panel takes the toggle as a parameter; HomeScreen passes true (default on, D11) until
+    ET-44 wires the setting.
+  - Before the first Start (Android 13+, permission not granted) a sheet explains the lock-screen notification;
+    Allow asks for it, and the timer starts once that returns. `UserState.timerNoticeAsked` (default false) keeps it
+    from being asked again after a restart.
+  - TalkBack: only the step line (and a stepper's value after a press) is a live region; it changes on a step, pause
+    or finish, never per second or rep. Large fonts fold the steppers into one 48dp row that opens them.
+  - The debug preview starts timers with `record = false`: no result, pace or rest edit reaches storage.
+  - The old runner (`ui/session`, its route and the Progress screen's Start) is kept. A user with v1 results stays on
+    the 5-week plan (D14) and that plan still opens the v1 Progress screen, whose runner does whole sessions (several
+    exercises, logs per side, an end summary) that the per-item panel does not. Retire it once the 5-week plan opens
+    in the v2 home; then `ui/session` and its tests can go.
 - **D21 (2026-12-26) Settings storage and the programme caution (ET-44).**
   - The name and keep-screen-on live in `user.json` (`UserState.name = ""`, `keepScreenOn = true`), not in the
     per-programme progress: they are preferences of the person, so they survive a programme switch, an import and

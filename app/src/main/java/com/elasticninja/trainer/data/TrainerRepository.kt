@@ -53,6 +53,8 @@ interface TrainerRepository {
     suspend fun setName(name: String): Boolean = false
     /** Saves the keep-screen-on choice. True once durable. */
     suspend fun setKeepScreenOn(on: Boolean): Boolean = false
+    /** Records that the lock-screen timer notice was offered (UserState.timerNoticeAsked). True once durable. */
+    suspend fun markTimerNoticeAsked(): Boolean = false
 }
 
 /** Limits for the user preferences kept in user.json (D21). */

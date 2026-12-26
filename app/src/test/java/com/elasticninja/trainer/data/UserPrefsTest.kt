@@ -64,6 +64,23 @@ class UserPrefsTest {
         assertFalse(again.data.value!!.user.keepScreenOn)
     }
 
+    @Test fun importClearAllAndAnotherProgrammeKeepTheTimerNoticeFlag() = runTest {
+        val r = repo()
+        r.load()
+        assertTrue(r.markTimerNoticeAsked())
+        assertTrue(r.importBundle(AppJson.encodeToString(ProgrammeBundle.serializer(), TestFixtures.bundle("p"))) is ImportResult.Ok)
+        assertTrue(r.data.value!!.user.timerNoticeAsked)
+        assertTrue(r.clearProgress(confirm = true))
+        val again = repo()
+        again.load()
+        assertTrue(again.data.value!!.user.timerNoticeAsked)
+        // A user.json for another programme is rebuilt on load; the flag survives that too.
+        File(dir, "user.json").writeText("""{"programmeId":"other","startEpochDay":5,"eventEpochDay":40,"timerNoticeAsked":true}""")
+        val rebuilt = repo()
+        rebuilt.load()
+        assertTrue(rebuilt.data.value!!.user.timerNoticeAsked)
+    }
+
     @Test fun nameIsCappedWithoutSplittingAPairAndDropsControls() {
         assertEquals("ab", UserPrefs.cleanName("a\nb\u0000"))
         val long = "x".repeat(UserPrefs.MAX_NAME + 10)

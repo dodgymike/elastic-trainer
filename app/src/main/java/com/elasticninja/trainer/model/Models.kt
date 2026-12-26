@@ -102,6 +102,8 @@ data class UserState(
     val name: String = "",
     /** Keep the screen on while a timer runs (D11 owner default: on). */
     val keepScreenOn: Boolean = true,
+    /** The lock-screen timer notice was offered once (ET-42), so it is not asked again after a restart. */
+    val timerNoticeAsked: Boolean = false,
 )
 
 /** Everything the UI needs, as one immutable snapshot. */

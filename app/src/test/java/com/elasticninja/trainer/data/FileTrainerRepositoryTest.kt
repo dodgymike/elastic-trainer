@@ -37,6 +37,16 @@ class FileTrainerRepositoryTest {
         assertEquals(1, b.data.value!!.user.results.size)
     }
 
+    @Test fun timerNoticeFlagDefaultsOffAndSurvivesARestart() = runTest {
+        val a = repo()
+        a.load()
+        assertFalse(a.data.value!!.user.timerNoticeAsked)
+        assertTrue(a.markTimerNoticeAsked())
+        val b = repo()
+        b.load()
+        assertTrue(b.data.value!!.user.timerNoticeAsked)
+    }
+
     @Test fun corruptUserFileIsQuarantinedAndReseeded() = runTest {
         repo().load()
         File(dir, "user.json").writeText("{not json")

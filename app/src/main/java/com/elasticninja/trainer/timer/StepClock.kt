@@ -48,6 +48,9 @@ data class TimerSnapshot(
     val exerciseId: String? = null,
     val restSeconds: Int = 0,
     val restAdjustable: Boolean = false,
+    /** Engine core only: the pace of the rep item that counts next, and whether the pace stepper applies. */
+    val repSeconds: Double = 0.0,
+    val paceAdjustable: Boolean = false,
 )
 
 /**

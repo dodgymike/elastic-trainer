@@ -1,0 +1,376 @@
+package com.elasticninja.trainer.ui.home
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.elasticninja.trainer.R
+import com.elasticninja.trainer.engine.StepKind
+import com.elasticninja.trainer.timer.TimerService
+import com.elasticninja.trainer.timer.TimerState
+import com.elasticninja.trainer.ui.theme.TrainerColors
+import com.elasticninja.trainer.ui.theme.TrainerType
+import java.util.Locale
+import kotlinx.coroutines.delay
+
+private val Ink = TrainerColors.Text
+private val OnInk = Color.White
+private val OnInkMuted = Color(0xFFC9D6DF)
+private val BarTrack = Color(0xFF3B5367)
+private val BarFill = Color(0xFFFF8A5C)
+
+/**
+ * The timer panel over the home screen while TimerHub has a timer open (ET-42, D20). Controls go to TimerService,
+ * which keeps counting with the screen locked. [keepScreenOn] is the user's toggle. [tickedOff] is true once this
+ * run's finish ticked its item. [onSaveTest] stores a stopped count-up's seconds and reports whether it was saved;
+ * the caller closes the timer on success.
+ */
+@Composable
+fun TimerPanel(
+    timer: TimerState,
+    keepScreenOn: Boolean,
+    tickedOff: Boolean,
+    onSaveTest: (Int, (Boolean) -> Unit) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val ui = TimerPanelModel.from(timer)
+    val context = LocalContext.current
+    KeepScreenOn(timer, ui.paused, keepScreenOn)
+
+    var saveFailed by remember(timer.tag) { mutableStateOf(false) }
+    var asking by remember(timer.tag) { mutableStateOf(CloseAsk.NONE) }
+    val save: (Int) -> Unit = { s -> saveFailed = false; onSaveTest(s) { ok -> saveFailed = !ok } }
+    val onClose = { if (ui.closeAsk == CloseAsk.NONE) TimerService.close(context) else asking = ui.closeAsk }
+
+    val config = LocalConfiguration.current
+    val landscape = config.screenWidthDp > config.screenHeightDp
+    val maxHeight = (config.screenHeightDp * if (landscape) 0.9f else 0.7f).dp
+    val region = stringResource(R.string.home_timer_region)
+    Column(
+        modifier.fillMaxWidth().heightIn(max = maxHeight)
+            .clip(RoundedCornerShape(12.dp)).background(Ink)
+            .then(if (ui.paused) Modifier.border(3.dp, BarFill, RoundedCornerShape(12.dp)) else Modifier)
+            .semantics { paneTitle = region }
+            .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(ui.title, Modifier.weight(1f).semantics { heading() }, color = OnInk, style = MaterialTheme.typography.titleMedium)
+            IconButton(onClick = onClose, Modifier.size(48.dp)) {
+                Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.home_timer_close), tint = OnInk)
+            }
+        }
+        if (landscape) {
+            Row(Modifier.weight(1f, fill = false).padding(end = 12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Figures(ui, tickedOff)
+                }
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Adjusters(ui)
+                    Actions(ui, saveFailed, save)
+                }
+            }
+        } else {
+            // The figures scroll with large fonts; the steppers and controls below stay in view.
+            Column(
+                Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(end = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) { Figures(ui, tickedOff) }
+            Column(Modifier.padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Adjusters(ui)
+                Actions(ui, saveFailed, save)
+            }
+        }
+    }
+
+    when (asking) {
+        CloseAsk.END -> AlertDialog(
+            onDismissRequest = { asking = CloseAsk.NONE },
+            title = { Text(stringResource(R.string.home_timer_end_title)) },
+            text = { Text(stringResource(R.string.home_timer_end_text)) },
+            // Keep going is the filled, default choice; ending is the quiet one.
+            confirmButton = { Button(onClick = { asking = CloseAsk.NONE }) { Text(stringResource(R.string.home_timer_keep_going)) } },
+            dismissButton = {
+                TextButton(onClick = { asking = CloseAsk.NONE; TimerService.close(context) }) { Text(stringResource(R.string.home_timer_end)) }
+            },
+        )
+        CloseAsk.SAVE_FIRST -> AlertDialog(
+            onDismissRequest = { asking = CloseAsk.NONE },
+            title = { Text(stringResource(R.string.home_timer_save_first, ui.saveSeconds ?: 0)) },
+            confirmButton = {
+                Button(onClick = { asking = CloseAsk.NONE; ui.saveSeconds?.let(save) }) { Text(stringResource(R.string.home_timer_save_short)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { asking = CloseAsk.NONE; TimerService.close(context) }) { Text(stringResource(R.string.home_timer_dont_save)) }
+            },
+        )
+        CloseAsk.NONE -> Unit
+    }
+}
+
+/** On while running, and while paused for up to five minutes, if the toggle allows. */
+@Composable
+private fun KeepScreenOn(timer: TimerState, paused: Boolean, enabled: Boolean) {
+    var pausedLongEnough by remember(paused) { mutableStateOf(false) }
+    if (paused) LaunchedEffect(Unit) { delay(TimerPanelModel.PAUSED_SCREEN_ON_MS); pausedLongEnough = true }
+    val keep = TimerPanelModel.keepScreenOn(enabled, timer, pausedLongEnough)
+    val view = LocalView.current
+    DisposableEffect(view, keep) {
+        if (keep) view.keepScreenOn = true
+        onDispose { if (keep) view.keepScreenOn = false }
+    }
+}
+
+@Composable
+private fun ColumnScope.Figures(ui: TimerPanelUi, tickedOff: Boolean) {
+    Status(ui, tickedOff)
+    Bar(ui.progress)
+    Overall(ui)
+}
+
+/** The big figure and the step line. Only the step line is a live region, and it changes per step, pause or finish. */
+@Composable
+private fun Status(ui: TimerPanelUi, tickedOff: Boolean) {
+    val time = TimerPanelModel.clock(ui.bigSeconds)
+    val base = when {
+        ui.finished && tickedOff -> stringResource(R.string.home_timer_finished_ticked)
+        ui.finished -> stringResource(R.string.home_timer_finished)
+        ui.style == PanelStyle.COUNT_UP -> stringResource(R.string.home_timer_counting)
+        else -> ui.stepLabel ?: kindWord(ui.kind)
+    }
+    val spokenLabel = if (ui.paused) stringResource(R.string.home_timer_paused_label, base) else base
+    val bigSpoken = when {
+        ui.bigIsRep -> stringResource(R.string.home_timer_rep, ui.rep, ui.targetReps)
+        ui.style == PanelStyle.COUNT_UP -> stringResource(R.string.home_timer_seconds_counted, time)
+        else -> stringResource(R.string.home_timer_seconds_left, time)
+    }
+    val color = if (ui.paused) OnInkMuted else OnInk
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.widthIn(min = 112.dp).clearAndSetSemantics { contentDescription = bigSpoken }, verticalAlignment = Alignment.Bottom) {
+            Text(if (ui.bigIsRep) ui.rep.toString() else time, style = TrainerType.Big, color = color, maxLines = 1, softWrap = false)
+            if (ui.bigIsRep) Text(
+                " " + stringResource(R.string.home_timer_rep_of, ui.targetReps), Modifier.padding(bottom = 8.dp),
+                style = TrainerType.Stat, color = color, maxLines = 1, softWrap = false,
+            )
+        }
+        Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (ui.paused) Text(
+                stringResource(R.string.home_timer_paused).uppercase(),
+                Modifier.background(BarFill, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 2.dp).clearAndSetSemantics { },
+                color = Ink, fontWeight = FontWeight.Black, style = MaterialTheme.typography.labelLarge,
+            )
+            // Announced on change only: never the seconds or the rep count. "Paused" is seen on the badge, heard here.
+            Text(
+                base, Modifier.semantics { liveRegion = LiveRegionMode.Polite; contentDescription = spokenLabel },
+                color = OnInk, style = MaterialTheme.typography.titleMedium,
+            )
+            if (ui.bigIsRep) Text(
+                stringResource(R.string.home_timer_step_left, TimerPanelModel.clock(ui.stepSecondsLeft)),
+                color = OnInkMuted, style = MaterialTheme.typography.titleMedium,
+            )
+        }
+    }
+}
+
+@Composable
+private fun kindWord(kind: StepKind?): String = stringResource(
+    when (kind) {
+        StepKind.GET_READY -> R.string.timer_kind_get_ready
+        StepKind.SWITCH -> R.string.timer_kind_switch
+        StepKind.REST -> R.string.timer_kind_rest
+        StepKind.EASY -> R.string.timer_kind_easy
+        StepKind.WORK, null -> R.string.timer_kind_work
+    },
+)
+
+@Composable
+private fun Bar(progress: Float) {
+    Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(BarTrack).clearAndSetSemantics { }) {
+        Box(Modifier.fillMaxWidth(progress).height(6.dp).background(BarFill))
+    }
+}
+
+/** Elapsed and time left for the whole item, read as one line by TalkBack. */
+@Composable
+private fun Overall(ui: TimerPanelUi) {
+    val elapsed = TimerPanelModel.clock(ui.elapsedSeconds)
+    val left = TimerPanelModel.clock(ui.remainingSeconds)
+    val spoken = if (ui.style == PanelStyle.COUNT_UP) stringResource(R.string.home_timer_seconds_counted, elapsed)
+    else stringResource(R.string.home_timer_overall, elapsed, left)
+    Row(Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = spoken }, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+        Figure(stringResource(R.string.home_timer_elapsed), elapsed)
+        if (ui.style != PanelStyle.COUNT_UP) Figure(stringResource(R.string.home_timer_left), left)
+    }
+}
+
+@Composable
+private fun Figure(label: String, value: String) {
+    Column {
+        Text(label, color = OnInkMuted, style = MaterialTheme.typography.labelLarge)
+        Text(value, color = OnInk, style = TrainerType.Stat)
+    }
+}
+
+/** Pace and rest steppers. With large fonts they fold into one 48dp row that opens them, so neither is lost. */
+@Composable
+private fun Adjusters(ui: TimerPanelUi) {
+    if (!ui.showPace && !ui.showRest) return
+    val context = LocalContext.current
+    val pace = String.format(Locale.getDefault(), "%.1f", ui.repSeconds)
+    val large = LocalDensity.current.fontScale >= 1.5f
+    var open by rememberSaveable { mutableStateOf(false) }
+    if (large) {
+        val label = if (open) stringResource(R.string.home_timer_settings_hide) else stringResource(R.string.home_timer_settings_compact, pace, ui.restSeconds)
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).border(1.dp, OnInkMuted, RoundedCornerShape(8.dp))
+                .clickable(role = Role.Button) { open = !open }.padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(label, Modifier.weight(1f), color = OnInk, style = MaterialTheme.typography.titleMedium)
+            Icon(if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, contentDescription = null, tint = OnInk)
+        }
+        if (!open) return
+    }
+    if (ui.showPace) Stepper(
+        label = stringResource(R.string.home_timer_pace),
+        value = stringResource(R.string.home_timer_pace_value, pace),
+        less = stringResource(R.string.home_timer_pace_less), more = stringResource(R.string.home_timer_pace_more),
+        onStep = { TimerService.adjustPace(context, it) },
+    )
+    if (ui.showRest) Stepper(
+        label = stringResource(R.string.home_timer_rest),
+        value = stringResource(R.string.home_timer_rest_value, ui.restSeconds),
+        less = stringResource(R.string.home_timer_rest_less), more = stringResource(R.string.home_timer_rest_more),
+        onStep = { TimerService.adjustRest(context, it * TimerPanelModel.REST_STEP_SECONDS) },
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Stepper(label: String, value: String, less: String, more: String, onStep: (Int) -> Unit) {
+    FlowRow(verticalArrangement = Arrangement.Center, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(label, Modifier.align(Alignment.CenterVertically).widthIn(min = 120.dp), color = OnInk, style = MaterialTheme.typography.titleMedium)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            StepButton(Icons.Filled.Remove, "$less, $label") { onStep(-1) }
+            // The value alone is announced after a press.
+            Text(
+                value, Modifier.widthIn(min = 88.dp).semantics { liveRegion = LiveRegionMode.Polite; stateDescription = value },
+                color = OnInk, style = TrainerType.Stat, textAlign = TextAlign.Center, maxLines = 1, softWrap = false,
+            )
+            StepButton(Icons.Filled.Add, "$more, $label") { onStep(1) }
+        }
+    }
+}
+
+@Composable
+private fun StepButton(icon: ImageVector, description: String, onClick: () -> Unit) {
+    OutlinedButton(
+        onClick = onClick, modifier = Modifier.size(56.dp), shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.dp, OnInkMuted), contentPadding = ButtonDefaults.TextButtonContentPadding,
+    ) { Icon(icon, contentDescription = description, tint = OnInk) }
+}
+
+/** The primary fills the row; Resume (stopped test), Reset (paused only) and Skip (rep runs) sit below it. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Actions(ui: TimerPanelUi, saveFailed: Boolean, onSave: (Int) -> Unit) {
+    val context = LocalContext.current
+    if (saveFailed) Text(
+        stringResource(R.string.home_timer_save_failed),
+        Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = BarFill, style = MaterialTheme.typography.titleMedium,
+    )
+    Button(
+        onClick = { if (ui.primary == PrimaryAction.SAVE) ui.saveSeconds?.let(onSave) else TimerService.toggle(context) },
+        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+        shape = RoundedCornerShape(8.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = TrainerColors.AccentFill, contentColor = TrainerColors.OnAccent),
+    ) {
+        Text(
+            when (ui.primary) {
+                PrimaryAction.PAUSE -> stringResource(R.string.home_timer_pause)
+                PrimaryAction.RESUME -> stringResource(R.string.home_timer_resume)
+                PrimaryAction.START -> stringResource(R.string.home_timer_start)
+                PrimaryAction.AGAIN -> stringResource(R.string.home_timer_again)
+                PrimaryAction.SAVE -> stringResource(R.string.home_timer_save, ui.saveSeconds ?: 0)
+            },
+            fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center,
+        )
+    }
+    if (ui.showResume || ui.showReset || ui.showSkip) {
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (ui.showResume) InkButton(stringResource(R.string.home_timer_resume)) { TimerService.toggle(context) }
+            if (ui.showReset) InkButton(stringResource(R.string.home_timer_reset)) { TimerService.reset(context) }
+            if (ui.showSkip) InkButton(stringResource(R.string.home_timer_skip)) { TimerService.skip(context) }
+        }
+    }
+}
+
+@Composable
+private fun InkButton(text: String, onClick: () -> Unit) {
+    OutlinedButton(
+        onClick = onClick, modifier = Modifier.heightIn(min = 52.dp), shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.dp, OnInkMuted),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = OnInk),
+    ) { Text(text, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium) }
+}

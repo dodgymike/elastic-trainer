@@ -1,5 +1,7 @@
 package com.elasticninja.trainer.ui.home
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -27,6 +29,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -54,12 +58,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -82,7 +88,9 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.elasticninja.trainer.R
 import com.elasticninja.trainer.model.v2.Mode
+import com.elasticninja.trainer.timer.NotificationPermission
 import com.elasticninja.trainer.timer.TimerHub
+import com.elasticninja.trainer.timer.TimerService
 import com.elasticninja.trainer.ui.theme.TrainerColors
 import com.elasticninja.trainer.ui.theme.TrainerType
 import com.elasticninja.trainer.ui.theme.WeekMarker
@@ -90,6 +98,7 @@ import com.elasticninja.trainer.ui.theme.WeekStyle
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 /**
  * The v2 home: header, week tabs, day strip and the selected day's items (layout from the designer page).
@@ -101,6 +110,23 @@ fun HomeScreen(vm: HomeViewModel, onSelectionChanged: () -> Unit) {
     val timer by TimerHub.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     LifecycleResumeEffect(vm) { vm.onResume(); onPauseOrDispose { } }
+    val context = LocalContext.current
+    // Asked once per screen: the timer runs either way, but without it the notification (and its Stop) is hidden.
+    val noticeAsked by vm.timerNoticeAsked.collectAsStateWithLifecycle()
+    val tickedTag by vm.tickedTimerTag.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    val keepOn by vm.keepScreenOn.collectAsStateWithLifecycle()
+    val go: (Int) -> Unit = { position ->
+        vm.startTimer(position) { r -> TimerService.start(context, r.title, r.core(), r.programmeId, r.tag, r.record) }
+    }
+    // The item waiting on the lock-screen notice; the timer starts only once the notice (and any request) returns.
+    var noticeFor by rememberSaveable { mutableStateOf<Int?>(null) }
+    val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        noticeFor?.let(go); noticeFor = null
+    }
+    val startTimer: (Int) -> Unit = { position ->
+        if (!noticeAsked && NotificationPermission.shouldRequest(context)) noticeFor = position else go(position)
+    }
 
     val ready = (state as? HomeState.Ready)?.ui
     val failed = stringResource(R.string.home_save_failed)
@@ -114,6 +140,13 @@ fun HomeScreen(vm: HomeViewModel, onSelectionChanged: () -> Unit) {
             val r = snackbar.showSnackbar(failed, actionLabel = retry, withDismissAction = true, duration = SnackbarDuration.Long)
             if (r == SnackbarResult.ActionPerformed) vm.retrySave()
         }
+    }
+
+    noticeFor?.let { position ->
+        TimerNoticeSheet(
+            onAllow = { vm.markTimerNoticeAsked(); notifications.launch(NotificationPermission.PERMISSION) },
+            onNotNow = { vm.markTimerNoticeAsked(); noticeFor = null; go(position) },
+        )
     }
 
     Scaffold(containerColor = TrainerColors.Background) { pad ->
@@ -133,19 +166,48 @@ fun HomeScreen(vm: HomeViewModel, onSelectionChanged: () -> Unit) {
                     Text(stringResource(R.string.home_unreadable), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
                     Button(onClick = vm::tryAgain, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.home_try_again)) }
                 }
-                is HomeState.Ready -> HomeContent(s.ui, vm, onSelectionChanged, snackbar)
+                is HomeState.Ready -> HomeContent(s.ui, vm, onSelectionChanged, snackbar, scope, startTimer)
             }
             // The snackbar sits above the timer panel, so neither hides the other.
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
                 SnackbarHost(snackbar)
-                TimerPanelSlot(timer, Modifier.padding(12.dp))
+                TimerPanelSlot(
+                    timer, Modifier.padding(12.dp), keepScreenOn = keepOn,
+                    tickedOff = timer?.tag?.let { it.isNotEmpty() && it == tickedTag } == true,
+                    onSaveTest = { seconds, done ->
+                        vm.saveTimerTest(seconds) { ok ->
+                            done(ok)
+                            if (ok) {
+                                TimerService.close(context)
+                                scope.launch { snackbar.showSnackbar(context.getString(R.string.home_timer_saved, seconds), withDismissAction = true) }
+                            }
+                        }
+                    },
+                )
             }
         }
     }
 }
 
+/** Asked once before the first timer: the notification lets the timer be paused or ended from the lock screen. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun HomeContent(ui: HomeUi, vm: HomeViewModel, onSelectionChanged: () -> Unit, snackbar: SnackbarHostState) {
+private fun TimerNoticeSheet(onAllow: () -> Unit, onNotNow: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onNotNow, containerColor = TrainerColors.Surface) {
+        Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text(stringResource(R.string.home_timer_notice_title), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+            Text(stringResource(R.string.home_timer_notice_text), style = MaterialTheme.typography.bodyLarge)
+            Button(onClick = onAllow, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(stringResource(R.string.home_timer_notice_allow)) }
+            OutlinedButton(onClick = onNotNow, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(stringResource(R.string.home_timer_notice_not_now)) }
+        }
+    }
+}
+
+@Composable
+private fun HomeContent(
+    ui: HomeUi, vm: HomeViewModel, onSelectionChanged: () -> Unit, snackbar: SnackbarHostState, scope: CoroutineScope,
+    onStartTimer: (Int) -> Unit,
+) {
     val fmt = rememberDayFormat()
     val weekColor = WeekStyle.forWeek(ui.weekIndex + 1).color
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
@@ -159,7 +221,6 @@ private fun HomeContent(ui: HomeUi, vm: HomeViewModel, onSelectionChanged: () ->
     val stopActive = advice.any { it.stop }
     DayStopAnnouncer(advice, ui.selectedDay.index)
     val listState = rememberLazyListState()
-    val scope = rememberCoroutineScope()
     LazyColumn(Modifier.fillMaxSize(), state = listState) {
         item(key = "header") {
             Column(Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -200,7 +261,8 @@ private fun HomeContent(ui: HomeUi, vm: HomeViewModel, onSelectionChanged: () ->
             }
         }
         items(ui.items, key = { "item-${ui.selectedDay.index}-${it.position}" }) { row ->
-            ItemCard(ui, row, weekColor, onTick = { vm.setTick(row.position, it) }, onEdit = vm::edit, stopActive = stopActive)
+            ItemCard(ui, row, weekColor, onTick = { vm.setTick(row.position, it) }, onEdit = vm::edit, stopActive = stopActive,
+                onStartTimer = { onStartTimer(row.position) })
         }
         item(key = "sheet-bottom") {
             Column(Modifier.background(TrainerColors.Surface).padding(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -339,7 +401,7 @@ private fun DoneSection(done: Boolean, onToggle: () -> Unit) {
 }
 
 @Composable
-private fun ItemCard(ui: HomeUi, row: ItemRow, color: Color, onTick: (Boolean) -> Unit, onEdit: ProgressEdit, stopActive: Boolean) {
+private fun ItemCard(ui: HomeUi, row: ItemRow, color: Color, onTick: (Boolean) -> Unit, onEdit: ProgressEdit, stopActive: Boolean, onStartTimer: () -> Unit) {
     val name = row.text?.name ?: row.item.exerciseKey
     Column(Modifier.background(TrainerColors.Surface).padding(horizontal = 14.dp)) {
         HorizontalDivider(color = TrainerColors.Track)
@@ -367,9 +429,8 @@ private fun ItemCard(ui: HomeUi, row: ItemRow, color: Color, onTick: (Boolean) -
         if (row.exercise != null) {
             Column(Modifier.padding(start = 48.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.exercise.diagramKey?.let { DiagramSlot(it, ui.mode, ui.loaded.poses, name) }
-                // ET-42 passes onStartTimer; until then the action stays hidden.
                 DayCardDetailsSlot(ui.programme, ui.selectedDay, row.position, row.item, row.exercise, ui.mode, ui.state,
-                    onEdit = onEdit, stopActive = stopActive)
+                    onEdit = onEdit, onStartTimer = onStartTimer, stopActive = stopActive)
             }
         }
     }

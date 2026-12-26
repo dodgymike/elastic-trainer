@@ -118,6 +118,16 @@ class EngineCore(
         return RestAdjustment(RestEdit(item.exercise.id, v, persist = item.stepKind == null && kind == StepKind.REST), drain())
     }
 
+    /** Changes the pace of the rep item counting now, or of the next one during the rest before it. */
+    override fun adjustPace(steps: Int, nowMs: Long): PaceAdjustment {
+        pump(nowMs)
+        val target = paceTarget(engine.state) ?: return PaceAdjustment(null, drain())
+        val v = TimerCore.stepPace(target.repSeconds, steps)
+        engine.setRepSeconds(v)
+        pump(nowMs)
+        return PaceAdjustment(PaceEdit(target.exercise.id, v), drain())
+    }
+
     override fun takeResult(): RunResult? {
         if (!isFinished || reported) return null
         reported = true
@@ -163,6 +173,7 @@ class EngineCore(
         val elapsed = elapsedMs(s)
         val remaining = if (done) 0L else s.estimatedRemainingMs
         val reps = item?.exercise?.kind == ExerciseKind.REPS && phase == Phase.WORK
+        val pace = if (done) null else if (started) paceTarget(s) else plan.firstOrNull()?.takeIf(::countsReps)
         return TimerSnapshot(
             stepIndex = index,
             stepLabel = label,
@@ -184,6 +195,8 @@ class EngineCore(
             exerciseId = item?.exercise?.id,
             restSeconds = if (started && !done) s.item?.restSeconds ?: 0 else item?.restSeconds ?: 0,
             restAdjustable = !done && item != null && item.stepKind?.isWork != false,
+            repSeconds = pace?.repSeconds ?: 0.0,
+            paceAdjustable = pace != null,
         )
     }
 
@@ -271,6 +284,15 @@ class EngineCore(
         return if (switching) StepKind.SWITCH else StepKind.REST
     }
 
+    /** The item SessionEngine.setRepSeconds changes, when it counts reps; null when done or for compiled steps. */
+    private fun paceTarget(s: EngineState): PlanItem? {
+        if (s.phase == Phase.DONE) return null
+        val item = if (s.phase == Phase.REST && s.setNumber >= s.totalSets) s.nextItem ?: s.item else s.item
+        return item?.takeIf(::countsReps)
+    }
+
+    private fun countsReps(item: PlanItem) = item.exercise.kind == ExerciseKind.REPS && item.stepKind == null
+
     private fun elapsedMs(s: EngineState): Long = when {
         !started -> 0L
         s.phase == Phase.READY -> s.phaseElapsedMs
@@ -292,5 +314,7 @@ class EngineCore(
     companion object {
         /** A rep run starts with the v1 runner's 5 s "Get ready", which also announces the first set. */
         const val REP_READY_MS = 5_000L
+        /** The pace a stepper starts from when the item's pace is not a number. */
+        const val DEFAULT_PACE_SECONDS = 3.0
     }
 }

@@ -33,8 +33,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import java.util.UUID
 
-/** What the UI observes: null when no timer is open. */
-data class TimerState(val title: String, val snapshot: TimerSnapshot)
+/** What the UI observes: null when no timer is open. [tag] is the starter's id for this run ("" when none). */
+data class TimerState(val title: String, val snapshot: TimerSnapshot, val tag: String = "")
 
 /** A finished run with wall-clock times, for ET-31/ET-34 to store as a SessionResult and tick the exercise. */
 data class CompletedRun(
@@ -64,21 +64,33 @@ object TimerHub {
      */
     val pendingResults: StateFlow<List<CompletedRun>> = results.asStateFlow()
 
-    private val restEdits = MutableStateFlow<Map<String, Int>>(emptyMap())
+    private val restEdits = MutableStateFlow<Map<OverrideTarget, Int>>(emptyMap())
     /**
      * Rest choices to save as exercise overrides, exerciseId to seconds (only [RestEdit.persist] edits; the
      * latest per exercise wins). Same contract as [pendingResults]: save, then [acknowledgeRest].
      */
-    val pendingRestOverrides: StateFlow<Map<String, Int>> = restEdits.asStateFlow()
+    val pendingRestOverrides: StateFlow<Map<OverrideTarget, Int>> = restEdits.asStateFlow()
+
+    private val paceEdits = MutableStateFlow<Map<OverrideTarget, Double>>(emptyMap())
+    /** Rep paces to save as exercise overrides, exerciseId to seconds. Same contract: save, then [acknowledgePace]. */
+    val pendingPaceOverrides: StateFlow<Map<OverrideTarget, Double>> = paceEdits.asStateFlow()
 
     internal fun publish(value: TimerState?) { mutable.value = value }
+
+    /** Removes a saved pace choice, unless a newer value for the exercise arrived meanwhile. */
+    fun acknowledgePace(target: OverrideTarget, repSeconds: Double) =
+        paceEdits.update { if (it[target] == repSeconds) it - target else it }
+
+    internal fun paceEdited(edit: PaceEdit?) {
+        if (edit != null) paceEdits.update { it + (OverrideTarget(edit.programmeId, edit.exerciseId) to edit.repSeconds) }
+    }
 
     /** Removes a stored run. */
     fun acknowledge(runId: String) = results.update { list -> list.filterNot { it.runId == runId } }
 
     /** Removes a saved rest choice, unless a newer value for the exercise arrived meanwhile. */
-    fun acknowledgeRest(exerciseId: String, restSeconds: Int) =
-        restEdits.update { if (it[exerciseId] == restSeconds) it - exerciseId else it }
+    fun acknowledgeRest(target: OverrideTarget, restSeconds: Int) =
+        restEdits.update { if (it[target] == restSeconds) it - target else it }
 
     /** Queues [core]'s result if its run just finished; a core gives it once per run. */
     internal fun reportIfFinished(core: TimerCore, startedAtEpochMs: Long, nowEpochMs: Long, programmeId: String = ""): CompletedRun? =
@@ -92,11 +104,14 @@ object TimerHub {
             }
 
     internal fun restEdited(edit: RestEdit?) {
-        if (edit?.persist == true) restEdits.update { it + (edit.exerciseId to edit.restSeconds) }
+        if (edit?.persist == true) restEdits.update { it + (OverrideTarget(edit.programmeId, edit.exerciseId) to edit.restSeconds) }
     }
 
     /** What start() hands the service; one reference, so one write publishes all of it and one read takes it. */
-    internal data class PendingStart(val title: String, val core: TimerCore, val programmeId: String = "")
+    /** [record] false (the debug preview) keeps the run's result and pace/rest edits out of storage. */
+    internal data class PendingStart(
+        val title: String, val core: TimerCore, val programmeId: String = "", val tag: String = "", val record: Boolean = true,
+    )
     @Volatile internal var pending: PendingStart? = null
 
     /** True once a timer is open or about to open, so a TOGGLE sent right after start() is kept. */
@@ -119,6 +134,8 @@ class TimerService : Service() {
         const val ACTION_PREVIOUS = "com.elasticninja.trainer.timer.PREVIOUS"
         const val ACTION_ADJUST_REST = "com.elasticninja.trainer.timer.ADJUST_REST"
         const val EXTRA_REST_DELTA = "restDelta"
+        const val ACTION_ADJUST_PACE = "com.elasticninja.trainer.timer.ADJUST_PACE"
+        const val EXTRA_PACE_STEPS = "paceSteps"
         /** Debuggable builds only: `--ez demo true` starts a "4 × 30 sec" timer, `--es demo reps` a rep run. */
         const val EXTRA_DEMO = "demo"
         const val NOTIFICATION_PERMISSION = "android.permission.POST_NOTIFICATIONS"
@@ -129,8 +146,8 @@ class TimerService : Service() {
         // Wake just after each whole-second boundary so the reading is past it.
         private const val TICK_SLACK_MS = 5L
 
-        fun start(context: Context, title: String, core: TimerCore, programmeId: String = "") {
-            TimerHub.pending = TimerHub.PendingStart(title, core, programmeId)
+        fun start(context: Context, title: String, core: TimerCore, programmeId: String = "", tag: String = "", record: Boolean = true) {
+            TimerHub.pending = TimerHub.PendingStart(title, core, programmeId, tag, record)
             ContextCompat.startForegroundService(context, intent(context, ACTION_START))
         }
 
@@ -145,6 +162,11 @@ class TimerService : Service() {
         fun previous(context: Context) = send(context, ACTION_PREVIOUS)
         fun adjustRest(context: Context, deltaSeconds: Int) {
             if (TimerHub.acceptsCommands()) context.startService(intent(context, ACTION_ADJUST_REST).putExtra(EXTRA_REST_DELTA, deltaSeconds))
+        }
+
+        /** Moves the rep pace by [steps] x 0.5 s (TimerCore.stepPace). */
+        fun adjustPace(context: Context, steps: Int) {
+            if (TimerHub.acceptsCommands()) context.startService(intent(context, ACTION_ADJUST_PACE).putExtra(EXTRA_PACE_STEPS, steps))
         }
 
         /** True when the activity should request [NOTIFICATION_PERMISSION] (Android 13+). */
@@ -168,6 +190,8 @@ class TimerService : Service() {
     private var core: TimerCore? = null
     private var title = ""
     private var programmeId = ""
+    private var tag = ""
+    private var record = true
     private var wakeLock: PowerManager.WakeLock? = null
     // The one FocusHolder count this service keeps across a rep-counted work step (FocusPlan).
     private var setFocusHeld = false
@@ -209,6 +233,8 @@ class TimerService : Service() {
                     handler.removeCallbacks(ticker)
                     title = request.title
                     programmeId = request.programmeId
+                    tag = request.tag
+                    record = request.record
                     core = request.core
                     shownKey = null
                 }
@@ -232,7 +258,16 @@ class TimerService : Service() {
                 val change = c.adjustRest(delta, now())
                 debugLog("rest ${change.edit}")
                 play(change.cues)
-                TimerHub.restEdited(change.edit)
+                if (record) TimerHub.restEdited(change.edit?.copy(programmeId = programmeId))
+                afterCommand(c)
+            } ?: stopSelf(startId)
+            ACTION_ADJUST_PACE -> core?.let { c ->
+                val raw = if (intent.hasExtra(EXTRA_PACE_STEPS)) intent.getIntExtra(EXTRA_PACE_STEPS, 0) else null
+                val steps = TimerCore.paceSteps(raw) ?: return@let
+                val change = c.adjustPace(steps, now())
+                debugLog("pace ${change.edit}")
+                play(change.cues)
+                if (record) TimerHub.paceEdited(change.edit?.copy(programmeId = programmeId))
                 afterCommand(c)
             } ?: stopSelf(startId)
             else -> if (core == null) stopSelf(startId)
@@ -276,7 +311,7 @@ class TimerService : Service() {
             }
         }
         core?.let { syncSetFocus(it) }
-        core?.let { c ->
+        if (record) core?.let { c ->
             TimerHub.reportIfFinished(c, runStartedEpochMs, System.currentTimeMillis(), programmeId)?.let { debugLog("completed $it") }
         }
     }
@@ -370,10 +405,10 @@ class TimerService : Service() {
     private fun render() {
         val c = core ?: return
         val s = c.snapshot(now())
-        val key = listOf(s.stepIndex, s.stepSecondsLeft, s.countedSeconds.takeIf { s.countUp }, s.running, s.finished, s.rep, s.restSeconds)
+        val key = listOf(s.stepIndex, s.stepSecondsLeft, s.countedSeconds.takeIf { s.countUp }, s.running, s.finished, s.rep, s.restSeconds, s.repSeconds)
         if (key == shownKey) return
         shownKey = key
-        TimerHub.publish(TimerState(title, s))
+        TimerHub.publish(TimerState(title, s, tag))
         getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification())
     }
 

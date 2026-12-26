@@ -20,6 +20,7 @@ class TimerHubTest {
         TimerHub.publish(null)
         TimerHub.pendingResults.value.forEach { TimerHub.acknowledge(it.runId) }
         TimerHub.pendingRestOverrides.value.forEach { (id, s) -> TimerHub.acknowledgeRest(id, s) }
+        TimerHub.pendingPaceOverrides.value.forEach { (id, s) -> TimerHub.acknowledgePace(id, s) }
     }
 
     @Test fun dropsCommandsWhenNoTimerIsOpenOrPending() {
@@ -93,12 +94,22 @@ class TimerHubTest {
     @Test fun onlyPersistableRestEditsArePendingAndTheLatestWins() {
         TimerHub.restEdited(RestEdit("a", 30, persist = false))
         TimerHub.restEdited(null)
-        TimerHub.restEdited(RestEdit("b", 25, persist = true))
-        TimerHub.restEdited(RestEdit("b", 35, persist = true))
-        assertEquals(mapOf("b" to 35), TimerHub.pendingRestOverrides.value)
-        TimerHub.acknowledgeRest("b", 25) // a stale save does not drop the newer choice
-        assertEquals(mapOf("b" to 35), TimerHub.pendingRestOverrides.value)
-        TimerHub.acknowledgeRest("b", 35)
+        TimerHub.restEdited(RestEdit("b", 25, persist = true, programmeId = "P"))
+        TimerHub.restEdited(RestEdit("b", 35, persist = true, programmeId = "P"))
+        val b = OverrideTarget("P", "b")
+        assertEquals(mapOf(b to 35), TimerHub.pendingRestOverrides.value)
+        TimerHub.acknowledgeRest(b, 25) // a stale save does not drop the newer choice
+        assertEquals(mapOf(b to 35), TimerHub.pendingRestOverrides.value)
+        TimerHub.acknowledgeRest(OverrideTarget("Q", "b"), 35) // another programme's choice is a different entry
+        assertEquals(mapOf(b to 35), TimerHub.pendingRestOverrides.value)
+        TimerHub.acknowledgeRest(b, 35)
         assertTrue(TimerHub.pendingRestOverrides.value.isEmpty())
+    }
+
+    @Test fun paceEditsAreKeyedByTheRunsProgramme() {
+        TimerHub.paceEdited(null)
+        TimerHub.paceEdited(PaceEdit("b", 2.5, programmeId = "P"))
+        TimerHub.paceEdited(PaceEdit("b", 3.0, programmeId = "Q"))
+        assertEquals(mapOf(OverrideTarget("P", "b") to 2.5, OverrideTarget("Q", "b") to 3.0), TimerHub.pendingPaceOverrides.value)
     }
 }
