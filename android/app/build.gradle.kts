@@ -9,22 +9,23 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
+// The Gradle project is android/ in the repo (D33); design/, docs/ and scripts/ sit one level up.
+val repoRoot: File = rootProject.projectDir.parentFile
 // A worktree has no gitignored design/handover/ or keystore.properties, so fall back to the main checkout's
 // copy (via commondir).
 val handoverRoot: File = run {
-    val root = rootProject.layout.projectDirectory
-    val dotGit = root.file(".git").asFile
-    if (!dotGit.isFile) return@run root.asFile
-    val gitDir = File(providers.fileContents(root.file(".git")).asText.get().trim().removePrefix("gitdir:").trim())
-        .let { if (it.isAbsolute) it else File(root.asFile, it.path) }
+    val dotGit = File(repoRoot, ".git")
+    if (!dotGit.isFile) return@run repoRoot
+    val gitDir = File(providers.fileContents(objects.fileProperty().fileValue(dotGit)).asText.get().trim().removePrefix("gitdir:").trim())
+        .let { if (it.isAbsolute) it else File(repoRoot, it.path) }
     val commondir = File(gitDir, "commondir")
-    if (!commondir.isFile) return@run root.asFile
+    if (!commondir.isFile) return@run repoRoot
     val common = File(commondir.readText().trim()).let { if (it.isAbsolute) it else File(gitDir, it.path) }
     common.canonicalFile.parentFile
 }
-// Release signing (D27): a gitignored keystore.properties in this checkout, else in the main checkout;
+// Release signing (D27): a gitignored android/keystore.properties in this checkout, else in the main checkout;
 // without one the release is unsigned. -Prelease.debugSign=true signs with the debug key (local testing).
-val keystoreFile: File? = listOf(rootProject.file("keystore.properties"), File(handoverRoot, "keystore.properties"))
+val keystoreFile: File? = listOf(rootProject.file("keystore.properties"), File(handoverRoot, "android/keystore.properties"))
     .firstOrNull { it.isFile }
 val keystoreProps: Properties? = keystoreFile?.let { f ->
     Properties().apply { load(providers.fileContents(objects.fileProperty().fileValue(f)).asText.get().reader()) }
@@ -34,7 +35,7 @@ val signingKeys = listOf("storeFile", "storePassword", "keyAlias", "keyPassword"
 val signingProblem: String? = keystoreProps?.let { props ->
     val missing = signingKeys.filter { props.getProperty(it).isNullOrBlank() }
     val store = props.getProperty("storeFile")?.takeIf { it.isNotBlank() }?.let(::File)
-    val repoRoots = listOf(rootProject.projectDir, handoverRoot).map { it.canonicalPath + File.separator }
+    val repoRoots = listOf(repoRoot, handoverRoot).map { it.canonicalPath + File.separator }
     when {
         missing.isNotEmpty() -> "keystore.properties: missing key ${missing.joinToString()}"
         !store!!.isAbsolute -> "keystore.properties: storeFile must be an absolute path outside the repo"
@@ -60,9 +61,9 @@ val versionProblem: String? = when {
     releaseVersionCode == null -> "release versionCode: git is missing or the clone is shallow; pass -PversionCode=N"
     else -> null
 }
-// Backend (ET-59, D30): -Pbackend.url / -Pgoogle.webClientId, else a gitignored backend.properties (this checkout,
-// then the main checkout). Blank means the account features are hidden. Never commit real values.
-val backendFile: File? = listOf(rootProject.file("backend.properties"), File(handoverRoot, "backend.properties"))
+// Backend (ET-59, D30): -Pbackend.url / -Pgoogle.webClientId, else a gitignored android/backend.properties (this
+// checkout, then the main checkout). Blank means the account features are hidden. Never commit real values.
+val backendFile: File? = listOf(rootProject.file("backend.properties"), File(handoverRoot, "android/backend.properties"))
     .firstOrNull { it.isFile }
 val backendProps: Properties = Properties().apply {
     backendFile?.let { f -> load(providers.fileContents(objects.fileProperty().fileValue(f)).asText.get().reader()) }
@@ -167,13 +168,13 @@ val pageProperty = providers.gradleProperty("handover.page")
 val explicitPage = pageProperty.filter { it.isNotBlank() }
 val handoverPage: File = if (pageProperty.orNull?.isBlank() == true) layout.buildDirectory.file("no-handover-page").get().asFile
 else explicitPage.map { rootProject.file(it) }.getOrElse(
-    rootProject.file("design/handover/index.html").takeIf { it.isFile } ?: File(handoverRoot, "design/handover/index.html"))
+    File(repoRoot, "design/handover/index.html").takeIf { it.isFile } ?: File(handoverRoot, "design/handover/index.html"))
 
 fun registerHandoverTask(taskName: String, release: Boolean) = tasks.register<GenerateHandoverAssets>(taskName) {
-    val scriptsDir = rootProject.layout.projectDirectory.dir("scripts")
+    val scriptsDir = rootProject.layout.projectDirectory.dir("../scripts")
     page.from(handoverPage)
     pagePath.set(handoverPage)
-    pin.from(rootProject.layout.projectDirectory.file("design/handover.sha256"))
+    pin.from(File(repoRoot, "design/handover.sha256"))
     scripts.from(scriptsDir.file("generate-handover-assets.sh"), scriptsDir.file("handover-lib.sh"),
         scriptsDir.file("extract-handover.mjs"), scriptsDir.file("extract-pain-copy.mjs"))
     generator.set(scriptsDir.file("generate-handover-assets.sh"))
@@ -204,7 +205,7 @@ tasks.withType<Test>().configureEach {
     val dir = generateHandoverAssets.flatMap { it.outputDir }
     inputs.files(dir).withPropertyName("handoverAssets").withPathSensitivity(PathSensitivity.RELATIVE)
     // The page and its pin are inputs too, so a changed page or pin re-runs page-dependent tests.
-    inputs.files(handoverPage, rootProject.file("design/handover.sha256")).withPropertyName("handoverPage")
+    inputs.files(handoverPage, File(repoRoot, "design/handover.sha256")).withPropertyName("handoverPage")
         .withPathSensitivity(PathSensitivity.NONE)
     jvmArgumentProviders.add(HandoverAssetsArg(dir, handoverPage))
 }

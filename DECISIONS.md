@@ -666,3 +666,12 @@ Numbered, dated, append-only.
   database pauses when idle, the first request after a quiet spell can be slow or get `503` with `Retry-After`; the
   app retries later and a 503 from refresh never signs out (contract section 6). The privacy wording (deleted data
   stays in backups for up to 7 days) holds unless the backend session reports otherwise.
+
+- **D33 (2026-12-27) Monorepo layout: the Android project lives in `android/` (ET-57).** `android/` holds the Gradle
+  project (settings, root build, `gradle.properties`, `gradle/` with the wrapper and `libs.versions.toml`, `gradlew`,
+  `app/`, `keystore.properties.example`). `backend/`, `docs/`, `design/`, `scripts/` and the agent files stay at the
+  root. Gradle runs as `(cd android && ./gradlew …)`; scripts `cd` there themselves and work from any cwd. The build
+  finds `design/` and `scripts/` one level up; `-Phandover.page=` is absolute or relative to `android/`
+  (`../design/handover/index.html`). The gitignored `local.properties`, `keystore.properties` and `backend.properties`
+  now live in `android/` (a worktree build still falls back to the main checkout's `android/` copy). The move was a
+  pure `git mv` commit, separate from the path fixes, so rename detection follows the files in later merges.

@@ -1,6 +1,6 @@
 # Architecture
 
-One Gradle module, `app/`, package `com.elasticninja.trainer`. Kotlin, Jetpack Compose, minSdk 26, target 35 (D1).
+The Gradle project is `android/` (D33) with one module, `android/app/`, package `com.elasticninja.trainer`. Kotlin, Jetpack Compose, minSdk 26, target 35 (D1).
 
 ## Packages
 
@@ -61,8 +61,8 @@ drives a `TimerCore` (D12), so there is one timing model:
 
 The designer's local page and its text are not in git (D9). The Gradle task `generateHandoverAssets` runs
 `scripts/generate-handover-assets.sh` on `design/handover/index.html` (gitignored; checked against the pin in
-`design/handover.sha256`) and writes assets to `app/build/generated/handover/`, which are packaged into the APK. Code uses generic ids.
-Tests that need the real text skip when it is absent. `-Phandover.page=<path>` points the build at a page;
+`design/handover.sha256`) and writes assets to `android/app/build/generated/handover/`, which are packaged into the APK. Code uses generic ids.
+Tests that need the real text skip when it is absent. `-Phandover.page=<path>` (absolute, or relative to `android/`) points the build at a page;
 `-Phandover.page=` (blank) means none, and the app falls back to the 5-week plan (D14).
 `scripts/check-no-health-text.sh <denylist>` fails if a tracked file contains a denylisted term.
 
@@ -77,16 +77,16 @@ So does the sign-in token file, `account.v1` (D30).
 
 ## Release build
 
-`buildTypes.release` turns on R8 (`isMinifyEnabled`, `isShrinkResources`, `app/proguard-rules.pro`) and takes its
-signing from a local `keystore.properties` (gitignored; the keystore lives outside the repo), or the debug key with
+`buildTypes.release` turns on R8 (`isMinifyEnabled`, `isShrinkResources`, `android/app/proguard-rules.pro`) and takes its
+signing from a local `android/keystore.properties` (gitignored; the keystore lives outside the repo), or the debug key with
 `-Prelease.debugSign=true`; otherwise the APK is unsigned. Debug is fixed at versionCode 1; release uses
 `-PversionCode` or the git commit count. `scripts/release.sh [page]` builds it. Switching signing keys deletes the
 app's data. See `docs/release.md` and D27.
 
-## Upcoming: monorepo and backend
+## Monorepo and backend
 
-The repo is planned to split into `android/` (this app) and `backend/` (the service), with shared `docs/` and
-`scripts/` (ET-57). Until that move the paths here are `app/` and the root. The app has no INTERNET permission
+The repo holds `android/` (this app's Gradle project) and `backend/` (the service), with shared `docs/`,
+`design/` and `scripts/` at the root (ET-57, D33). Run Gradle as `(cd android && ./gradlew …)`. The app has no INTERNET permission
 and uploads nothing today; the contract is `docs/backend-api.md`.
 
 ## Decision index

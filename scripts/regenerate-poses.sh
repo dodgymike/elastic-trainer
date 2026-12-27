@@ -8,5 +8,5 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 html="${1:-$(main_checkout "$root")/design/handover/index.html}"
 out="$(mktemp -d)"; trap 'rm -rf "$out"' EXIT
 poses_into "$html" "$out" || exit 1
-cp "$out/diagrams/first-chair-poses.json" "$root/app/src/main/assets/diagrams/first-chair-poses.json"
-git -C "$root" diff --stat -- app/src/main/assets/diagrams/first-chair-poses.json
+cp "$out/diagrams/first-chair-poses.json" "$root/android/app/src/main/assets/diagrams/first-chair-poses.json"
+git -C "$root" diff --stat -- android/app/src/main/assets/diagrams/first-chair-poses.json

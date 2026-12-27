@@ -113,7 +113,7 @@ class UploadIdsTest {
     /** Golden-style: no original id of a plan loaded from a file appears anywhere in a prepared body. */
     @Test fun noImportedIdAppearsInAPreparedBody() {
         for (name in listOf("small-plan.json", "quick-test.json")) {
-            val bundle = AppJson.decodeFromString(ProgrammeBundle.serializer(), File("../docs/examples/$name").readText())
+            val bundle = AppJson.decodeFromString(ProgrammeBundle.serializer(), File("../../docs/examples/$name").readText())
             val p = bundle.programme
             val results = p.sessions.mapIndexed { i, s -> result("res-$i", p.id, s.id, *s.items.map { it.exerciseId }.toTypedArray()) } +
                 bundle.exercises.mapIndexed { i, e -> result("single-$i", p.id, e.id, e.id) }
@@ -239,7 +239,7 @@ class UploadIdsTest {
     /** A restore brings back user.json (old import results) but never the table, which is in noBackupFilesDir. */
     @Test fun restoredImportResultsWithoutATableAreSwapped() = runTest {
         val files = File(dir, "files")
-        val imported = AppJson.decodeFromString(ProgrammeBundle.serializer(), File("../docs/examples/quick-test.json").readText())
+        val imported = AppJson.decodeFromString(ProgrammeBundle.serializer(), File("../../docs/examples/quick-test.json").readText())
         val reused = imported.copy(programme = imported.programme.copy(id = ProgrammeCatalog.FIVE_WEEK_ID))
         val repo = FileTrainerRepository(files, { TestFixtures.seedText }, { 20000L })
         repo.load()
@@ -261,7 +261,7 @@ class UploadIdsTest {
         val store = UploadIdStore(tableFile)
         val repo = FileTrainerRepository(File(dir, "files"), { TestFixtures.seedText }, { 20000L }, recordImport = store::markImported)
         repo.load()
-        assertTrue(repo.importBundle(File("../docs/examples/small-plan.json").readText()) is com.elasticninja.trainer.data.ImportResult.Ok)
+        assertTrue(repo.importBundle(File("../../docs/examples/small-plan.json").readText()) is com.elasticninja.trainer.data.ImportResult.Ok)
         assertEquals(setOf("my-plan"), store.table().imported)
     }
 
@@ -270,7 +270,7 @@ class UploadIdsTest {
             recordImport = { throw java.io.IOException("disk full") })
         repo.load()
         val before = repo.data.value
-        val r = repo.importBundle(File("../docs/examples/small-plan.json").readText())
+        val r = repo.importBundle(File("../../docs/examples/small-plan.json").readText())
         assertTrue(r is com.elasticninja.trainer.data.ImportResult.Invalid)
         assertEquals(before, repo.data.value)
         assertEquals(ProgrammeCatalog.FIVE_WEEK_ID, FileTrainerRepository(File(dir, "files"), { TestFixtures.seedText }, { 20000L })
@@ -282,7 +282,7 @@ class UploadIdsTest {
         val ids = UploadIdStore(tableFile)
         val repo = FileTrainerRepository(files, { TestFixtures.seedText }, { 20000L }, recordImport = ids::markImported)
         repo.load()
-        repo.importBundle(File("../docs/examples/small-plan.json").readText())
+        repo.importBundle(File("../../docs/examples/small-plan.json").readText())
         val store = ProgrammeStore(File(files, "programmes"), root = files)
         assertTrue(clearAllProgress(store, repo, confirm = true, uploadIds = ids))
         assertEquals(setOf("my-plan"), ids.table().imported)
@@ -300,7 +300,7 @@ class UploadIdsTest {
         val ids = UploadIdStore(tableFile, ops)
         val repo = FileTrainerRepository(files, { TestFixtures.seedText }, { 20000L }, recordImport = ids::markImported)
         repo.load()
-        repo.importBundle(File("../docs/examples/small-plan.json").readText())
+        repo.importBundle(File("../../docs/examples/small-plan.json").readText())
         writes.set(false)
         val store = ProgrammeStore(File(files, "programmes"), root = files)
         assertFalse(clearAllProgress(store, repo, confirm = true, uploadIds = ids))
