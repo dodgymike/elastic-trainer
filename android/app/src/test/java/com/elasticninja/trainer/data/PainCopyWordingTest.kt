@@ -23,11 +23,11 @@ class PainCopyWordingTest {
         val json = System.getProperty("handover.assets")?.let { File(it, "copy/pain-copy.json") }?.takeIf { it.isFile }
             ?: firstExisting("build/generated/handover/assets/copy/pain-copy.json", "app/build/generated/handover/assets/copy/pain-copy.json")
         val html = System.getProperty("handover.page")?.let(::File)?.takeIf { it.isFile }
-            ?: firstExisting("../design/handover/index.html", "design/handover/index.html")
+            ?: firstExisting("../../design/handover/index.html", "../design/handover/index.html")
         assumeTrue("designer page not present", html != null)
         if (json == null) {
             // A changed, unapproved page produces no JSON by design, so that case skips.
-            val pin = firstExisting("../design/handover.sha256", "design/handover.sha256")
+            val pin = firstExisting("../../design/handover.sha256", "../design/handover.sha256")
             if (pin != null) assumeTrue("designer page does not match design/handover.sha256", sha256(html!!) == pinnedHash(pin))
         }
         assertTrue("run scripts/generate-handover-assets.sh", json != null)

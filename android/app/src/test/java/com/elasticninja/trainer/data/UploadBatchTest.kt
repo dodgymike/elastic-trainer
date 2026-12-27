@@ -128,11 +128,11 @@ class UploadBatchTest {
 
     /**
      * Shared with the backend's tests. Built from the synthetic docs/examples/quick-test.json with fixed fake ids and
-     * times. To regenerate after an intended change, copy app/build/upload-batch.actual.json (written on a mismatch)
+     * times. To regenerate after an intended change, copy android/app/build/upload-batch.actual.json (written on a mismatch)
      * over docs/examples/upload-batch.json.
      */
     @Test fun goldenBatchFromTheExamplePlan() {
-        val bundle = AppJson.decodeFromString<ProgrammeBundle>(File("../docs/examples/quick-test.json").readText())
+        val bundle = AppJson.decodeFromString<ProgrammeBundle>(File("../../docs/examples/quick-test.json").readText())
         val p = bundle.programme
         val day = p.sessions.first()
         val t0 = 1_767_000_000_000L
@@ -150,11 +150,11 @@ class UploadBatchTest {
         assertEquals(listOf(ResultExport.LocalReject(bad.id, "started_after_finished")), plan.rejected)
         val actual = Json.parseToJsonElement(plan.batches.single().body)
         val pretty = Json { prettyPrint = true }.encodeToString(JsonElement.serializer(), actual) + "\n"
-        val golden = File("../docs/examples/upload-batch.json")
+        val golden = File("../../docs/examples/upload-batch.json")
         if (!golden.exists() || Json.parseToJsonElement(golden.readText()) != actual) {
             File("build/upload-batch.actual.json").apply { parentFile.mkdirs(); writeText(pretty) }
             fail("docs/examples/upload-batch.json does not match the batch. If the change is intended, copy " +
-                "app/build/upload-batch.actual.json over it (the backend's tests share it).")
+                "android/app/build/upload-batch.actual.json over it (the backend's tests share it).")
         }
     }
 

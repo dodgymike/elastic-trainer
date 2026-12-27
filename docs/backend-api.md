@@ -1,6 +1,6 @@
 # Backend API contract (v0.2)
 
-The contract between the Android app (`android/` after the move, `app/` today) and the backend
+The contract between the Android app (`android/`) and the backend
 (`backend/`). Agreed 2026-12-26 between the Android session and the backend session; the backend's
 own design is `backend/DESIGN.md`. Changes need both sides to agree, and anything that changes what
 leaves the phone needs a DECISIONS.md entry.

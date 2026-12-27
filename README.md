@@ -38,8 +38,8 @@ The screenshots use demo data, not a real programme.
 
 ```
 . scripts/env.sh                     # JDK 17 + ~/Library/Android/sdk on PATH
-./gradlew testDebugUnitTest          # JVM unit tests
-./gradlew assembleDebug              # build the APK (app/build/outputs/apk/debug/)
+(cd android && ./gradlew testDebugUnitTest)   # JVM unit tests
+(cd android && ./gradlew assembleDebug)       # build the APK (android/app/build/outputs/apk/debug/)
 scripts/emulator.sh                  # boot the 'trainer' AVD headless (API 35, arm64)
 scripts/install-run.sh               # build, install and launch on the running emulator
 scripts/screenshot.sh <name>         # save docs/screenshots/<name>.png
@@ -47,7 +47,8 @@ scripts/screenshot.sh <name>         # save docs/screenshots/<name>.png
 
 Toolchain setup is in [CLAUDE.md](CLAUDE.md). The default programme is generated at build time from the
 designer's page in `design/handover/` (gitignored). Point the build at a page with
-`-Phandover.page=<path to index.html>`. With `-Phandover.page=` (blank) there is no page: the build
+`-Phandover.page=<path to index.html>` (absolute, or relative to `android/`, e.g.
+`../design/handover/index.html`). With `-Phandover.page=` (blank) there is no page: the build
 still succeeds, the 17 tests that need the real text are skipped, and the app falls back to the
 5-week plan. Without the property, the build looks for `design/handover/index.html`.
 
@@ -62,7 +63,7 @@ keep a private copy and a same-key optimised build.
 1. On the phone, enable Developer options (Settings, About phone, tap Build number 7 times), then turn
    on USB debugging.
 2. Connect it by USB and accept the prompt on the phone.
-3. Run `adb devices` to check it is listed, then `adb install -r app/build/outputs/apk/debug/app-debug.apk`.
+3. Run `adb devices` to check it is listed, then `adb install -r android/app/build/outputs/apk/debug/app-debug.apk`.
 
 `-r` keeps your saved data when updating. Android 13 and later asks for notification permission before the first
 timer so the lock-screen timer can show.
@@ -75,12 +76,12 @@ Settings, then **Load a plan from a file**. The format and limits are in
 ## Backend (in progress)
 
 A results backend is being specified in [docs/backend-api.md](docs/backend-api.md): sign in with Google,
-and upload only the fields on the keep-list. **Nothing is uploaded yet.** The repo is planned to become
-`android/` plus `backend/` (ET-57).
+and upload only the fields on the keep-list. **Nothing is uploaded yet.** The repo holds the app in `android/`
+and the service in `backend/` (ET-57, D33).
 
 Signing in is optional. The app now has the INTERNET permission for it, but the Settings "Account" section
 only appears in a build given both `backend.url` and `google.webClientId` (as `-P` options or in a gitignored
-`backend.properties`; D30); without them the app never connects. Release builds refuse
+`android/backend.properties`; D30); without them the app never connects. Release builds refuse
 a backend URL that is not https.
 
 ## Privacy
