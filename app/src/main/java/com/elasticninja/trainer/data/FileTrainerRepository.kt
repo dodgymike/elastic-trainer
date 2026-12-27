@@ -65,14 +65,14 @@ class FileTrainerRepository(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                return@withLock ImportResult.Invalid(listOf("Could not save the programme: ${e.message}"))
+                return@withLock saveFailed(e)
             }
             try {
                 commitImport(ImportJournal(bundle, user))
             } catch (e: java.io.IOException) {
-                return@withLock ImportResult.Invalid(listOf("Could not save the programme: ${e.message}"))
+                return@withLock saveFailed(e)
             } catch (e: SecurityException) {
-                return@withLock ImportResult.Invalid(listOf("Could not save the programme: ${e.message}"))
+                return@withLock saveFailed(e)
             }
             writeErrors.clear()
             _data.value = AppData(bundle, user)
@@ -221,7 +221,7 @@ class FileTrainerRepository(
         val oldBundle = bundleFile.takeIf { it.isFile }?.let { files.readText(it) }
         val oldUser = userFile.takeIf { it.isFile }?.let { files.readText(it) }
         val text = AppJson.encodeToString(journal.copy(priorUserHash = hashOf(oldUser)))
-        if (!journalFits(text)) throw java.io.IOException("the programme and your history are too large to save")
+        if (!journalFits(text)) throw ImportTooLargeException()
         files.write(journalFile, text)
         try {
             applyJournal(journal)
@@ -232,7 +232,7 @@ class FileTrainerRepository(
                 runCatching { if (oldUser != null) files.write(userFile, oldUser) else files.deleteOrThrow(userFile) },
             ).all { it.isSuccess }
             if (!restored || runCatching { files.deleteOrThrow(journalFile) }.isFailure) {
-                throw java.io.IOException("${e.message}. The import may finish the next time the app starts", e)
+                throw ImportPendingException(e)
             }
             throw e
         }
@@ -310,6 +310,22 @@ class FileTrainerRepository(
         const val IMPORT_JOURNAL = "import.journal"
         /** The bundle limit (up to 3 UTF-8 bytes a char) plus 1 MB for the user state; checked at write and replay. */
         const val MAX_JOURNAL_BYTES = BundleValidator.MAX_CHARS * 3 + 1024 * 1024
+        /** Fixed wording: exception text can hold a storage path, so it never reaches the user. */
+        internal const val IMPORT_SAVE_FAILED = "Couldn't save that plan. Try again."
+        private const val LOG_TAG = "TrainerData"
+
+        internal fun saveFailed(e: Throwable): ImportResult.Invalid {
+            // Class name only: the message may contain a path.
+            runCatching { android.util.Log.w(LOG_TAG, "import save failed: ${e.javaClass.simpleName}") }
+            return ImportResult.Invalid(listOf(when (e) {
+                is ImportPendingException -> IMPORT_PENDING
+                is ImportTooLargeException -> "Couldn't save that plan: the programme and your history are too large to save."
+                else -> IMPORT_SAVE_FAILED
+            }))
+        }
+        internal const val IMPORT_PENDING = "Couldn't save that plan. The import may finish the next time the app starts."
+        internal class ImportTooLargeException : java.io.IOException("too large")
+        internal class ImportPendingException(cause: Throwable) : java.io.IOException("import pending", cause)
         internal const val REPLAY_RETRY = "Couldn't finish importing the programme. It will be retried next time."
 
         /** The one journal size check: the UTF-8 encoding of [text] is at most [MAX_JOURNAL_BYTES]. */

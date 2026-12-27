@@ -414,4 +414,36 @@ class DataDurabilityTest {
             File(dir, StorageLayout.QUARANTINE_DIR).list()!!.toSet(),
         )
     }
+
+    // --- ET-63: storage failures show a fixed sentence, never exception text or a path ---
+
+    private class SecretFailOps : FileOps {
+        override fun writeSynced(file: File, text: String) {
+            throw java.io.IOException("/data/user/0/secret/path")
+        }
+        override fun moveAtomic(from: File, to: File) = RealFileOps.moveAtomic(from, to)
+        override fun syncDir(dir: File) = Unit
+    }
+
+    private fun assertPlain(r: ImportResult) {
+        assertEquals(listOf(FileTrainerRepository.IMPORT_SAVE_FAILED), (r as ImportResult.Invalid).errors)
+        assertFalse(r.errors.joinToString().contains("secret"))
+    }
+
+    @Test fun aStorageFailureOnImportGivesTheFixedMessage() = runTest {
+        assertPlain(repo(SecretFailOps()).importBundle(bundleJson()))
+    }
+
+    @Test fun aSecurityFailureOnImportGivesTheFixedMessage() = runTest {
+        val ops = object : FileOps by RealFileOps {
+            override fun writeSynced(file: File, text: String) = throw SecurityException("/data/user/0/secret/path")
+        }
+        assertPlain(repo(ops).importBundle(bundleJson()))
+    }
+
+    @Test fun aFailingImportRecorderGivesTheFixedMessage() = runTest {
+        val r = FileTrainerRepository(dir, { TestFixtures.seedText }, { today }, RealFileOps,
+            recordImport = { throw java.io.IOException("/data/user/0/secret/path") })
+        assertPlain(r.importBundle(bundleJson()))
+    }
 }
