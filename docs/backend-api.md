@@ -179,6 +179,31 @@ and `EXERCISE_UPLOAD_FIELDS` leave the phone.
   machine's debug key, the release key later).
 - Client IDs are not secret; they go in a gitignored properties file or the build config.
 
+## 7a. Posting to Strava (planned, not built; parked, D41)
+
+Agreed with the backend session on 2026-12-27; nothing is built until the owner says go (a Strava subscription is
+needed to create the Strava API application).
+- Only while "Upload my results" is on, and only with a separate "Post to Strava" switch (off by default).
+- Connect: `POST /v1/strava/connect` returns a Strava authorize URL (scope `activity:write` only) with a signed,
+  single-use, 10-minute `state` bound to the user. Strava redirects to the backend, which checks `state` and sends a
+  short-lived one-time code to the app's deep link. The app then calls `POST /v1/strava/complete {code}` with its own
+  access token; the backend checks it is the same user before exchanging anything with Strava. A link is never
+  completed from the browser alone.
+- `GET /v1/strava/status` → `{connected}`. `DELETE /v1/strava` deauthorizes at Strava (short timeout) and deletes
+  the backend's Strava data whether or not Strava answers; account deletion does the same. Activities already posted
+  stay on Strava; the app says so first.
+- `POST /v1/strava/posts {postId, kind: "training_day"|"post_run", resultIds (≤ 50, stored, the user's own),
+  title: {key[, day]}, utcOffsetMinutes}`. One post per training day marked done and one per post-run routine. A
+  result can be in only one post (409 `already_posted`). The backend renders a fixed, generic title from the key,
+  posts sport type Workout with `elapsed_time` = the sum of the results' `activeSeconds` and the local start from the
+  offset (used for that call only, not stored), and leaves visibility to the athlete's Strava default.
+- Replies: `posted`, `duplicate`, `unknown`. Strava's create call has no idempotency key, so `unknown` (reply lost) is
+  final: at worst a post is missed, never doubled. No server-side queue; the app's outbox retries 429 and 503.
+  Errors: 409 `strava_not_connected`, 422 `unknown_result` / `invalid_title`, 503 when Strava is down.
+- Stored: the Strava refresh token encrypted with the backend's KMS key and bound to the user id, connected-at, and
+  per post its id, result ids, state and (only if needed) the Strava activity id. No Strava athlete id, name or photo;
+  access tokens are not stored.
+
 ## 8. Later
 
 - Strava upload through the backend, if chosen: the backend would hold the Strava client secret and
