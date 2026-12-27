@@ -91,6 +91,9 @@ enum class DayRunEnding { ALL, SOME, NONE }
 
 enum class DayRunPrimary { START, PAUSE, RESUME, CLOSE }
 
+/** A unit of a spoken time span ("14 minutes 10 seconds"). */
+enum class SpanUnit { HOURS, MINUTES, SECONDS }
+
 /**
  * The one TalkBack live region of the day run (D22): it changes once per exercise ("Exercise 2 of 5: name") and once
  * at the end, never per second, step or rep.
@@ -181,9 +184,23 @@ object DayRunPanelModel {
         else -> DayRunEnding.SOME
     }
 
-    /** One line for large fonts and landscape: "Done 0:20 · Left (about) 12:48" uses these two clocks. */
+    /** The session's two clocks, done then left: "About 12:48 left" leads, "0:20 done" follows (ET-60). */
     fun sessionClocks(ui: DayRunUi): Pair<String, String> =
         TimerPanelModel.clock(ui.sessionSeconds) to TimerPanelModel.clock(ui.leftSeconds)
+
+    /** [seconds] as spoken parts, largest first, zero parts dropped: 850 is 14 minutes 10 seconds; 0 is 0 seconds. */
+    fun spokenParts(seconds: Int): List<Pair<SpanUnit, Int>> {
+        val t = seconds.coerceAtLeast(0)
+        val parts = listOf(SpanUnit.HOURS to t / 3600, SpanUnit.MINUTES to (t % 3600) / 60, SpanUnit.SECONDS to t % 60)
+            .filter { it.second > 0 }
+        return parts.ifEmpty { listOf(SpanUnit.SECONDS to 0) }
+    }
+
+    /** Time left as spoken: whole minutes, rounded up so it never says less than is left; seconds only under a minute. */
+    fun spokenLeftParts(seconds: Int): List<Pair<SpanUnit, Int>> {
+        val t = seconds.coerceAtLeast(0)
+        return if (t < 60) spokenParts(t) else spokenParts((t + 59) / 60 * 60)
+    }
 
     private fun seconds(ms: Long) = (ms.coerceAtLeast(0) / 1000).toInt()
 }
