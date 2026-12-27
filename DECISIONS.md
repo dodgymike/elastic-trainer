@@ -293,7 +293,7 @@ Numbered, dated, append-only.
     (whole minutes rounded up, seconds only under a minute), read on focus and never live. Landscape uses 4dp gaps,
     and puts PAUSED beside the "Timed N of M" line only (not beside Close, which narrowed the whole title column
     and let a long name wrap one more line, ET-66; the chip is laid over the count line in a Box, so the exercise
-    keeps one live node in every phase, and landscape names stop at 1 line above font 1.15, else 2, so the time left stays clear of the fade), so the time left clears the scroll fade at font 2.0 on a
+    keeps one live node in every phase, and landscape names stop at 1 line above font 1.15, else 2), so the time left clears the scroll fade at font 2.0 on a
     360dp-tall screen; only the time left must show there: "done" and the tip may sit under the fade by design.
     In that compact layout the get-ready countdown (titleMedium) is briefly outranked by the time left (titleLarge).
     A day over an hour fits one line at font 1.3 on 360dp (the figure gives way); a longer line wraps after

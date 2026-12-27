@@ -242,6 +242,7 @@ private fun PausedChip(modifier: Modifier = Modifier) {
         stringResource(R.string.home_timer_paused).uppercase(),
         modifier.background(BarFill, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 2.dp),
         color = Ink, fontWeight = FontWeight.Black, style = MaterialTheme.typography.labelLarge,
+        maxLines = 1, softWrap = false,
     )
 }
 
