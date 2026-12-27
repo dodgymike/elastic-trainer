@@ -240,7 +240,7 @@ class DataDurabilityTest {
         ops.on = true
         val res = r.importBundle(bundleJson())
         assertTrue(res is ImportResult.Invalid)
-        assertTrue((res as ImportResult.Invalid).errors.single().contains("next time the app starts"))
+        assertEquals(listOf(FileTrainerRepository.IMPORT_PENDING), (res as ImportResult.Invalid).errors)
         assertTrue(File(dir, FileTrainerRepository.IMPORT_JOURNAL).exists())
         assertEquals(p, r.data.value!!.bundle.programme.id)
         ops.on = false
@@ -388,7 +388,7 @@ class DataDurabilityTest {
         r.load()
         val res = r.importBundle(bundleJson())
         assertTrue(res is ImportResult.Invalid)
-        assertTrue((res as ImportResult.Invalid).errors.single().contains("too large"))
+        assertEquals(listOf(FileTrainerRepository.IMPORT_TOO_LARGE), (res as ImportResult.Invalid).errors)
         assertFalse(File(dir, FileTrainerRepository.IMPORT_JOURNAL).exists())
         assertEquals(p, r.data.value!!.bundle.programme.id)
     }

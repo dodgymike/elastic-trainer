@@ -65,7 +65,7 @@ class FileTrainerRepository(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                return@withLock saveFailed(e)
+                return@withLock saveFailed(e, "record")
             }
             try {
                 commitImport(ImportJournal(bundle, user))
@@ -310,20 +310,23 @@ class FileTrainerRepository(
         const val IMPORT_JOURNAL = "import.journal"
         /** The bundle limit (up to 3 UTF-8 bytes a char) plus 1 MB for the user state; checked at write and replay. */
         const val MAX_JOURNAL_BYTES = BundleValidator.MAX_CHARS * 3 + 1024 * 1024
-        /** Fixed wording: exception text can hold a storage path, so it never reaches the user. */
-        internal const val IMPORT_SAVE_FAILED = "Couldn't save that plan. Try again."
+        /** Fixed wording, read after "Import failed: ". Exception text can hold a storage path, so it never shows. */
+        internal const val IMPORT_SAVE_FAILED = "the plan couldn't be saved. Try again."
+        internal const val IMPORT_PENDING = "the plan couldn't be saved yet; it may finish the next time the app starts."
+        internal const val IMPORT_TOO_LARGE = "the plan and your history are too large to save."
         private const val LOG_TAG = "TrainerData"
 
-        internal fun saveFailed(e: Throwable): ImportResult.Invalid {
-            // Class name only: the message may contain a path.
-            runCatching { android.util.Log.w(LOG_TAG, "import save failed: ${e.javaClass.simpleName}") }
-            return ImportResult.Invalid(listOf(when (e) {
-                is ImportPendingException -> IMPORT_PENDING
-                is ImportTooLargeException -> "Couldn't save that plan: the programme and your history are too large to save."
-                else -> IMPORT_SAVE_FAILED
-            }))
+        /** Logs a fixed [reason] only (no message, no path, no class name: release builds obfuscate those). */
+        internal fun saveFailed(e: Throwable, reason: String? = null): ImportResult.Invalid {
+            val (why, text) = when (e) {
+                is ImportPendingException -> "pending" to IMPORT_PENDING
+                is ImportTooLargeException -> "too_large" to IMPORT_TOO_LARGE
+                is SecurityException -> "security" to IMPORT_SAVE_FAILED
+                else -> (reason ?: "io") to IMPORT_SAVE_FAILED
+            }
+            runCatching { android.util.Log.w(LOG_TAG, "import save failed: $why") }
+            return ImportResult.Invalid(listOf(text))
         }
-        internal const val IMPORT_PENDING = "Couldn't save that plan. The import may finish the next time the app starts."
         internal class ImportTooLargeException : java.io.IOException("too large")
         internal class ImportPendingException(cause: Throwable) : java.io.IOException("import pending", cause)
         internal const val REPLAY_RETRY = "Couldn't finish importing the programme. It will be retried next time."
