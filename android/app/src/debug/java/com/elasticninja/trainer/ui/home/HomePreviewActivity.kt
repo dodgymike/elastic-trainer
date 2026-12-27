@@ -45,12 +45,12 @@ import kotlinx.coroutines.flow.first
 /**
  * Debug builds only: the home screen on an INVENTED demo plan held in memory, for committed screenshots
  * (D9: no real programme text in git). `adb shell am start -n com.elasticninja.trainer/.ui.home.HomePreviewActivity
- * [--es tab progress|exercises|went|settings] [--ez done true] [--ei timer N] [--ez dayrun true] [--ez notice true] [--ez longname true] [--ei page N] [--es account signedin|signedout|slow]`; `page` opens that Exercises page (0 first, 6 the summary); `tab` opens that tab first; `dayrun` starts "Run whole day" on today; `longname` gives the first exercise a long invented name; `notice` offers the lock-screen notice again (in memory); `done` shows weeks 1 and 2 done, with today on week 2's rest day; `timer` starts the
+ * [--es tab progress|exercises|went|settings] [--ez done true] [--ei timer N] [--ez dayrun true] [--ez notice true] [--ei longname 1|2] [--ei page N] [--es account signedin|signedout|slow]`; `page` opens that Exercises page (0 first, 6 the summary); `tab` opens that tab first; `dayrun` starts "Run whole day" on today; `longname` gives the first exercise a long (1) or a longer, wrapping (2) invented name; `notice` offers the lock-screen notice again (in memory); `done` shows weeks 1 and 2 done, with today on week 2's rest day; `timer` starts the
  * timer for today's item N (0 timed, 1 reps, 3 sets, 5 a count-up test). Its runs and pace/rest edits are never stored.
  */
 class HomePreviewActivity : ComponentActivity() {
     private val vm: HomeViewModel by viewModels {
-        viewModelFactory { initializer { HomeViewModel(DemoSource(intent.getBooleanExtra("done", false), SafetyPanel.fallback(resources), intent.getBooleanExtra("notice", false), intent.getBooleanExtra("longname", false))) } }
+        viewModelFactory { initializer { HomeViewModel(DemoSource(intent.getBooleanExtra("done", false), SafetyPanel.fallback(resources), intent.getBooleanExtra("notice", false), intent.getIntExtra("longname", 0))) } }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -100,10 +100,10 @@ private fun ComponentActivity.demoAccountController(signedIn: Boolean, slow: Boo
 }
 
 /** Today is day 3 of week 1 with days 1 and 2 done; with [weeksDone], today is day 14 and days 1 to 14 are done. */
-private class DemoSource(weeksDone: Boolean, private val panel: SafetyPanel, private var offerNotice: Boolean = false, longName: Boolean = false) : HomeSource {
+private class DemoSource(weeksDone: Boolean, private val panel: SafetyPanel, private var offerNotice: Boolean = false, longName: Int = 0) : HomeSource {
     private val names = listOf("Easy start", "Build up", "Steady", "Last week")
     private val exercises = listOf(
-        Exercise("march", "warm", if (longName) "Slow sideways stepping with overhead" else "March in place", "Demo how-to.", cue = "Demo tip: easy pace."),
+        Exercise("march", "warm", when (longName) { 1 -> "Slow sideways stepping with overhead"; 2 -> "Slow sideways stepping with overhead reaches and a long pause between each careful repeat"; else -> "March in place" }, "Demo how-to.", cue = "Demo tip: easy pace."),
         Exercise("wallpush", "strength", "Wall push", "Demo how-to: hands on the wall, push away slowly.", gymName = "Chest press",
             cue = "Demo tip: slow on the way back.", easier = "Stand closer to the wall.", logsWeight = true),
         Exercise("stepup", "strength", "Step-ups", "Demo how-to.", gymName = "Box step-ups", easier = "Use a lower step."),

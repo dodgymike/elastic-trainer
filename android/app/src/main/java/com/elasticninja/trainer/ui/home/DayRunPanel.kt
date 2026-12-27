@@ -40,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -55,6 +56,7 @@ import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.elasticninja.trainer.R
 import com.elasticninja.trainer.data.handover.PoseFrame
@@ -121,31 +123,29 @@ fun DayRunPanel(timer: TimerState, keepScreenOn: Boolean, modifier: Modifier = M
     ) {
         Row(verticalAlignment = Alignment.Top) {
             // The run's one live region: the place and name, announced once per exercise (never per second).
-            val live = Modifier.clearAndSetSemantics { contentDescription = announcement; liveRegion = LiveRegionMode.Polite; heading() }
             val position = ui.phase != DayRunPhase.DONE
-            val nameText = if (ui.phase == DayRunPhase.DONE) stringResource(R.string.dayrun_over) else ui.name
-            if (landscape && position) {
-                // The chip shares the count line only, so a long name keeps the full width (ET-66); it stays outside the semantics.
-                Column(Modifier.weight(1f).padding(top = 8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            stringResource(if (ui.phase == DayRunPhase.READY) R.string.dayrun_next_up else R.string.dayrun_position, ui.number, ui.count),
-                            live, color = OnInk, style = MaterialTheme.typography.titleMedium,
-                        )
-                        if (ui.paused) PausedChip()
-                    }
-                    Text(nameText, Modifier.clearAndSetSemantics { }, color = OnInk, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                }
-            } else {
-                Column(Modifier.weight(1f).padding(top = 8.dp).then(live)) {
-                    if (position) Text(
-                        stringResource(if (ui.phase == DayRunPhase.READY) R.string.dayrun_next_up else R.string.dayrun_position, ui.number, ui.count),
-                        color = OnInk, style = MaterialTheme.typography.titleMedium,
+            val countText = if (position) stringResource(if (ui.phase == DayRunPhase.READY) R.string.dayrun_next_up else R.string.dayrun_position, ui.number, ui.count) else ""
+            // One live node for every phase. In landscape the chip is laid over the count line as a sibling, so a long name
+            // keeps the full width (ET-66) and the chip stays outside the cleared semantics.
+            Box(Modifier.weight(1f)) {
+                Column(
+                    Modifier.padding(top = 8.dp)
+                        .clearAndSetSemantics { contentDescription = announcement; liveRegion = LiveRegionMode.Polite; heading() },
+                ) {
+                    if (position) Text(countText, color = OnInk, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        if (position) ui.name else stringResource(R.string.dayrun_over),
+                        color = OnInk, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold,
+                        maxLines = if (landscape) 2 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis,
                     )
-                    Text(nameText, color = OnInk, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                 }
-                if (ui.paused && landscape) PausedChip(Modifier.padding(top = 8.dp))
+                if (landscape && position && ui.paused) Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(countText, Modifier.alpha(0f).clearAndSetSemantics { }, style = MaterialTheme.typography.titleMedium)
+                    PausedChip()
+                }
             }
+            // The done screen has no count line to lay the chip over, so a paused done screen keeps it beside Close.
+            if (landscape && !position && ui.paused) PausedChip(Modifier.padding(top = 8.dp))
             // The done screen has one way out, its Close button.
             if (ui.phase != DayRunPhase.DONE) {
                 IconButton(onClick = { if (ui.closeAsk == CloseAsk.NONE) TimerService.close(context) else asking = Ask.END }, Modifier.size(48.dp)) {
