@@ -221,6 +221,7 @@ class StepClock(
         reported = true
         val items = sidedItems(plan, id)
         val logs = ExerciseLogs.foldSteps(items, items.map { ExerciseLog(id, 1, 0, it.holdSeconds, skipped = false) })
+        if (logs.isEmpty()) return null // a plan with no work step has nothing to save
         return RunResult(
             groupId = groupId,
             exerciseId = id,
