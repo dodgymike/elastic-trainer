@@ -55,37 +55,46 @@
 - [x] ET-62 · Upload: runner that drains the outbox through the results API — app, P1
   Pure Kotlin UploadRunner plus results-reply parsing for POST /v1/results per docs/backend-api.md; takes an injected send function and token source; applies Outbox.onOutcome; handles accepted/duplicate/rejected per result, 401 refresh-once, 401 account_gone, 429 Retry-After, 413 split, 5xx backoff; no WorkManager or UI yet. Acceptance: JVM tests for every reply path; nothing sent without consent and a signed-in user. Depends on ET-20, ET-21.
   _Proof: ./gradlew testDebugUnitTest lintVitalRelease_
-- [~] BE-3 · Backend: Google sign-in and access tokens — P1, in progress
+- [x] BE-3 · Backend: Google sign-in and access tokens — P1
   POST /v1/auth/nonce and POST /v1/auth/google as in docs/backend-api.md, tested with generated keys and a fake key server, no real Google accounts. Depends on BE-2.
+  _Proof: cd backend && go test -race ./..._
 - [x] ET-58 · Docs: agree and commit the backend API contract (docs/backend-api.md) — docs, P1
   Contract drafted by the Android session and sent to the backend session over the agent bus 2026-12-26: Google sign-in ID token verified by the backend, backend-issued access and rotating refresh tokens, keep-list-only results upload idempotent on sessionId, account deletion, minimal personal data. Commit once both sides agree.
   _Proof: docs/backend-api.md_
-- [~] BE-5 · Backend: results upload — P1, in progress
+- [x] BE-5 · Backend: results upload — P1
   POST /v1/results, idempotent on (user, resultId), keep-list fields only, with the limits and error rules in docs/backend-api.md. Uses the app's real export JSON as a fixture. Server side of ET-20. Depends on BE-4.
-- [~] BE-4 · Backend: refresh and logout — P1, in progress
+  _Proof: cd backend && go test -race ./..._
+- [x] BE-4 · Backend: refresh and logout — P1
   POST /v1/auth/refresh and /v1/auth/logout with the rotation rule in docs/backend-api.md, one table test per rule plus concurrent refreshes. Depends on BE-3.
+  _Proof: cd backend && go test -race ./..._
 - [x] ET-57 · Repo: move the Android project into android/ for a monorepo with backend/ — build, P1
   Owner request 2026-12-26: the backend is built by the elastic-trainer-melk session in backend/. Move the Gradle project (app/, gradle/, gradlew*, settings/build.gradle.kts, gradle.properties, keystore.properties.example) into android/ in one atomic commit; update scripts/, CLAUDE.md, README, docs and the handover path logic; tests, release build and the content guard still pass.
   _Proof: (cd android && ./gradlew testDebugUnitTest lintVitalRelease)_
-- [~] BE-6 · Backend: account deletion and the daily clean-up — P1, in progress
+- [x] BE-6 · Backend: account deletion and the daily clean-up — P1
   DELETE /v1/me, finishing interrupted deletions, and deleting accounts unused for 24 months. Depends on BE-5.
-- [ ] BE-9 · Backend: certificate, custom domain and DNS for dev — P2
+  _Proof: cd backend && go test -race ./..._
+- [~] BE-9 · Backend: certificate, custom domain and DNS for dev — P2, in progress
   api.trainer-dev.elasticninja.com through Terraform, after the owner's yes. Depends on BE-8.
 - [ ] BE-10 · Backend: end-to-end test with the app on the owner's phone — P1
   One real sign-in, upload and account deletion against dev. Depends on BE-9 and ET-59.
-- [~] BE-2 · Backend: DynamoDB store for users and sign-in records — P1, in progress
+- [x] BE-2 · Backend: DynamoDB store for users and sign-in records — P1
   internal/store: table access, find-or-create user in one transaction, conditional writes, expiry checked in code. Tested against DynamoDB Local. Depends on BE-1.
-- [~] BE-7 · Backend: Terraform service module and dev environment, plan only — P1, in progress
+  _Proof: cd backend && go test -race ./..._
+- [x] BE-7 · Backend: Terraform service module and dev environment, plan only — P1
   infra/modules/service and infra/envs/dev, validated and planned. Nothing is applied. No environment-specific values in git. Depends on BE-6.
+  _Proof: terraform test (in each infra folder)_
 - [x] ET-59 · App: Google sign-in with Credential Manager and secure token storage — app, P1
   Sign in with Google (serverClientId = the backend Web client ID), exchange the ID token at POST /v1/auth/google, store backend tokens encrypted with an Android Keystore key, excluded from backup; refresh on 401; sign out; delete account. Adds the INTERNET permission (DECISIONS entry). Depends on: ET-58 (the contract task).
   _Proof: ./gradlew testDebugUnitTest lintVitalRelease_
-- [ ] BE-8 · Backend: first dev deploy and smoke test — P1
+- [x] BE-8 · Backend: first dev deploy and smoke test — P1
   Apply the saved dev plan after the owner's yes, then run the smoke test. Depends on BE-7.
-- [~] BE-11 · Backend: move storage to PostgreSQL — P1, in progress
+  _Proof: cd backend && go run ./cmd/smoke (with the dev address)_
+- [x] BE-11 · Backend: move storage to PostgreSQL — P1
   Replace the DynamoDB store with PostgreSQL (Aurora) behind the same interface: schema, one-transaction account deletion, a one-time database setup tool, and the same behaviour tests. Replaces the storage part of BE-2.
-- [~] ET-64 · Upload: 'Upload my results' switch and background upload job — app, P1, in progress
+  _Proof: cd backend && go test -race ./..._
+- [x] ET-64 · Upload: 'Upload my results' switch and background upload job — app, P1
   Per-account upload switch in Settings (shown when signed in, off by default, kept out of backup per D28/D29); results saved while the switch is on are queued; a WorkManager job runs UploadRunner with a network constraint and the runner's next-run hint; AccountEvents wired to the outbox (sign-out keeps 30 days, account gone/deleted purge) and to UploadSettingsStore.onAccountRemoved; real results sender over HttpTransport with a ~1 MB reply cap; OutboxSaver applied under OutboxStore's lock. Depends on ET-59, ET-62.
+  _Proof: (cd android && ./gradlew testDebugUnitTest)_
 - [x] ET-61 · Upload: swap imported plans' ids for random codes before upload — P3
   Owner decision 2026-12-26 (D28): programmeId, sessionId and exerciseId from a plan loaded from a file are replaced with stable random ids, kept on the phone (excluded from upload, included or excluded from backup deliberately), before any upload; built-in programmes upload their fixed codes. Needs a mapping store, tests, privacy review.
   _Proof: ./gradlew testDebugUnitTest lintVitalRelease_
