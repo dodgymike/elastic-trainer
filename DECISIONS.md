@@ -863,3 +863,14 @@ Numbered, dated, append-only.
   - Leaving (X or Back) asks first while a timer runs or when some but not all moves are done; the dialog says what is
     already saved. A failed save offers Try again or Leave anyway; the last saved-as-you-go record stays, and the
     dialog says so.
+
+- **D41 (2026-12-27) Posting the app's sessions to Strava (owner's decisions, given directly in the Android session).**
+  - Posted through the backend only, so the Strava client secret never ships in the app (see the earlier Strava options).
+  - One Strava activity per finished training day (when the day is marked done, from its uploaded timed results) and
+    one per post-run routine; never one per single exercise timer.
+  - Automatic once a "Post to Strava" switch is on; off by default; queued offline like uploads.
+  - Descriptive titles chosen from a fixed set and rendered by the backend (for example "Snowboard prep · Day 12",
+    "Post-run stretch and strength"); sport type Workout; no exercise names, pain, notes or description text.
+  - Only available while "Upload my results" is on: the backend posts from results it already stores. Post-run
+    results therefore upload first (ET-71). The Strava activity follows the user's Strava privacy default.
+  - Contract being agreed with the backend session; app tasks filed once agreed.
