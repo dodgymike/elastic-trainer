@@ -136,7 +136,7 @@ fun DayRunPanel(timer: TimerState, keepScreenOn: Boolean, modifier: Modifier = M
                     Text(
                         if (position) ui.name else stringResource(R.string.dayrun_over),
                         color = OnInk, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold,
-                        maxLines = if (landscape) 2 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis,
+                        maxLines = if (!landscape) Int.MAX_VALUE else if (LocalDensity.current.fontScale > 1.15f) 1 else 2, overflow = TextOverflow.Ellipsis,
                     )
                 }
                 if (landscape && position && ui.paused) Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
