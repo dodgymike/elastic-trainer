@@ -1,5 +1,8 @@
 package com.elasticninja.trainer.ui.home
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import java.lang.ref.WeakReference
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -116,7 +119,10 @@ private fun AccountSectionBody(host: SettingsHost, controller: AccountController
                 val activity = WeakReference(context)
                 controller.run(AccountAction.SIGN_IN) { s ->
                     s.signIn { nonce ->
-                        val a = activity.get() ?: throw IdTokenException(IdTokenException.Kind.CANCELLED) // screen gone
+                        // A screen that is gone, finishing or destroyed (rotated during the nonce request) ends as
+                        // cancelled, so Credential Manager never gets a dead Activity and the button never sticks.
+                        val a = activity.get()?.findActivity()?.takeUnless { it.isFinishing || it.isDestroyed }
+                            ?: throw IdTokenException(IdTokenException.Kind.CANCELLED)
                         google.idToken(a, nonce)
                     }
                 }
@@ -217,4 +223,10 @@ internal class AccountMessages(
         AccountOutcome.SessionEnded -> ended
         is AccountOutcome.Failed -> failed
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
