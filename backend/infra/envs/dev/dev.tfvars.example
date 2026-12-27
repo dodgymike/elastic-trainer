@@ -1,0 +1,13 @@
+# Copy to dev.tfvars (ignored by git) and fill in.
+aws_account_id   = "REPLACE_WITH_ACCOUNT_ID"
+api_zip_path     = "../../../dist/api.zip"
+sweep_zip_path   = "../../../dist/sweep.zip"
+google_client_id = "REPLACE_WITH_WEB_CLIENT_ID"
+alarm_email      = "owner@example.com"
+
+# access_logs_enabled          = false
+# api_reserved_concurrency     = null
+# sweep_reserved_concurrency   = null
+# disable_execute_api_endpoint = false
+# active_table_name            = null
+# managed_table_name           = null
