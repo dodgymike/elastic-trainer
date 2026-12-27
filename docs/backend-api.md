@@ -33,6 +33,8 @@ Google ID token and then issues its own tokens.
 
 ### Refreshing: `POST /v1/auth/refresh { "refreshToken" }`
 
+Replies with the same four fields as sign-in: `accessToken`, `accessTokenExpiresIn`, `refreshToken`, `userId`.
+
 Refresh tokens are opaque and never stored; the server keeps only the family's current generation. They rotate in generations within a family.
 
 - a. A bad MAC, an unknown family or an expired family: 401, nothing changes.
@@ -51,7 +53,10 @@ means "signed out".
 
 ### Other account endpoints
 
-- `POST /v1/auth/logout { "refreshToken" }` → revokes the family. 204.
+- `POST /v1/auth/logout { "refreshToken" }` → revokes the family. 204, or 503 with `Retry-After` when the server
+  could not confirm it. The app clears its tokens at once either way; on a 503 or no network it retries the logout
+  in the background a few times, keeping the refresh token only for that. If it never gets through, the family
+  ends by itself after 60 days without a refresh.
 - `DELETE /v1/me` → deletes the account and all its results, revokes all tokens. 204.
 
 ## 3. What the backend stores about a person
@@ -133,7 +138,7 @@ and `EXERCISE_UPLOAD_FIELDS` leave the phone.
   `401 { "error": "account_gone" }`, including `DELETE /v1/me`, where the app treats it as success (an
   earlier delete got through). An account that is simply not found gets an ordinary 401. The app purges
   that account's queued results only on status 401 with exactly this code, never on a 404 or a bare 401
-  (API Gateway sends 404s of its own). Logout always replies 204.
+  (API Gateway sends 404s of its own). Logout replies 204 (or 503, see section 2).
 - Waking up: the first request after a quiet spell can take several seconds or get `503` with
   `Retry-After: 5`. The app treats a 503 as "try again later" (honouring `Retry-After` when present) on
   sign-in, refresh and upload; a 503 from refresh never signs anyone out.
