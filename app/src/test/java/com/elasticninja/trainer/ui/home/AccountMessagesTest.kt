@@ -6,7 +6,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AccountMessagesTest {
-    private val m = AccountMessages("in", "out", "deleted", "no-google", "offline", "busy", "ended", "failed")
+    private val m = AccountMessages("in", "out", "deleted", "no-google", "offline", "waking", "busy", "ended", "failed")
 
     @Test fun doneSaysWhatHappened() {
         assertEquals("in", m.of(AccountAction.SIGN_IN, AccountOutcome.Done))
@@ -22,5 +22,6 @@ class AccountMessagesTest {
         assertEquals("ended", m.of(AccountAction.DELETE, AccountOutcome.SessionEnded))
         assertEquals("busy", m.of(AccountAction.SIGN_IN, AccountOutcome.RateLimited(null)))
         assertEquals("offline", m.of(AccountAction.SIGN_OUT, AccountOutcome.Offline))
+        assertEquals("waking", m.of(AccountAction.SIGN_IN, AccountOutcome.ServerWaking(5_000)))
     }
 }

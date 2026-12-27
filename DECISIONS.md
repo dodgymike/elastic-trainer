@@ -618,6 +618,9 @@ Numbered, dated, append-only.
   - Account gone (contract section 6): only status 401 with error exactly `account_gone`, on any call or on refresh,
     signs out and fires `accountGone`; on `DELETE /v1/me` (or its refresh) it means an earlier delete got through and
     fires `accountDeleted`. A 404 is never "gone", including one from refresh during a delete: it is a failure.
+  - Waking up (contract section 6): a 503 on nonce, sign-in, refresh or delete means the backend is waking; it is
+    "try again later" (`ServerWaking`, with Retry-After when sent), Settings says "The server is waking up. Try
+    again in a moment.", and a refresh 503 keeps the session. The 20 s read timeout leaves room for a slow first reply.
   - Cancellation: the Settings actions run on the application scope (`AccountController`), so rotating or leaving
     Settings does not cancel them, and their result is shown when the screen is back. Once the server has replied,
     the local commit (save, state, event) runs `NonCancellable`. Sign-in may hold the Activity context for the

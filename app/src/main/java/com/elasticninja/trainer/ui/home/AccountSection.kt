@@ -78,6 +78,7 @@ private fun AccountSectionBody(host: SettingsHost, controller: AccountController
         deleted = stringResource(R.string.account_done_delete),
         noGoogle = stringResource(R.string.account_no_google),
         offline = stringResource(R.string.account_offline),
+        waking = stringResource(R.string.account_waking),
         busy = stringResource(R.string.account_busy),
         ended = stringResource(R.string.account_session_ended),
         failed = stringResource(R.string.account_failed),
@@ -183,7 +184,7 @@ private fun ProgressButton(label: Int, busyLabel: Int, busy: Boolean, enabled: B
 /** The message after an action; null for a cancelled picker (the user knows). */
 internal class AccountMessages(
     val signedIn: String, val signedOut: String, val deleted: String, val noGoogle: String,
-    val offline: String, val busy: String, val ended: String, val failed: String,
+    val offline: String, val waking: String, val busy: String, val ended: String, val failed: String,
 ) {
     fun of(action: AccountAction, outcome: AccountOutcome): String? = when (outcome) {
         AccountOutcome.Done -> when (action) {
@@ -196,6 +197,7 @@ internal class AccountMessages(
         AccountOutcome.GoogleUnavailable -> failed
         AccountOutcome.Offline -> offline
         is AccountOutcome.RateLimited -> busy
+        is AccountOutcome.ServerWaking -> waking
         AccountOutcome.SessionEnded -> ended
         is AccountOutcome.Failed -> failed
     }

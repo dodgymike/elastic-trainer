@@ -11,7 +11,13 @@ import kotlinx.serialization.json.Json
 sealed interface ApiResult<out T> {
     data class Ok<T>(val value: T) : ApiResult<T>
     /** An HTTP error with the contract's `{ "error", "message" }` shape when the body has it. */
-    data class Failed(val status: Int, val error: String? = null, val message: String? = null) : ApiResult<Nothing> {
+    data class Failed(
+        val status: Int,
+        val error: String? = null,
+        val message: String? = null,
+        /** From Retry-After on a 503 (the backend waking up), else null. */
+        val retryAfterMs: Long? = null,
+    ) : ApiResult<Nothing> {
         /** The contract's account-gone signal: exactly 401 with `account_gone`; never a 404 or a bare 401. */
         val accountGone: Boolean get() = status == 401 && error == AuthApi.ACCOUNT_GONE
     }
@@ -69,7 +75,8 @@ class AuthApi(private val http: HttpTransport, private val nowMs: () -> Long) {
             429 -> ApiResult.RateLimited(retryAfterMs(response.retryAfter, nowMs()))
             else -> {
                 val e = runCatching { json.decodeFromString<ErrorReply>(response.body) }.getOrNull()
-                ApiResult.Failed(response.code, e?.error?.take(64), e?.message?.take(200))
+                val retry = if (response.code == 503) retryAfterMs(response.retryAfter, nowMs()) else null
+                ApiResult.Failed(response.code, e?.error?.take(64), e?.message?.take(200), retry)
             }
         }
     }

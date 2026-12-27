@@ -188,12 +188,40 @@ class AccountSessionTest {
         http.reply("POST", "/v1/auth/refresh", 429, "{\"error\":\"rate_limited\"}", retryAfter = "30")
         http.reply("POST", "/v1/auth/refresh", 503, "")
         assertEquals(TokenResult.Unavailable(AccountOutcome.RateLimited(30_000)), s.accessToken())
-        assertEquals(TokenResult.Unavailable(AccountOutcome.Failed(503)), s.accessToken())
+        assertEquals(TokenResult.Unavailable(AccountOutcome.ServerWaking(null)), s.accessToken())
         assertEquals(StoredAccount("u1", "r1"), store.saved)
         assertEquals(AccountState.SignedIn("u1"), s.state.value)
         http.reply("DELETE", "/v1/me", 204)
         http.reply("POST", "/v1/auth/refresh", 429, "", retryAfter = "5")
         assertEquals(ApiResult.RateLimited(5_000), s.authorized { AuthApi(http, { now }).deleteMe(it) })
+    }
+
+    /** Section 6: the backend's database pauses when idle; a 503 while it wakes never signs anyone out. */
+    @Test fun refresh503WithRetryAfterKeepsTheSession() = runTest {
+        val (s, store) = signedIn()
+        now += 900_000
+        http.reply("POST", "/v1/auth/refresh", 503, "", retryAfter = "5")
+        assertEquals(TokenResult.Unavailable(AccountOutcome.ServerWaking(5_000)), s.accessToken())
+        assertEquals(StoredAccount("u1", "r1"), store.saved)
+        assertEquals(AccountState.SignedIn("u1"), s.state.value)
+        assertEquals(listOf("signedIn u1"), events.seen)
+        http.reply("POST", "/v1/auth/refresh", 503, "{\"error\":\"unavailable\",\"message\":\"x\"}", retryAfter = "5")
+        assertEquals(ApiResult.Failed(503, retryAfterMs = 5_000), s.authorized<Unit> { ApiResult.Ok(Unit) })
+        http.reply("POST", "/v1/auth/refresh", 200, pairJson("a2", "r2"))
+        assertEquals(TokenResult.Token("a2"), s.accessToken())
+    }
+
+    @Test fun signIn503IsRetryableAndChangesNothing() = runTest {
+        val store = MemoryStore(log)
+        http.reply("POST", "/v1/auth/nonce", 503, "", retryAfter = "5")
+        http.reply("POST", "/v1/auth/nonce", 200, NONCE_JSON)
+        http.reply("POST", "/v1/auth/google", 503, "")
+        val s = session(store)
+        assertEquals(AccountOutcome.ServerWaking(5_000), s.signIn { "t" })
+        assertEquals(AccountOutcome.ServerWaking(null), s.signIn { "t" })
+        assertNull(store.saved)
+        assertEquals(AccountState.SignedOut, s.state.value)
+        assertEquals(emptyList<String>(), events.seen)
     }
 
     @Test fun a401CallRefreshesOnceAndRetries() = runTest {

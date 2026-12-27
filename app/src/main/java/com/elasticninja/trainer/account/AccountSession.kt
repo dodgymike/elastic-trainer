@@ -26,6 +26,8 @@ sealed interface AccountOutcome {
     data object GoogleUnavailable : AccountOutcome
     data object Offline : AccountOutcome
     data class RateLimited(val retryAfterMs: Long?) : AccountOutcome
+    /** 503: the backend is waking up (section 6); try again shortly. Never signs anyone out. */
+    data class ServerWaking(val retryAfterMs: Long?) : AccountOutcome
     /** The backend refused the session, so the phone is signed out now. */
     data object SessionEnded : AccountOutcome
     data class Failed(val status: Int?) : AccountOutcome
@@ -246,6 +248,7 @@ class AccountSession(
         is TokenResult.AccountGone -> ApiResult.Failed(401, AuthApi.ACCOUNT_GONE)
         is TokenResult.Unavailable -> when (val o = outcome) {
             is AccountOutcome.RateLimited -> ApiResult.RateLimited(o.retryAfterMs)
+            is AccountOutcome.ServerWaking -> ApiResult.Failed(503, retryAfterMs = o.retryAfterMs)
             AccountOutcome.Offline -> ApiResult.NoReply("Offline")
             is AccountOutcome.Failed -> ApiResult.Failed(o.status ?: 0, AuthApi.BAD_REPLY)
             else -> ApiResult.Failed(0)
@@ -257,7 +260,7 @@ class AccountSession(
         is ApiResult.Ok -> AccountOutcome.Done
         is ApiResult.NoReply -> AccountOutcome.Offline
         is ApiResult.RateLimited -> AccountOutcome.RateLimited(r.retryAfterMs)
-        is ApiResult.Failed -> AccountOutcome.Failed(r.status)
+        is ApiResult.Failed -> if (r.status == 503) AccountOutcome.ServerWaking(r.retryAfterMs) else AccountOutcome.Failed(r.status)
     }
 
     companion object {

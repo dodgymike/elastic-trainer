@@ -78,6 +78,11 @@ class AuthApiTest {
         assertEquals(ApiResult.Failed(400, null, "Invalid request body"), api.refresh("r1"))
     }
 
+    @Test fun a503CarriesItsRetryAfter() = runTest {
+        http.reply("POST", "/v1/auth/nonce", 503, "", retryAfter = "5")
+        assertEquals(ApiResult.Failed(503, retryAfterMs = 5_000), api.nonce())
+    }
+
     @Test fun empty204IsOk() = runTest {
         http.reply("POST", "/v1/auth/logout", 204, "")
         http.reply("DELETE", "/v1/me", 204, "")
