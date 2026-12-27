@@ -46,6 +46,8 @@ Refresh tokens are opaque and never stored; the server keeps only the family's c
 - e. The new pair counts as used at the first API call with its access token, or when its refresh
   token is refreshed.
 - A family ends after 60 days without a refresh, or 365 days after sign-in.
+- An account keeps its 20 newest sign-ins. A new one ends the oldest beyond that, which then gets a 401 and has to
+  sign in again.
 
 The app MUST save the new refresh token durably before it uses the new access token, and run only
 one refresh at a time. On 401 from a normal call it refreshes once and retries; a 401 from refresh
@@ -117,16 +119,18 @@ and `EXERCISE_UPLOAD_FIELDS` leave the phone.
   started ≤ finished, finished at most 24 h ahead of the server; ≤ 100 exercises per result.
 - Rejection reasons: `invalid_result`, `invalid_result_id`, `invalid_session_id`, `invalid_programme_id`,
   `invalid_started_at`, `invalid_finished_at`, `invalid_active_seconds`, `invalid_completed`,
-  `invalid_exercises`, `too_many_exercises`, `invalid_exercise`, `finished_before_started`, `in_future`.
-- Caps (D36): each account holds at most 5,000 stored results and accepts at most 500 new results a day.
-  - A batch that crosses the total cap gets 200: what fits is accepted in the order sent, and the rest is in
-    `rejected` with reason `storage_full`.
-  - An account already at the cap, when nothing in the batch can be accepted (and it is not all duplicates): 403
-    with body `{"error":"storage_full",...}` for the whole request.
-  - A batch of only duplicates still gets its normal 200 at the cap.
-  - Daily cap: 429 with `Retry-After` (at most 24 h) for the whole request.
-  - The app keeps `storage_full` results on the phone, apart from other held ones, and sends nothing more for that
-    account until the user next opens the app or signs in. A 403 without that code is treated as any other 4xx.
+  `invalid_exercises`, `too_many_exercises`, `invalid_exercise`, `finished_before_started`, `in_future`,
+  `storage_full`.
+- An account holds at most 5,000 results. When a batch goes past that, the new results that fit are accepted in
+  the order sent, and each of the others is rejected with `storage_full`. If the account is already full and
+  nothing in the batch is accepted or a duplicate, the whole request is a 403 (`error`: `storage_full`).
+- An account can store at most 500 results in any 24 hours. A batch that would go past that is a 429
+  (`error`: `rate_limited`) with `Retry-After` in seconds, at most 86,400, and nothing in it is stored. An
+  account that is already full gets `storage_full` instead.
+- Results that are already stored count towards neither limit, and are reported as before. Both limits are
+  approximate when several uploads arrive at once.
+- The app keeps `storage_full` results on the phone, apart from other held ones, and sends nothing more for that
+  account until the user next opens the app or signs in (D36). A 403 without that code is treated as any other 4xx.
 - `GET /v1/results` is not in v1. When added it pages by server receive time.
 
 ## 5. The app's outbox
@@ -159,7 +163,8 @@ and `EXERCISE_UPLOAD_FIELDS` leave the phone.
 - Waking up: the first request after a quiet spell can take several seconds or get `503` with
   `Retry-After: 5`. The app treats a 503 as "try again later" (honouring `Retry-After` when present) on
   sign-in, refresh and upload; a 503 from refresh never signs anyone out.
-- Rate limits: per user, plus an overall limit on `/v1/auth/*`, both 429. No per-IP limit in v1.
+- Rate limits: per user, plus an overall limit on `/v1/auth/*`, both 429. No per-IP limit in v1. Uploads also have
+  a daily limit (section 4).
 - `GET /v1/health` (no auth) for monitoring.
 - The app reads the base URL from the gradle property `-Pbackend.url=`; empty means uploads are off.
   Debug builds may use `http://10.0.2.2:<port>` on the emulator.

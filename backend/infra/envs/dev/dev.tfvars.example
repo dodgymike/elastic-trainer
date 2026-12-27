@@ -1,0 +1,15 @@
+# Copy to dev.tfvars (ignored by git) and fill in.
+aws_account_id   = "REPLACE_WITH_ACCOUNT_ID"
+api_zip_path     = "../../../dist/api.zip"
+sweep_zip_path   = "../../../dist/sweep.zip"
+google_client_id = "REPLACE_WITH_WEB_CLIENT_ID"
+alarm_email      = "owner@example.com"
+db_cluster_arn   = "REPLACE_WITH_DB_CLUSTER_ARN"
+
+# access_logs_enabled          = false
+# How many of each function may run at once. These are the defaults; 0 stops the function.
+# api_reserved_concurrency     = 10
+# sweep_reserved_concurrency   = 1
+# disable_execute_api_endpoint = false
+# custom_domain_enabled        = false
+# db_name                      = null
