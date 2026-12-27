@@ -36,6 +36,20 @@ class BundleValidatorTest {
         assertNull(BundleValidator.validate("""{"exercises":"nope"}""").first)
     }
 
+    @Test fun parseErrorsUsePlainWording() {
+        val plain = "this isn't a valid plan file."
+        val inputs = listOf("{\"exercises\":[{\"id\":\"abc", "{\"exercises\":\"nope\"}", "[1,2,3]", "{\"zzSecret\": 1}", "not json at all")
+        for (input in inputs) {
+            val e = BundleValidator.validate(input).second.single()
+            assertTrue(input, e == plain || Regex("this isn't a valid plan file \\(problem near line \\d+\\)\\.").matches(e))
+            for (bad in listOf("$", "Exception", "kotlinx", "ProgrammeBundle", "zzSecret", "abc", "nope", "offset", "path"))
+                assertTrue("$e leaks $bad", !e.contains(bad))
+        }
+        assertEquals("this isn't a valid plan file (problem near line 3).",
+            BundleValidator.validate("{\n\"a\": 1,\n oops").second.single())
+        assertEquals(plain, BundleValidator.validate("[".repeat(100)).second.single())
+    }
+
     @Test fun rejectsWrongSchemaVersion() {
         val e = errorsOf(base().copy(schemaVersion = 2))
         assertTrue(e.single().contains("schemaVersion"))
@@ -151,7 +165,7 @@ class BundleValidatorTest {
         assertTrue(errorsOf(withEx { it.copy(id = "a".repeat(65)) }).any { it.contains("id must be") })
         assertTrue(errorsOf(withSession(session(id = "alice@example.com"))).any { it.contains("id must be") })
         val b = base()
-        assertTrue(errorsOf(b.copy(programme = b.programme.copy(id = "Jo Smith's plan"))).any { it.contains("Programme id") })
+        assertTrue(errorsOf(b.copy(programme = b.programme.copy(id = "Jo Smith's plan"))).any { it.contains("Plan id") })
     }
 
     @Test fun hostileNumbersAndNestingNeverThrow() {

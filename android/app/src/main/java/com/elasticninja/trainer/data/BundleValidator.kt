@@ -14,16 +14,26 @@ object BundleValidator {
     const val MAX_DEPTH = 32
     private val ID_PATTERN = Regex("^[A-Za-z0-9_-]{1,64}$")
 
+    private const val NOT_VALID = "this isn't a valid plan file."
+
+    /** Plain wording only; the parser text is used just to find a line number and is never echoed. */
+    private fun plainParseError(e: Exception, json: String): String {
+        val offset = Regex("offset (\\d+)").find(e.message.orEmpty())?.groupValues?.get(1)?.toIntOrNull()
+        if (offset == null || offset > json.length) return NOT_VALID
+        val line = 1 + json.take(offset).count { it == '\n' }
+        return "this isn't a valid plan file (problem near line $line)."
+    }
+
     /** Returns the bundle and no errors, or null and up to [MAX_ERRORS] readable errors. */
     fun validate(json: String): Pair<ProgrammeBundle?, List<String>> {
         if (json.length > MAX_CHARS) return null to listOf("File is too large (limit $MAX_CHARS characters)")
-        if (nestingDepth(json) > MAX_DEPTH) return null to listOf("Not a valid programme file: nested too deeply")
+        if (nestingDepth(json) > MAX_DEPTH) return null to listOf(NOT_VALID)
         val bundle = try {
             AppJson.decodeFromString<ProgrammeBundle>(json)
         } catch (e: StackOverflowError) {
-            return null to listOf("Not a valid programme file: nested too deeply")
+            return null to listOf(NOT_VALID)
         } catch (e: Exception) {
-            return null to listOf("Not a valid programme file: ${e.message?.lineSequence()?.first()?.take(200) ?: "malformed JSON"}")
+            return null to listOf(plainParseError(e, json))
         }
         if (bundle.schemaVersion != 1) {
             return null to listOf("Unsupported schemaVersion ${bundle.schemaVersion} (expected 1)")
@@ -64,10 +74,10 @@ object BundleValidator {
         val p = b.programme
         if (b.exercises.size > MAX_EXERCISES) err("Too many exercises (${b.exercises.size}, limit $MAX_EXERCISES)")
         if (p.sessions.size > MAX_SESSIONS) err("Too many sessions (${p.sessions.size}, limit $MAX_SESSIONS)")
-        if (!ID_PATTERN.matches(p.id)) err("Programme id must be 1-64 letters, digits, '-' or '_'")
-        str("Programme id", p.id); str("Programme name", p.name)
-        str("Programme event", p.event); str("Programme description", p.description)
-        range("Programme weeks", p.weeks, 1, MAX_WEEKS)
+        if (!ID_PATTERN.matches(p.id)) err("Plan id must be 1-64 letters, digits, '-' or '_'")
+        str("Plan id", p.id); str("Plan name", p.name)
+        str("Plan event", p.event); str("Plan description", p.description)
+        range("Plan weeks", p.weeks, 1, MAX_WEEKS)
 
         val seen = HashSet<String>()
         for ((i, e) in b.exercises.withIndex()) {
