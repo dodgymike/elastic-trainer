@@ -50,6 +50,12 @@ variable "disable_execute_api_endpoint" {
   default = false
 }
 
+# Off until the certificate is issued (see ../../modules/domain/README.md).
+variable "custom_domain_enabled" {
+  type    = bool
+  default = false
+}
+
 variable "db_cluster_arn" {
   type = string
 

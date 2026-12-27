@@ -10,4 +10,5 @@ db_cluster_arn   = "REPLACE_WITH_DB_CLUSTER_ARN"
 # api_reserved_concurrency     = null
 # sweep_reserved_concurrency   = null
 # disable_execute_api_endpoint = false
+# custom_domain_enabled        = false
 # db_name                      = null

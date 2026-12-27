@@ -12,7 +12,7 @@ Google Web client id. So far:
 - In place for `dev`: the secrets, the database and its tables, and the service. The outside checks pass, and the sweep
   has run once against the empty database.
 - Built, and never used on a real restore: the restore tool.
-- Written but never applied: the Terraform module for the custom domain, certificate and DNS.
+- Written and part of `dev`, but not applied yet: the custom domain, certificate and DNS.
 
 ## 1. Summary
 
@@ -250,7 +250,7 @@ backend/
   internal/pgstore/                    the PostgreSQL store, its schema and the Data API driver
   infra/modules/db_secrets/            the two database logins
   infra/modules/service/               the rest of what Terraform creates
-  infra/modules/domain/                certificate, custom domain and DNS; not used yet
+  infra/modules/domain/                certificate, custom domain and DNS
   infra/envs/dev-secrets/  dev/        separate state for each; prod comes later
   scripts/                             Lambda build, plan checker, secrets check
 ```

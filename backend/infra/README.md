@@ -2,7 +2,7 @@
 
 - `modules/db_secrets/`: the two database logins in Secrets Manager.
 - `modules/service/`: everything else one environment needs, except its own domain.
-- `modules/domain/`: certificate, custom domain and DNS. No environment uses it yet.
+- `modules/domain/`: certificate, custom domain and DNS, used by `envs/dev/`.
 - `envs/dev-secrets/`: the secrets of `dev`, with their own state, so that no plan for the service can touch them.
 - `envs/dev/`: the `dev` environment.
 
@@ -35,6 +35,9 @@ changes.
 
 Whenever a plan of `envs/dev/` isn't meant to ship code, use the zips of the deployed build, and stop if
 `source_code_hash` changes.
+
+Every plan of `envs/dev/` also needs `CLOUDFLARE_API_TOKEN` in the environment (see `modules/domain/README.md`).
+Pass `--allow-domain api.trainer-dev.elasticninja.com` to the checker only when the domain is meant to change.
 
 The person applying needs AWS credentials for the account. A missing read permission leaves an apply half failed. For
 `envs/dev-secrets/` the calls are `sts:GetCallerIdentity` and, in Secrets Manager, `GetRandomPassword`, `CreateSecret`,

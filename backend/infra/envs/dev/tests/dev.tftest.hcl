@@ -7,7 +7,7 @@ mock_provider "aws" {
   }
   override_resource {
     target = module.service.aws_apigatewayv2_stage.default
-    values = { id = "stage-id" }
+    values = { id = "$default" }
   }
   override_resource {
     target = module.service.aws_kms_key.signing
@@ -22,6 +22,29 @@ mock_provider "aws" {
     values = { arn = "arn:aws:sns:eu-west-1::alarms" }
   }
   override_data {
+    target = module.domain.data.aws_region.current
+    values = { region = "eu-west-1" }
+  }
+  override_resource {
+    target = module.domain.aws_acm_certificate.api
+    values = {
+      arn = "arn:aws:acm:eu-west-1::certificate/test"
+      domain_validation_options = [{
+        domain_name           = "api.trainer-dev.elasticninja.com"
+        resource_record_name  = "_3f9abc.api.trainer-dev.elasticninja.com."
+        resource_record_type  = "CNAME"
+        resource_record_value = "_7d1ef0.zz.acm-validations.aws."
+      }]
+    }
+  }
+  override_resource {
+    target = module.domain.aws_apigatewayv2_domain_name.api
+    values = {
+      id                        = "domain-id"
+      domain_name_configuration = { target_domain_name = "d-target.execute-api.eu-west-1.amazonaws.com" }
+    }
+  }
+  override_data {
     target = module.service.data.aws_secretsmanager_secret.db_app
     values = { arn = "arn:aws:secretsmanager:eu-west-1::secret:db-app" }
   }
@@ -34,6 +57,10 @@ mock_provider "aws" {
   mock_resource "aws_lambda_function" {
     defaults = { arn = "arn:aws:lambda:eu-west-1::function:mock", invoke_arn = "arn:aws:apigateway:eu-west-1:lambda:path/mock" }
   }
+}
+
+mock_provider "cloudflare" {
+  override_during = plan
 }
 
 variables {
@@ -61,7 +88,7 @@ run "dev_environment_and_outputs" {
       mac_key_id          = output.mac_key_id
       }) == jsonencode({
       api_id              = "api-id"
-      stage_id            = "stage-id"
+      stage_id            = "$default"
       api_endpoint        = "https://endpoint.example.com"
       db_name             = "elastic_trainer_dev"
       api_function_name   = "elastic-trainer-dev-api"
@@ -95,11 +122,12 @@ run "dev_environment_and_outputs" {
 
   assert {
     condition = var.aws_account_id != "" && (
-      length(regexall("(?m)^\\s*provider\\s+\"", join("\n", [for f in fileset(".", "*.tf") : file(f)]))) == 1 &&
-      length(regexall("(?m)^\\s*module\\s+\"", join("\n", [for f in fileset(".", "*.tf") : file(f)]))) == 1 &&
+      length(regexall("(?m)^\\s*provider\\s+\"", join("\n", [for f in fileset(".", "*.tf") : file(f)]))) == 2 &&
+      length(regexall("(?m)^provider \"cloudflare\" \\{\\}$", file("main.tf"))) == 1 &&
+      length(regexall("(?m)^\\s*module\\s+\"", join("\n", [for f in fileset(".", "*.tf") : file(f)]))) == 2 &&
       length(fileset(".", "*.tf.json")) == 0
     )
-    error_message = "The environment must have one provider, one module and no JSON config."
+    error_message = "The environment must have two providers (Cloudflare empty), two modules and no JSON config."
   }
 
   assert {
@@ -127,6 +155,35 @@ run "dev_environment_and_outputs" {
   assert {
     condition     = var.aws_account_id != "" && length(regexall("\\bvalidation\\b", regex("(?ms)^variable \"alarm_email\" \\{.*?^\\}", file("variables.tf")))) == 0
     error_message = "The root alarm_email variable must have no validation; the module has it."
+  }
+}
+
+# A root test cannot see module inputs or resources, so read the source.
+run "domain_module_inputs" {
+  command = plan
+
+  variables {
+    custom_domain_enabled = true
+  }
+
+  assert {
+    condition = var.aws_account_id != "" && jsonencode({ for m in regexall("(?m)^  (\\w+)\\s*=\\s*(\\S+)\\s*$", regex("(?ms)^module \"domain\" \\{.*?^\\}", file("main.tf"))) : m[0] => trim(m[1], "\"") }) == jsonencode({
+      alarm_topic_arn       = "module.service.alarm_topic_arn"
+      api_id                = "module.service.api_id"
+      custom_domain_enabled = "var.custom_domain_enabled"
+      environment           = "dev"
+      hostname              = "api.trainer-dev.elasticninja.com"
+      project               = "elastic-trainer"
+      source                = "../../modules/domain"
+      stage_name            = "module.service.stage_id"
+      zone_name             = "elasticninja.com"
+    })
+    error_message = "The domain module's inputs are wrong."
+  }
+
+  assert {
+    condition     = var.aws_account_id != "" && can(regex("(?ms)^variable \"custom_domain_enabled\" \\{[^}]*default = false", file("variables.tf")))
+    error_message = "The custom domain must be off by default."
   }
 }
 
