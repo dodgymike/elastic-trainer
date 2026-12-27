@@ -5,7 +5,7 @@ The contract between the Android app (`android/` after the move, `app/` today) a
 own design is `backend/DESIGN.md`. Changes need both sides to agree, and anything that changes what
 leaves the phone needs a DECISIONS.md entry.
 
-Hosting (backend design): AWS eu-west-1, Go on Lambda behind API Gateway, DynamoDB, KMS for token
+Hosting (backend design): AWS eu-west-1, Go on Lambda behind API Gateway, PostgreSQL (Aurora), KMS for token
 signing, Terraform. Base URLs: `https://api.trainer.elasticninja.com` (live) and
 `https://api.trainer-dev.elasticninja.com` (testing); neither exists yet.
 

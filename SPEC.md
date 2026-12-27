@@ -52,8 +52,9 @@
 
 - [~] ET-20 · Upload results to the backend, sending only the keep-list fields — backend, P3, in progress
 - [~] ET-21 · Backend auth and an offline retry queue for unsent sessions — backend, P3, in progress
-- [~] ET-62 · Upload: runner that drains the outbox through the results API — app, P1, in progress
+- [x] ET-62 · Upload: runner that drains the outbox through the results API — app, P1
   Pure Kotlin UploadRunner plus results-reply parsing for POST /v1/results per docs/backend-api.md; takes an injected send function and token source; applies Outbox.onOutcome; handles accepted/duplicate/rejected per result, 401 refresh-once, 401 account_gone, 429 Retry-After, 413 split, 5xx backoff; no WorkManager or UI yet. Acceptance: JVM tests for every reply path; nothing sent without consent and a signed-in user. Depends on ET-20, ET-21.
+  _Proof: ./gradlew testDebugUnitTest lintVitalRelease_
 - [~] BE-3 · Backend: Google sign-in and access tokens — P1, in progress
   POST /v1/auth/nonce and POST /v1/auth/google as in docs/backend-api.md, tested with generated keys and a fake key server, no real Google accounts. Depends on BE-2.
 - [x] ET-58 · Docs: agree and commit the backend API contract (docs/backend-api.md) — docs, P1
@@ -65,7 +66,7 @@
   POST /v1/auth/refresh and /v1/auth/logout with the rotation rule in docs/backend-api.md, one table test per rule plus concurrent refreshes. Depends on BE-3.
 - [ ] ET-57 · Repo: move the Android project into android/ for a monorepo with backend/ — build, P1
   Owner request 2026-12-26: the backend is built by the elastic-trainer-melk session in backend/. Move the Gradle project (app/, gradle/, gradlew*, settings/build.gradle.kts, gradle.properties, keystore.properties.example) into android/ in one atomic commit; update scripts/, CLAUDE.md, README, docs and the handover path logic; tests, release build and the content guard still pass.
-- [~] BE-6 · Backend: account deletion and the daily clean-up — P1, in progress
+- [ ] BE-6 · Backend: account deletion and the daily clean-up — P1
   DELETE /v1/me, finishing interrupted deletions, and deleting accounts unused for 24 months. Depends on BE-5.
 - [ ] BE-9 · Backend: certificate, custom domain and DNS for dev — P2
   api.trainer-dev.elasticninja.com through Terraform, after the owner's yes. Depends on BE-8.
@@ -79,6 +80,8 @@
   Sign in with Google (serverClientId = the backend Web client ID), exchange the ID token at POST /v1/auth/google, store backend tokens encrypted with an Android Keystore key, excluded from backup; refresh on 401; sign out; delete account. Adds the INTERNET permission (DECISIONS entry). Depends on: ET-58 (the contract task).
 - [ ] BE-8 · Backend: first dev deploy and smoke test — P1
   Apply the saved dev plan after the owner's yes, then run the smoke test. Depends on BE-7.
+- [~] BE-11 · Backend: move storage to PostgreSQL — P1, in progress
+  Replace the DynamoDB store with PostgreSQL (Aurora) behind the same interface: schema, one-transaction account deletion, a one-time database setup tool, and the same behaviour tests. Replaces the storage part of BE-2.
 - [x] ET-61 · Upload: swap imported plans' ids for random codes before upload — P3
   Owner decision 2026-12-26 (D28): programmeId, sessionId and exerciseId from a plan loaded from a file are replaced with stable random ids, kept on the phone (excluded from upload, included or excluded from backup deliberately), before any upload; built-in programmes upload their fixed codes. Needs a mapping store, tests, privacy review.
   _Proof: ./gradlew testDebugUnitTest lintVitalRelease_

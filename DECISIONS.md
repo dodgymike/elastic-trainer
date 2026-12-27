@@ -635,3 +635,34 @@ Numbered, dated, append-only.
     "Signing in…" etc. with a spinner while working; the status text is a polite live region. No upload switch here
     (another task). Debug builds can show the section over an invented in-memory account
     (`HomePreviewActivity --es account signedin`) for screenshots.
+- **D31 (2026-12-26) Upload runner retry rules (ET-62).** `UploadRunner.runOnce` drains the signed-in account's due
+  outbox entries through `POST /v1/results`. Pure Kotlin; network, tokens, results, id swap and saving are injected.
+  - Nothing is sent, and no token is asked for, with uploads off, nobody signed in, or nothing due. Before every
+    request consent is checked again and the token is asked for with the account it belongs to; a token for another
+    account (or none) stops the run before anything more is sent.
+  - Exceptions from the sender count as no reply, except cancellation, which propagates with nothing saved. The
+    reply, its body and exception messages are never logged; the real sender stops reading after about 1 MB.
+  - Bodies come only from `UploadPrep.prepare` (the app passes `prepareUpload`), so imported ids are always swapped.
+  - 200: accepted and duplicate ids leave the outbox, rejected ones are held with their reason (accepted wins over
+    rejected). A missing or malformed 200 body, or a batch id the reply leaves out, is a retryable server failure.
+  - 401 with `error` exactly `account_gone`, or a refresh that says the account is gone: purge that account and stop.
+    Any other 401 refreshes the token once per run and retries the batch once; a second 401 backs off and stops.
+    A refresh that says signed out marks the sign-out (30-day rule) and stops, entries kept.
+  - 429 waits for `Retry-After` (Outbox caps and defaults it). A 503 honours `Retry-After` when present (the
+    backend waking up), with the same cap; other 5xx, no reply, a failed refresh or an unexpected status back off
+    and stop. 400 holds the batch with the server's code and stops.
+  - Any other 4xx (403, 404, 405, 409, ...) holds nothing: the run stops, entries stay as they were, and the next-run
+    hint is at least 1 h away. A gateway 404 from a wrong address or an undeployed stage must never park the whole
+    queue. So D29's "keep it held" for a 4xx now applies only to 400 (and to a single result still too large).
+  - 413 sends each half again, down to one result, which is then held locally as `too_large`.
+  - Results missing from the store are held as `result_missing`; local check failures are held with their reason.
+    If building the bodies fails for any reason except cancellation, nothing is sent and the run backs off.
+  - Each answered batch is saved before the next is sent. The save takes a change, not a whole state, so results
+    queued during a run are not overwritten; a failed save stops the run. The app's adapter must apply the change
+    under OutboxStore's lock and return the saved state.
+
+- **D32 (2026-12-27) Backend storage moves to PostgreSQL (Aurora).** Confirmed by the owner directly in the Android
+  session, after the backend session proposed it. The API contract's requests and replies don't change. Because the
+  database pauses when idle, the first request after a quiet spell can be slow or get `503` with `Retry-After`; the
+  app retries later and a 503 from refresh never signs out (contract section 6). The privacy wording (deleted data
+  stays in backups for up to 7 days) holds unless the backend session reports otherwise.
