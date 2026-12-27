@@ -47,7 +47,7 @@ object ProgressText {
             val more = result.errors.size - shown.size
             buildString {
                 append("Import failed: ")
-                append(if (shown.isEmpty()) "the file is not a valid programme" else shown.joinToString("; "))
+                append(if (shown.isEmpty()) "the file is not a valid plan" else shown.joinToString("; "))
                 if (more > 0) append(" (+$more more)")
             }
         }
