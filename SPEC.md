@@ -73,9 +73,10 @@
 - [x] BE-6 · Backend: account deletion and the daily clean-up — P1
   DELETE /v1/me, finishing interrupted deletions, and deleting accounts unused for 24 months. Depends on BE-5.
   _Proof: cd backend && go test -race ./..._
-- [~] BE-9 · Backend: certificate, custom domain and DNS for dev — P2, in progress
+- [x] BE-9 · Backend: certificate, custom domain and DNS for dev — P2
   api.trainer-dev.elasticninja.com through Terraform, after the owner's yes. Depends on BE-8.
-- [ ] BE-10 · Backend: end-to-end test with the app on the owner's phone — P1
+  _Proof: cd backend && go run ./cmd/smoke https://api.trainer-dev.elasticninja.com_
+- [~] BE-10 · Backend: end-to-end test with the app on the owner's phone — P1, in progress
   One real sign-in, upload and account deletion against dev. Depends on BE-9 and ET-59.
 - [x] BE-2 · Backend: DynamoDB store for users and sign-in records — P1
   internal/store: table access, find-or-create user in one transaction, conditional writes, expiry checked in code. Tested against DynamoDB Local. Depends on BE-1.
@@ -86,6 +87,8 @@
 - [x] ET-59 · App: Google sign-in with Credential Manager and secure token storage — app, P1
   Sign in with Google (serverClientId = the backend Web client ID), exchange the ID token at POST /v1/auth/google, store backend tokens encrypted with an Android Keystore key, excluded from backup; refresh on 401; sign out; delete account. Adds the INTERNET permission (DECISIONS entry). Depends on: ET-58 (the contract task).
   _Proof: ./gradlew testDebugUnitTest lintVitalRelease_
+- [~] ET-67 · Upload: handle the server's storage cap (storage_full) and daily cap — in progress
+  The backend will cap each account at 5,000 stored results and 500 new results a day (owner decision 2026-12-27). POST /v1/results: a batch that crosses the total cap gets 200 with the overflow rejected as storage_full; an account already at the cap gets 403 storage_full for the whole request; the daily cap gets 429 with Retry-After (at most 24 h). The app holds storage_full results on the phone and says so plainly; contract section 4 and a DECISIONS entry record it.
 - [x] BE-8 · Backend: first dev deploy and smoke test — P1
   Apply the saved dev plan after the owner's yes, then run the smoke test. Depends on BE-7.
   _Proof: cd backend && go run ./cmd/smoke (with the dev address)_
