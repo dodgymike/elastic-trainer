@@ -329,4 +329,51 @@ class UploadIdsTest {
             .filter { call.containsMatchIn(it.readText()) }.map { it.name }.toList()
         assertEquals(listOf("UploadIds.kt"), callers)
     }
+
+    @Test fun postRunResultsKeepTheirCodesAndSendPostRunOnlyWithTheFlag() {
+        val routine = mapOf("post-run-v1" to setOf("full", "short", "pr-walk")) + builtIn
+        val pr = result("pr1", "post-run-v1", "full", "pr-walk")
+        val day = result("r1", "d28", "day-1", "e1")
+        val on = UploadPrep.prepare(listOf(pr, day), UploadIdMap(), ProgrammeOrigin(routine, emptySet()), now, sendActivity = true)
+            .batches.single().body
+        assertTrue(on, on.contains("\"programmeId\":\"post-run-v1\""))
+        assertTrue(on, on.contains("\"activity\":\"post_run\""))
+        assertTrue(on, on.contains("\"activity\":\"training\""))
+        val off = UploadPrep.prepare(listOf(pr, day), UploadIdMap(), ProgrammeOrigin(routine, emptySet()), now, sendActivity = false)
+            .batches.single().body
+        assertFalse(off, off.contains("activity"))
+    }
+
+    @Test fun withTheFlagOffAPostRunResultIsHeldLocallyNotSentUnlabelled() {
+        val routine = mapOf("post-run-v1" to setOf("full", "pr-walk")) + builtIn
+        val pr = result("pr1", "post-run-v1", "full", "pr-walk")
+        val day = result("r1", "d28", "day-1", "e1")
+        val ids = UploadIdMap()
+        val plan = UploadPrep.prepare(listOf(pr, day), ids, ProgrammeOrigin(routine, emptySet()), now, sendActivity = false)
+        assertEquals(listOf(com.elasticninja.trainer.data.ResultExport.LocalReject("pr1", "activity_off")), plan.rejected)
+        assertEquals(listOf("r1"), plan.batches.single().resultIds)
+        assertFalse(plan.batches.single().body.contains("post-run-v1"))
+        assertFalse(ids.changed)
+        // An import that reused the id is training, so it still goes (with swapped ids).
+        val imported = UploadPrep.prepare(listOf(pr), UploadIdMap(), ProgrammeOrigin(routine, setOf("post-run-v1")), now, sendActivity = false)
+        assertTrue(imported.rejected.isEmpty())
+    }
+
+    @Test fun anImportReusingThePostRunIdIsTrainingWithSwappedIds() {
+        val routine = mapOf("post-run-v1" to setOf("full", "pr-walk"))
+        val r = result("pr1", "post-run-v1", "full", "pr-walk")
+        assertEquals("training", UploadPrep.activity(r, ProgrammeOrigin(routine, setOf("post-run-v1"))))
+        assertEquals("training", UploadPrep.activity(r.copy(sessionId = "made-up"), ProgrammeOrigin(routine, emptySet())))
+        assertEquals("post_run", UploadPrep.activity(r, ProgrammeOrigin(routine, emptySet())))
+        val body = UploadPrep.prepare(listOf(r), UploadIdMap(), ProgrammeOrigin(routine, setOf("post-run-v1")), now, sendActivity = true)
+            .batches.single().body
+        assertFalse(body, body.contains("post-run-v1"))
+    }
+
+    @Test fun builtInRoutineIdsAreItsSessionKeysAndExerciseCodes() {
+        val loaded = com.elasticninja.trainer.data.routine.RoutineLoader.load(File("src/main/assets/programmes/post-run-v1.json").readText())!!
+        val known = BuiltInIds.routine(loaded.routine)
+        assertTrue(known.containsAll(setOf("full", "short", "pr-walk", "pr-bridge", "pr-balance")))
+        assertEquals(loaded.routine.sessions.size + loaded.routine.exercises.size, known.size)
+    }
 }

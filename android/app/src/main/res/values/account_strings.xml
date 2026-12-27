@@ -38,6 +38,12 @@
     <!-- "Upload my results" (ET-64, D34): what goes is ResultExport.UPLOAD_FIELDS and EXERCISE_UPLOAD_FIELDS. -->
     <string name="upload_switch">Upload my results</string>
     <string name="upload_help">Sends only results you save while this is on: when you trained, which plan and session, how long it took and whether you finished, and for each exercise which one it was, its sets, reps, time and whether you skipped it. Never your name, notes, pain scores, test scores or weights.</string>
+    <!-- Shown instead of upload_help once UploadFeatures.SEND_ACTIVITY is on (D44). -->
+    <string name="upload_help_after_run">Sends only what you save while this is on. Training: when you trained, which plan and session, how long it took and whether you finished, and for each exercise which one it was, its sets, reps, time and whether you skipped it. After-run sessions: when, full or quick, how long it took and whether you finished, and for each move which one it was, its sets, reps, time and whether you skipped it. Never your name, notes, pain scores, test scores or weights.</string>
+    <string name="upload_reask_title">Uploads now include your after-run sessions</string>
+    <string name="upload_reask_body">With uploads on, after-run sessions you finish, leave, or close the app on from now on are sent too: when you did it, full or quick, how long it took, whether you finished, and for each move which one it was, its sets, reps, time and whether you skipped it. Never your name, notes, pain scores, test scores or weights. Training results upload as before.</string>
+    <string name="upload_reask_keep">Keep uploads on</string>
+    <string name="upload_reask_off">Turn uploads off</string>
     <string name="upload_help_off">Switching it off stops uploads. Results not yet sent stay on this phone. On a new phone it starts off.</string>
     <plurals name="upload_waiting">
         <item quantity="one">%d result waiting to upload.</item>

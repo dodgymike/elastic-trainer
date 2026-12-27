@@ -1,6 +1,7 @@
 package com.elasticninja.trainer.upload
 
 import com.elasticninja.trainer.account.AccountEvents
+import com.elasticninja.trainer.model.SessionResult
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -105,13 +106,21 @@ object UploadSchedule {
  * ([waiting]) and how many are held and never retried by themselves ([held]: refused by the server, too large, or no
  * longer stored) and how many are kept because the server's storage is full ([storageFull], D36).
  */
-data class UploadStatus(val enabled: Boolean = false, val waiting: Int = 0, val held: Int = 0, val storageFull: Int = 0)
+data class UploadStatus(
+    val enabled: Boolean = false, val waiting: Int = 0, val held: Int = 0, val storageFull: Int = 0,
+    /** Uploads are on under the old text: the one-time "Uploads now include your after-run sessions" notice shows (D42). */
+    val askAfterRun: Boolean = false,
+    /** The switch's text names after-run sessions ([UploadFeatures.SEND_ACTIVITY]). */
+    val includesAfterRun: Boolean = false,
+)
 
 /** The "Upload my results" switch as the screen sees it. */
 interface UploadSwitch {
     val status: StateFlow<UploadStatus>
     fun setUploads(on: Boolean)
     fun refresh()
+    /** The after-run notice's answer: [keep] "Keep uploads on", else "Turn uploads off". */
+    fun answerAfterRun(keep: Boolean) {}
 }
 
 /**
@@ -131,6 +140,7 @@ class UploadCoordinator(
     private val backendOn: Boolean = true,
     private val endSession: suspend (userId: String) -> Unit = {},
     private val log: (String) -> Unit = {},
+    private val sendActivity: Boolean = UploadFeatures.SEND_ACTIVITY,
 ) : AccountEvents, UploadSwitch {
     private val _status = MutableStateFlow(UploadStatus())
     override val status: StateFlow<UploadStatus> = _status
@@ -171,6 +181,87 @@ class UploadCoordinator(
         if (outbox.enqueue(resultId, userId, consent)) decide(UploadEvent.ResultQueued) else log("upload: could not queue a result")
         refreshStatus()
     }
+
+    /**
+     * A post-run session record is final (finished, or ended early and left; D44): queues [resultId] once, ever,
+     * when [sendActivity] is on and the signed-in account has uploads on and has agreed to after-run sessions. Saves
+     * made as the session goes never call this. Ordered and waited for like [onResultSaved].
+     */
+    suspend fun onPostRunFinal(resultId: String) {
+        if (!backendOn || !sendActivity) return
+        val done = CompletableDeferred<Unit>()
+        post {
+            try {
+                val userId = signedInUser()
+                val consent = settings.get()
+                if (userId != null && consent.afterRunEnabledFor(userId)) {
+                    if (outbox.enqueueOnce(resultId, userId, consent)) decide(UploadEvent.ResultQueued)
+                    else log("upload: could not queue a result")
+                    refreshStatus()
+                } else if (!outbox.markDecided(resultId)) {
+                    log("upload: could not record a final session")
+                }
+            } finally {
+                done.complete(Unit)
+            }
+        }
+        if (withTimeoutOrNull(QUEUE_WAIT_MS) { done.await() } == null) log("upload: queueing a result timed out")
+    }
+
+    /**
+     * At app start: after-run sessions saved but never made final (the app was closed on the screen) are final once
+     * their last save is [STALE_POST_RUN_MS] old. Queued once each, under the same rules as [onPostRunFinal], and only
+     * sessions started since the account agreed, so nothing from before the agreement uploads (D44).
+     */
+    suspend fun finaliseStalePostRuns(records: List<SessionResult>) {
+        if (!backendOn || !sendActivity) return
+        val done = CompletableDeferred<Unit>()
+        post {
+            try {
+                queueStale(records)
+            } finally {
+                done.complete(Unit)
+            }
+        }
+        if (withTimeoutOrNull(QUEUE_WAIT_MS) { done.await() } == null) log("upload: queueing a result timed out")
+    }
+
+    private suspend fun queueStale(records: List<SessionResult>) {
+        val userId = signedInUser() ?: return
+        val consent = settings.get()
+        if (!consent.afterRunEnabledFor(userId)) return
+        val state = outbox.state()
+        val since = maxOf(consent.afterRunSinceEpochMs ?: return, state.resetAtEpochMs ?: 0L)
+        val cutoff = nowMs() - STALE_POST_RUN_MS
+        val decided = state.queuedOnce.toSet()
+        val stale = records.filter { it.finishedAtEpochMs <= cutoff && it.startedAtEpochMs >= since && it.id !in decided }
+        if (stale.isEmpty()) return
+        if (stale.all { outbox.enqueueOnce(it.id, userId, consent) }) decide(UploadEvent.ResultQueued) else log("upload: could not queue a result")
+        refreshStatus()
+    }
+
+    /**
+     * A post-run record's first save: when it could not be queued right now (flag off, signed out, uploads off, not
+     * agreed), it is marked decided at once, so no later sweep can take it, whoever signs in (D44).
+     */
+    suspend fun onPostRunStarted(resultId: String) {
+        if (!backendOn) return
+        val done = CompletableDeferred<Unit>()
+        post {
+            try {
+                val userId = signedInUser()
+                if (!sendActivity || userId == null || !settings.get().afterRunEnabledFor(userId)) {
+                    if (!outbox.markDecided(resultId)) log("upload: could not record a session")
+                }
+            } finally {
+                done.complete(Unit)
+            }
+        }
+        if (withTimeoutOrNull(QUEUE_WAIT_MS) { done.await() } == null) log("upload: recording a session timed out")
+    }
+
+    /** After Clear all: the start-up sweep takes nothing started before now (D44). */
+    fun clearedAll() = post { settings.restartAfterRunWindow(); refreshStatus() }
 
     /** At process start (UI or upload job): purge accounts signed out for 30 days, then schedule if something is due. */
     suspend fun start() {
@@ -230,7 +321,7 @@ class UploadCoordinator(
         val userId = signedInUser()
         if (userId != null) {
             if (on) {
-                if (settings.enable(userId)) decide(UploadEvent.SwitchedOn)
+                if (settings.enable(userId, afterRun = sendActivity)) decide(UploadEvent.SwitchedOn)
             } else if (settings.disable()) {
                 decide(UploadEvent.SwitchedOff)
             }
@@ -239,6 +330,19 @@ class UploadCoordinator(
     }
 
     override fun refresh() = post { refreshStatus() }
+
+    /** The after-run notice (D42): keep records the agreement; turning off is the switch going off. */
+    override fun answerAfterRun(keep: Boolean) = post {
+        val userId = signedInUser()
+        if (userId != null) {
+            if (keep) {
+                if (!settings.acceptAfterRun(userId)) log("upload: could not save the after-run answer")
+            } else if (settings.disable()) {
+                decide(UploadEvent.SwitchedOff)
+            }
+        }
+        refreshStatus()
+    }
 
     /**
      * The user opened the app (MainActivity only, not the upload job's cold start): storage-full results may try once
@@ -252,12 +356,14 @@ class UploadCoordinator(
     }
 
     override fun signedIn(userId: String) = post {
+        settings.restartAfterRunWindow() // sessions from before this sign-in are never swept (D44)
         outbox.signIn(userId)
         decide(UploadEvent.SignedIn)
         refreshStatus()
     }
 
     override fun signedOut(userId: String) = post {
+        settings.restartAfterRunWindow()
         outbox.signOut(userId)
         decide(UploadEvent.SignedOut)
         refreshStatus()
@@ -301,15 +407,19 @@ class UploadCoordinator(
 
     private suspend fun refreshStatus() {
         val userId = signedInUser()
-        val enabled = settings.get().uploadEnabledFor(userId)
+        val consent = settings.get()
+        val enabled = consent.uploadEnabledFor(userId)
         val pending = userId?.let { outbox.pendingFor(it) }.orEmpty()
         _status.value = UploadStatus(
             enabled, pending.count { !it.held && !it.storageFull }, pending.count { it.held }, pending.count { it.storageFull },
+            askAfterRun = sendActivity && consent.afterRunAskFor(userId), includesAfterRun = sendActivity,
         )
     }
 
     companion object {
         const val QUEUE_WAIT_MS = 10_000L
+        /** An after-run session last saved this long ago, never left, counts as final at app start (D44). */
+        const val STALE_POST_RUN_MS = 12L * 60 * 60 * 1000
     }
 
     private fun post(task: suspend () -> Unit) {

@@ -8,6 +8,7 @@
             "finishedAtEpochMs": 1767000120000,
             "activeSeconds": 100,
             "completed": true,
+            "activity": "training",
             "exercises": [
                 {
                     "exerciseId": "squat",
@@ -26,6 +27,7 @@
             "finishedAtEpochMs": 1767000720000,
             "activeSeconds": 100,
             "completed": true,
+            "activity": "training",
             "exercises": [
                 {
                     "exerciseId": "side-plank",
@@ -44,6 +46,7 @@
             "finishedAtEpochMs": 1767003900000,
             "activeSeconds": 240,
             "completed": false,
+            "activity": "training",
             "exercises": [
                 {
                     "exerciseId": "squat",
@@ -54,6 +57,32 @@
                 },
                 {
                     "exerciseId": "side-plank",
+                    "setsCompleted": 0,
+                    "repsCompleted": 0,
+                    "workSeconds": 0,
+                    "skipped": true
+                }
+            ]
+        },
+        {
+            "resultId": "00000000-0000-4000-8000-000000000005",
+            "sessionId": "short",
+            "programmeId": "post-run-v1",
+            "startedAtEpochMs": 1767004200000,
+            "finishedAtEpochMs": 1767004560000,
+            "activeSeconds": 330,
+            "completed": false,
+            "activity": "post_run",
+            "exercises": [
+                {
+                    "exerciseId": "pr-calf-straight",
+                    "setsCompleted": 2,
+                    "repsCompleted": 0,
+                    "workSeconds": 60,
+                    "skipped": false
+                },
+                {
+                    "exerciseId": "pr-hip-kneel",
                     "setsCompleted": 0,
                     "repsCompleted": 0,
                     "workSeconds": 0,

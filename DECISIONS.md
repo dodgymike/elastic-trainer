@@ -899,3 +899,42 @@ Numbered, dated, append-only.
   Early ends mirror EngineCore: Close or Reset before the end saves nothing; StepClock has no Skip, and Skip
   exercise in a day run abandons the exercise (no result). Count-up tests stay saved by hand; cores without an
   exercise id (demo, post-run timed cards) give none, and record = false runs are still kept out by RecordGate.
+
+- **D44 (2026-12-27) Uploads carry the activity; after-run sessions upload (ET-71).** Implements D41's "post-run
+  results upload first" and D42's re-ask, behind one switch: `UploadFeatures.SEND_ACTIVITY` (`upload/UploadFeatures.kt`),
+  false until the backend accepts `activity`. While false, uploads are exactly as before ET-71: no `activity` field,
+  after-run sessions never queued, no notice, the old switch text.
+  - Keep-list: `activity` joins `ResultExport.UPLOAD_FIELDS` (contract section 4: `training` or `post_run`; missing
+    means training). It is not stored on `SessionResult`: it comes from where the result is kept
+    (`ResultExport.DERIVED`). `UploadPrep.activity` says `post_run` only for the built-in post-run routine's own results
+    (programme `post-run-v1`, every id one of its codes, `BuiltInIds.routine`), decided before the id swap; anything
+    else, an import that reused that id included, is `training` with swapped ids. Any other value is left out locally
+    as `invalid_activity`. The shared `docs/examples/upload-batch.json` gains activities and one invented after-run
+    result; the backend contract test lists `activity` as a sent field.
+  - What is queued: a post-run record once it is final: when it is saved with every move done (finished), when the
+    user leaves the post-run screen with a saved record (finished or ended early; `PostRunViewModel.reset`), or, at app
+    start, when it was saved but never left and its last save is 12 hours old (`UploadCoordinator.finaliseStalePostRuns`,
+    the app closed on the screen). Partial saves made as the session goes never queue. "Leave anyway" after a failed
+    save (or leaving without saving) makes final, and so uploads, the last version that was saved; kept on purpose, as
+    that version is what the log keeps. `Outbox.enqueueOnce` remembers the newest 1,000
+    after-run ids (`OutboxState.queuedOnce`), so a record is queued at most once, even after it was sent or purged; a
+    later save of the same record makes no second upload (the body is read from the routine log at send time, so an
+    edit made before it is sent goes with it). A record that became final while it could not be queued (signed out,
+    uploads off, not agreed) is remembered as decided (`Outbox.markDecided`); so is one whose first save happens while
+    it could not be queued (flag off, signed out, uploads off, not agreed; `UploadCoordinator.onPostRunStarted`), so
+    it never uploads later, whoever signs in. The start-up sweep only takes sessions started after the latest of: the
+    agreement, the last sign-in, the last sign-out and the last Clear all (`UploadSettings.afterRunSinceEpochMs`, moved
+    to now by each of those), and the last outbox reset (`OutboxState.resetAtEpochMs`, set when the outbox file is set
+    aside as unreadable or emptied, since its `queuedOnce` memory is then lost). Consent is checked when the session
+    happened, not only when the sweep runs, so a session done signed out or under another account and left open on
+    screen never uploads under the account that signs in next. One result per session: programme `post-run-v1`, session `full`/`short`, one entry per
+    move, the same allow-listed fields. Per-account queueing, the 30-day sign-out purge, the account-gone purge and
+    Clear all apply as to other results; the purges keep `queuedOnce`, and Clear all wipes it along with the routine log.
+  - Flag turned back off: `UploadPrep.prepare` holds a queued after-run result locally as `activity_off` instead of
+    sending it without `activity`, where the server would count it as training.
+  - Agreement: `UploadSettings.afterRunForUserId` (in `noBackupFilesDir/upload/` with the switch, never backed up)
+    names the account that agreed to after-run uploads. Switching on under the new text sets it; a settings file
+    from before has none, so an account with uploads on sees the one-time notice ("Uploads now include your after-run
+    sessions", "Keep uploads on" / "Turn uploads off") over any screen, which back and outside taps do not close. Until
+    it is answered, after-run sessions are not queued; training results still are. "Turn uploads off" is the switch
+    going off; switching back on later agrees under the new text.

@@ -1,6 +1,7 @@
 package com.elasticninja.trainer.data
 
 import com.elasticninja.trainer.model.SessionResult
+import com.elasticninja.trainer.upload.UploadFeatures
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -12,7 +13,7 @@ import kotlinx.serialization.json.JsonPrimitive
 object ResultExport {
     val UPLOAD_FIELDS: Set<String> = setOf(
         "resultId", "sessionId", "programmeId", "startedAtEpochMs", "finishedAtEpochMs",
-        "activeSeconds", "completed", "exercises",
+        "activeSeconds", "completed", "activity", "exercises",
     )
     val EXERCISE_UPLOAD_FIELDS: Set<String> = setOf(
         "exerciseId", "setsCompleted", "repsCompleted", "workSeconds", "skipped",
@@ -20,6 +21,14 @@ object ResultExport {
 
     /** Model fields deliberately kept on the device. `id` is uploaded, renamed to `resultId` (D28). */
     internal val EXCLUDED: Set<String> = emptySet()
+
+    /** Uploaded fields that are not model fields: `activity` comes from where the result is kept (D44). */
+    internal val DERIVED: Set<String> = setOf("activity")
+
+    /** The contract's `activity` values (section 4); a result sent without it counts as training (D44). */
+    const val ACTIVITY_TRAINING = "training"
+    const val ACTIVITY_POST_RUN = "post_run"
+    val ACTIVITIES: Set<String> = setOf(ACTIVITY_TRAINING, ACTIVITY_POST_RUN)
 
     const val MAX_BATCH = 50
     const val MAX_BODY_BYTES = 256 * 1024
@@ -61,9 +70,13 @@ object ResultExport {
     /**
      * Splits [results] into request bodies of at most [MAX_BATCH] results and [maxBodyBytes] bytes, leaving out
      * (and reporting) those that fail [check] or alone exceed the cap (`too_large`). For a repeated result id only the
-     * first copy counts (sent or rejected), matching the backend's first-upload-wins rule.
+     * first copy counts (sent or rejected), matching the backend's first-upload-wins rule. [activityOf] gives each
+     * result's `activity`; null (while [UploadFeatures.SEND_ACTIVITY] is off) sends none, as before (D44).
      */
-    fun toUploadBatches(results: List<SessionResult>, nowMs: Long, maxBodyBytes: Int = MAX_BODY_BYTES): UploadPlan {
+    fun toUploadBatches(
+        results: List<SessionResult>, nowMs: Long, maxBodyBytes: Int = MAX_BODY_BYTES,
+        activityOf: ((SessionResult) -> String)? = null,
+    ): UploadPlan {
         val rejected = ArrayList<LocalReject>()
         val batches = ArrayList<UploadBatch>()
         var current = ArrayList<Pair<String, JsonObject>>()
@@ -77,9 +90,10 @@ object ResultExport {
         }
         for (r in results) {
             if (!seen.add(r.id)) continue
-            val reason = check(r, nowMs)
+            val activity = activityOf?.invoke(r)
+            val reason = check(r, nowMs) ?: "invalid_activity".takeIf { activity != null && activity !in ACTIVITIES }
             if (reason != null) { rejected += LocalReject(r.id, reason); continue }
-            val obj = resultJson(r)
+            val obj = resultJson(r, activity)
             val size = obj.toString().toByteArray(Charsets.UTF_8).size + 1 // + the comma
             if (WRAPPER_BYTES + size - 1 > maxBodyBytes) { rejected += LocalReject(r.id, "too_large"); continue }
             if (current.size == MAX_BATCH || (current.isNotEmpty() && WRAPPER_BYTES + bytes + size - 1 > maxBodyBytes)) flush()
@@ -92,16 +106,18 @@ object ResultExport {
 
     /**
      * Test/export only (keep-list shape, no local checks). Upload code must use UploadPrep.prepare (via
-     * AppContainer.prepareUpload), which swaps imported ids before calling [toUploadBatches] (D28).
+     * AppContainer.prepareUpload), which swaps imported ids before calling [toUploadBatches] (D28). Every result is
+     * shown with an activity ([activityOf], training by default), as the app sends once SEND_ACTIVITY is on.
      */
-    fun toUploadJson(results: List<SessionResult>): String = JsonArray(results.map(::resultJson)).toString()
+    fun toUploadJson(results: List<SessionResult>, activityOf: (SessionResult) -> String = { ACTIVITY_TRAINING }): String =
+        JsonArray(results.map { resultJson(it, activityOf(it)) }).toString()
 
     private fun body(objects: List<JsonObject>): String = JsonObject(mapOf("results" to JsonArray(objects))).toString()
 
     private const val WRAPPER_BYTES = 14 // {"results":[]}
 
     /** Built by hand, never by serialising the model, so new fields cannot leak by accident. */
-    private fun resultJson(r: SessionResult) = JsonObject(mapOf(
+    private fun resultJson(r: SessionResult, activity: String?) = JsonObject(listOfNotNull(
         "resultId" to JsonPrimitive(r.id),
         "sessionId" to JsonPrimitive(r.sessionId),
         "programmeId" to JsonPrimitive(r.programmeId),
@@ -109,6 +125,7 @@ object ResultExport {
         "finishedAtEpochMs" to JsonPrimitive(r.finishedAtEpochMs),
         "activeSeconds" to JsonPrimitive(r.activeSeconds),
         "completed" to JsonPrimitive(r.completed),
+        activity?.let { "activity" to JsonPrimitive(it) },
         "exercises" to JsonArray(r.exercises.map { e ->
             JsonObject(mapOf(
                 "exerciseId" to JsonPrimitive(e.exerciseId),
@@ -118,5 +135,5 @@ object ResultExport {
                 "skipped" to JsonPrimitive(e.skipped),
             ))
         }),
-    ))
+    ).toMap())
 }

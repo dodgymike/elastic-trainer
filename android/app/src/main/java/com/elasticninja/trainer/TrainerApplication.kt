@@ -104,11 +104,24 @@ class AppContainer(context: Context) {
     /** Selection and per-programme v2 progress (D14). */
     val programmeStore = ProgrammeStore(File(app.filesDir, StorageLayout.PROGRAMMES_DIR), root = app.filesDir)
 
-    /** Post-run sessions, logged apart from programme progress and never queued for upload (D40). */
+    /** Post-run sessions, logged apart from programme progress (D40); a final one may upload (D44, [postRunFinal]). */
     val routineLog = RoutineLog(File(app.filesDir, StorageLayout.PROGRAMMES_DIR), root = app.filesDir)
 
     /** Set once the post-run safety text has been shown, so later visits open with it folded (D40). Local only. */
     val postRunSafetySeen = SeenFlag(File(app.filesDir, SeenFlag.POST_RUN_SAFETY_FILE))
+
+    /**
+     * A post-run session record [resultId] is final (left, finished or ended early): offered to the upload queue,
+     * which takes it once, only with UploadFeatures.SEND_ACTIVITY on and after-run uploads agreed (D44).
+     */
+    fun postRunFinal(resultId: String) {
+        uploads?.let { u -> scope.launch { u.onPostRunFinal(resultId) } }
+    }
+
+    /** A post-run record's first save: if it could not upload right now, it never will (D44). */
+    fun postRunStarted(resultId: String) {
+        uploads?.let { u -> scope.launch { u.onPostRunStarted(resultId) } }
+    }
 
     /** The built-in post-run routine (D38), or null if its asset is missing or invalid. */
     val postRun: LoadedRoutine? by lazy { RoutineLoader.fromAssets { app.assets.open(it) } }
@@ -130,7 +143,8 @@ class AppContainer(context: Context) {
         val known = withContext(Dispatchers.IO) {
             val seed = AppJson.decodeFromString(ProgrammeBundle.serializer(), seedText())
             val v1 = mapOf(seed.programme.id to BuiltInIds.v1(seed))
-            designer?.programme?.let { mapOf(it.id to BuiltInIds.designer(it)) + v1 } ?: v1
+            val routine = postRun?.routine?.let { mapOf(it.id to BuiltInIds.routine(it)) }.orEmpty()
+            (designer?.programme?.let { mapOf(it.id to BuiltInIds.designer(it)) + v1 } ?: v1) + routine
         }
         return uploadIds.prepare(results, { ProgrammeOrigin.of(known, it, current) }, nowMs)
     }
@@ -164,7 +178,7 @@ class AppContainer(context: Context) {
             // Post-run sessions go too (D40), even if a part above failed.
             routineLog.clear() && programmes
         }
-        uploads?.refresh()
+        uploads?.clearedAll()
         return cleared
     }
 
@@ -210,7 +224,8 @@ class AppContainer(context: Context) {
             results = UploadResultSource { ids ->
                 val data = withTimeoutOrNull(RESULTS_WAIT_MS) { repository.data.filterNotNull().first() } ?: throw IOException("results not loaded")
                 val wanted = ids.toSet()
-                data.user.results.filter { it.id in wanted }
+                // Post-run sessions are kept in their own log (D40, D44); only final ones are ever queued.
+                data.user.results.filter { it.id in wanted } + routineLog.load().filter { it.id in wanted }
             },
             preparer = ::prepareUpload,
             sender = HttpUploadSender(uploadTransport, System::currentTimeMillis),
@@ -256,7 +271,13 @@ class AppContainer(context: Context) {
         }
         if (!loadStarted.compareAndSet(false, true)) return
         account?.let { a -> scope.launch { a.load() } }
-        uploads?.let { u -> scope.launch { u.start() } }
+        uploads?.let { u ->
+            scope.launch {
+                u.start()
+                // After-run sessions left open when the app closed become final after a while (D44).
+                u.finaliseStalePostRuns(routineLog.load())
+            }
+        }
         logoutRetry?.let { r -> scope.launch { r.resume() } }
         scope.launch {
             try {

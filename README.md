@@ -100,8 +100,13 @@ a backend URL that is not https.
   It runs on AWS in Ireland. Accounts unused for 24 months are deleted (normally within a day; a large backlog is cleared at 50 a day); deleted data can remain in backups for up to
   7 days. It does not store your IP address.
 - Your progress, pain scores and notes stay on the phone, in the app's private storage.
-- After-run sessions (the post-run stretches) are kept on the phone, included in backup like progress, removed by
-  "Delete all progress", and not uploaded (D40).
+- After-run sessions (the post-run stretches) are kept on the phone, included in backup like progress and removed by
+  "Delete all progress" (D40). They are not uploaded yet. Once after-run uploads are turned on in the app (D44), a
+  session uploads once when you finish it, leave it, or close the app on it (then 12 hours after its last save):
+  when, full or quick, how long it took, whether you finished, and for each move which one it was, its sets, reps,
+  time and whether you skipped it. Only with "Upload my results" on and signed in with the account that switched it
+  on, from when that account last signed in; and, if you switched it on before, only after you answer a one-time
+  notice.
 - Android cloud backup and device transfer include that data (a choice recorded in D11), so it can
   follow you to a new phone through your Google account. Details are in [docs/architecture.md](docs/architecture.md).
 - Uploading results is possible but opt-in per account: signing in uploads nothing, and the "Upload my results"
@@ -110,8 +115,8 @@ a backend URL that is not https.
   waiting to upload stay on the phone. Signed-out results are kept 30 days, then wiped; a deleted account's are
   wiped at once (D28, D34).
 - Only the fields in `ResultExport.UPLOAD_FIELDS` may leave the device, and a test asserts that list: a random `resultId`, the session and programme ids, start and finish times,
-  active seconds, whether it was completed, and per exercise its id, sets, reps, work seconds and whether it was
-  skipped. No names, emails, location, device identifiers, notes, pain scores, test scores or weights are uploaded.
+  active seconds, whether it was completed, whether it was training or an after-run session (sent once after-run
+  uploads are turned on, D44), and per exercise its id, sets, reps, work seconds and whether it was skipped. No names, emails, location, device identifiers, notes, pain scores, test scores or weights are uploaded.
   For plans loaded from a file, the programme, session and exercise ids are replaced with random codes kept on the
   phone before any upload.
 
