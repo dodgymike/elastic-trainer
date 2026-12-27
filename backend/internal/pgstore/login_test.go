@@ -43,7 +43,7 @@ func TestAppLoginCannot(t *testing.T) {
 	} {
 		refused(sql)
 	}
-	for _, table := range []string{"users", "families", "results", "nonces", "rate_counters", "deletion_records", "schema_migrations"} {
+	for _, table := range []string{"users", "families", "results", "nonces", "rate_counters", "deletion_records", "inactive_deletions", "schema_migrations"} {
 		refused("TRUNCATE trainer." + table)
 	}
 	// GRANT without the grant option is a warning, not an error: nothing is given.

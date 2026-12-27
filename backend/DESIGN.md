@@ -82,21 +82,30 @@ only the current generation, never the token or a hash of it, so a leaked databa
 **Rotation rule (the exact wording for the contract)**
 1. A bad MAC, unknown family or expired family returns 401 and changes nothing.
 2. The current generation: move to the next one and return the new pair.
-3. The immediately previous generation, while the new pair is unused: return the same new refresh token again, with a
-   freshly signed access token.
-4. The immediately previous generation after the new pair was used, or anything older: revoke the family, return 401.
+3. The immediately previous generation, while the new pair is unused and no more than 48 hours after the family moved
+   to it: return the same new refresh token again, with a freshly signed access token. This does not start the 48 hours
+   again.
+4. The immediately previous generation after the new pair was used or after those 48 hours, or anything older: revoke
+   the family, return 401.
 5. The new pair counts as used at the first API call with its access token, or when its refresh token is refreshed.
 
 The app MUST save the new refresh token durably before it uses the new access token, and must run one refresh at a
 time. A family ends after 60 days without a refresh, or 365 days after sign-in.
 
 This replaces the 60-second window discussed earlier. A phone that loses a reply may have no network for hours, and
-would then be signed out. "Until the new pair is used" survives any outage, and closes sooner than 60 seconds in the
-normal case.
+would then be signed out. "Until the new pair is used" closes sooner than 60 seconds in the normal case, and the limit
+of 48 hours leaves time for a long outage. After a longer one, a phone that lost the reply has to sign in again.
 
 **How it is applied**
 - Moving to the next generation is one conditional `UPDATE`: the family exists, its generation is the expected one and
   it has not expired. If the condition fails, read again and apply the rule afresh.
+- That `UPDATE` also stores the time, in `advanced_at`. A repeat of it changes nothing, so the 48 hours count from the
+  move itself. They are compared in whole seconds with the function's clock, and exactly 48 hours is still in time. The
+  length is `previousWindow` in `internal/session/session.go`.
+- Families from before `advanced_at` count from the migration that added it. A build from before it doesn't write it,
+  but its moves set the expiry 60 days ahead, so the later of `advanced_at` and 60 days before the expiry is used. In
+  the last 60 days of a family's year the expiry is nearer than that, and only `advanced_at` counts. So deploy the code
+  within 48 hours of that migration, and after a rollback go forward again just as soon.
 - Marking a pair as used is conditional on the same generation, and is safe to repeat.
 - No update creates a missing user or family, so nothing is recreated after an account is deleted.
 - Logout with a valid MAC revokes the family at any generation and returns 204. A bad token also returns 204 and
@@ -135,27 +144,32 @@ built. So that key is never deleted.
 6. The first upload of a `resultId` wins. A later one with different content is reported as `duplicate`.
 7. An account holds at most 5,000 results and can store at most 500 in any 24 hours. At the first limit, what fits is
    stored and the rest is rejected one by one, so the app knows which results are safe; an account that is already full
-   gets a 403. The second limit passes with time, so it is a 429 for the whole batch, with `Retry-After`. Repeats count
+   gets a 403. The second limit passes with time, so it is a 429 for the whole batch, with `Retry-After`. Only the
+   results that fit in the account count towards it. Repeats count
    towards neither, so sending a batch again never turns an accepted result into a refused one. The limits are
    approximate when several uploads arrive at once. The numbers are `MaxStoredResults` and `MaxDailyResults` in
    `internal/pgstore/results.go`.
 8. An account keeps its 20 newest sign-ins (`MaxFamilies` in `internal/pgstore/families.go`), counting ended ones. A new
    sign-in removes the oldest beyond that, and a removed one has to sign in again.
-9. `GET /v1/results` is left out of version 1. When it is added, it should page by the time the server received a
-   result, not `startedAtEpochMs`; otherwise a late upload is missed.
+9. `activity` says which kind of activity a result is of. It is optional, so an app that doesn't send it keeps working,
+   and it has a fixed list of values, so it can't hold free text.
+10. `GET /v1/results` is left out of version 1. When it is added, it should page by the time the server received a
+    result, not `startedAtEpochMs`; otherwise a late upload is missed.
 
 ## 5. Data
 
-The tables are in the schema `trainer`. The full definition is `internal/pgstore/schema/sql/0001_init.sql`.
+The tables are in the schema `trainer`. The full definition is the files in
+`internal/pgstore/schema/sql/`, applied in order.
 
 | Table | Key | Holds | Removed |
 |---|---|---|---|
-| `users` | `id`; `google_key` is unique | `created_at`, `last_seen_on` (a date) | On deletion, or after 24 months unused |
-| `families` | `user_id`, `id` | `generation`, `used`, `revoked`, `created_at`, `expires_at` | Once expired, or once 20 are newer |
+| `users` | `id`; `google_key` is unique | `created_at`, `last_seen_on` (a date) | On deletion, or after 24 months unused, at most 50 a day |
+| `families` | `user_id`, `id` | `generation`, `used`, `revoked`, `created_at`, `expires_at`, `advanced_at` | Once expired, or once 20 are newer |
 | `results` | `user_id`, `id` (the `resultId`) | The upload fields, with `exercises` as `jsonb`, and `received_at` | With the user |
 | `rate_counters` | `user_id` | `minute`, `count`: one row per user, reused each minute | Once over an hour old |
 | `nonces` | `hash` (SHA-256 of the nonce's random part) | `expires_at`, an hour after the nonce itself expires | Once expired |
 | `deletion_records` | `user_id` | `deleted_at`, `expires_at` (14 days later) | Once expired |
+| `inactive_deletions` | `day` | `count`: how many accounts the sweep deleted that day, and nothing about them | After two days |
 
 `families`, `results` and `rate_counters` have a foreign key to `users` with `ON DELETE CASCADE`. `deletion_records` has
 none, because it outlives the user. `schema_migrations` records which schema files were applied.
@@ -181,8 +195,8 @@ none, because it outlives the user. `schema_migrations` records which schema fil
 ## 6. Privacy
 
 - Stored about a person: a random user id, a keyed hash of the Google account id, the date the account was made and the
-  day it was last used, a record of each sign-in (random id, dates, state), a request count for the last active minute
-  and the uploaded results. No name, email, IP address or device identifier.
+  day it was last used, a record of each sign-in (random id, state, when it was made, last refreshed and expires), a
+  request count for the last active minute and the uploaded results. No name, email, IP address or device identifier.
 - **Logs** hold the request id, route, status, duration and error code. A 503 may add `cause`: fixed text, or an
   operation name with the service's error code and request id. If the last-seen date can't be written, a warning holds
   the request id and a cause. A failed start logs a fixed reason or the names of missing settings, never values. The
@@ -210,10 +224,14 @@ none, because it outlives the user. `schema_migrations` records which schema fil
   The exact steps are in `infra/README.md`. The tool for step 2 is `cmd/redelete`. An account deleted again in the copy
   gets a new 14-day record, so after a restore a record can last almost 28 days from the original deletion.
 - **Daily sweep:** deletes accounts last used more than 24 months ago, in the same way and with the same record, and
-  removes expired rows. If more than 50 accounts are due in one run, it deletes none of them and fails, so that a
-  person looks. Accounts are deleted one at a time, so one that can't be does not stop the run, which then ends as
-  failed. If the time runs out, the rest wait for a later run. Each day's run starts one place further on in the list.
-  The sweep deletes nothing if its clock and the database's differ by more than an hour.
+  removes expired rows. At most 50 accounts are deleted in a UTC day, by all runs together, those unused longest first.
+  The database keeps the day's count, in the same statement as each deletion. Accounts that people delete themselves are
+  neither limited nor counted. If more are due, the run deletes what the day allows and ends as failed, so that a person
+  looks; the log line says how many were due and how many were not tried. The rest go with later daily runs. Lambda does
+  not repeat a failed run. Accounts are deleted one at a time. One that can't be does not stop the run: the next one
+  takes its place, up to 200 tried in a run, and the run ends as failed. If the time runs out, the rest wait for a later
+  run. Each day's run starts one place further on among the first 50. The sweep deletes nothing if its clock and the
+  database's differ by more than an hour.
 - Programme, session and exercise ids come from the imported plan. The app limits their characters, but a plan's author
   could still put a revealing word in one. The import guide should warn about this.
 
@@ -303,6 +321,16 @@ Order for a new environment: apply the secrets; create the database and its two 
 `dbsetup verify`, with the owner login; apply the service; run the smoke test. A schema file is never edited once it has
 been applied: add a new one.
 
+Order for a release that adds a schema file: run `dbsetup migrate` and `dbsetup verify` first, then deploy the code. So
+every schema file must leave the build before it working, for the time in between and for a rollback. To roll back,
+deploy the earlier build and leave the schema as it is; the earlier build's `dbsetup` refuses a newer schema, so keep
+using the newer one. `migrate` gives up if it waits more than 3 seconds for a lock, and changes nothing; run it again.
+
+A new field in the contract is used by the app only once the code that takes it is deployed. From then on, going back to
+a build that doesn't know the field is no longer an option: once the app sends `activity`, don't roll back past the
+build that added it. The earlier build also doesn't use the day's count of inactive accounts, so on the day of a
+rollback, or of a restore, stop the sweep until the next UTC day (`sweep_reserved_concurrency = 0`).
+
 ### Domain and DNS
 - The Cloudflare provider (`~> 4.52`) reads the `elasticninja.com` zone through a data source and manages only our own
   records: the certificate validation record and the API's CNAME.
@@ -356,11 +384,14 @@ Made on 2026-12-26 unless a date is given.
 |---|---|---|
 | 1 | Region | `eu-west-1` |
 | 2 | API address | `api.trainer.elasticninja.com`; `api.trainer-dev.elasticninja.com` for `dev` |
-| 3 | Inactive accounts | Delete after 24 months |
+| 3 | Inactive accounts | Delete after 24 months, at most 50 a day |
 | 4 | Environments | `dev` first, `prod` later |
 | 5 | DNS records | Terraform |
 | 6 | Google account id | Stored only as a keyed hash |
 | 7 | Database | PostgreSQL (Aurora) instead of DynamoDB (2026-12-27) |
+| 8 | Previous refresh token | Works for at most 48 hours after the new one was made (2026-12-27) |
+| 9 | Kind of result | A new upload field, `activity` (2026-12-27) |
+| 10 | More than 50 inactive accounts due | Delete at most 50 in a UTC day, all runs together, those unused longest first, and still raise the alarm (2026-12-27) |
 
 Every AWS resource that Terraform names starts with `elastic-trainer-<env>-` and is tagged with the project and
 environment. Stop if a plan touches anything else.

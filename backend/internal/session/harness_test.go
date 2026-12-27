@@ -280,6 +280,7 @@ type stored struct {
 	gen              int64
 	used             bool
 	created, expires int64
+	advanced         int64
 	revoked          bool
 }
 
@@ -323,9 +324,9 @@ func newWorld(t *testing.T) *world {
 
 func (w *world) user() string { return w.be.newUser(w.t) }
 
-// fam is a family signed in now.
+// fam is a family signed in now, and just moved to gen.
 func (w *world) fam(gen int64, used bool) stored {
-	return stored{gen: gen, used: used, created: w.now.Unix(), expires: w.now.Add(idle).Unix()}
+	return stored{gen: gen, used: used, created: w.now.Unix(), expires: w.now.Add(idle).Unix(), advanced: w.now.Unix()}
 }
 
 // put stores a new family and returns its id.

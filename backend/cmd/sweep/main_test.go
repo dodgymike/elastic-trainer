@@ -156,6 +156,21 @@ func TestHandlerFailsForOneAccount(t *testing.T) {
 	}
 }
 
+// With 51 accounts due, 50 are deleted, and the invocation fails with a fixed reason that says how many were left.
+func TestHandlerFailsWhenTooManyAreDue(t *testing.T) {
+	e := pgtest.New(t)
+	if _, err := e.Owner.Query(t.Context(), `INSERT INTO trainer.users (id, google_key, created_at, last_seen_on)
+		SELECT md5('due' || g), '1.' || rpad(md5('key' || g), 43, 'x'), TIMESTAMPTZ '2000-01-01 00:00Z', DATE '2000-01-01'
+		FROM generate_series(1, 51) AS g`, nil); err != nil {
+		t.Fatal(err)
+	}
+	line, _, err := invoke(t, t.Context(), sweeperOn(e.App, time.Now))
+	if !errors.Is(err, deletion.ErrTooMany) || line["level"] != "ERROR" || line["reason"] != "deletion: inactive: TooManyInactive" ||
+		line["found"] != 51.0 || line["inactive"] != 50.0 || line["inactiveNotTried"] != 1.0 || line["inactiveFailed"] != 0.0 {
+		t.Error(err, line)
+	}
+}
+
 func TestHandlerStopsBeforeLambdaDoes(t *testing.T) {
 	e := pgtest.New(t)
 	for _, c := range []struct{ left, want time.Duration }{

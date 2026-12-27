@@ -57,6 +57,7 @@ VALUES = {
     "aws_kms_alias": {"name": "alias/" + OURS + "mac"},
     "aws_kms_key": {"tags": TAGS},
     "aws_lambda_function": {"function_name": OURS + "api"},
+    "aws_lambda_function_event_invoke_config": {"function_name": OURS + "sweep"},
     "aws_lambda_permission": {"statement_id": OURS + "api", "function_name": OURS + "api"},
     "aws_secretsmanager_secret": {"name": OURS + "db"},
     "aws_secretsmanager_secret_version": {"secret_id": secret_arn(OURS + "db")},

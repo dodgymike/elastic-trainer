@@ -40,13 +40,18 @@ WHERE last_seen_on < CAST(CAST(:before AS text) AS date)
 ORDER BY last_seen_on, id LIMIT CAST(:limit AS bigint)`
 
 	// Locking re-checks the newest row, so a user who has just signed in is kept. A user in the middle
-	// of a request is skipped until the next run.
+	// of a request is skipped until the next run. "day" counts the deletion in the same statement, so a repeat
+	// finds no user and counts nothing. Two calls at once take turns on the day's row.
 	sqlDeleteInactive = `WITH c AS (
     SELECT id FROM trainer.users
     WHERE id = CAST(:user AS text) AND last_seen_on < CAST(CAST(:before AS text) AS date)
     FOR UPDATE SKIP LOCKED
+), day AS (
+    INSERT INTO trainer.inactive_deletions AS i (day, count) SELECT CAST(CAST(:today AS text) AS date), 1 FROM c
+    ON CONFLICT (day) DO UPDATE SET count = i.count + 1 WHERE i.count < CAST(:most AS bigint)
+    RETURNING i.day
 ), d AS (
-    DELETE FROM trainer.users AS t USING c
+    DELETE FROM trainer.users AS t USING c, day
     WHERE t.id = c.id AND t.last_seen_on < CAST(CAST(:before AS text) AS date)
     RETURNING t.id
 ), rec AS (
@@ -55,7 +60,7 @@ ORDER BY last_seen_on, id LIMIT CAST(:limit AS bigint)`
     ON CONFLICT (user_id) DO UPDATE SET deleted_at = EXCLUDED.deleted_at, expires_at = EXCLUDED.expires_at
     RETURNING user_id
 )
-SELECT CAST(pg_catalog.count(*) AS bigint) FROM rec`
+SELECT CAST((SELECT pg_catalog.count(*) FROM rec) AS bigint), CAST((SELECT pg_catalog.count(*) FROM c) AS bigint)`
 
 	sqlDeleteExpired = `WITH cf AS (
     SELECT user_id, id FROM trainer.families WHERE expires_at <= pg_catalog.to_timestamp(CAST(:now AS bigint))
@@ -85,6 +90,8 @@ SELECT CAST(pg_catalog.count(*) AS bigint) FROM rec`
     DELETE FROM trainer.deletion_records AS t USING cd
     WHERE t.user_id = cd.user_id AND t.expires_at <= pg_catalog.to_timestamp(CAST(:now AS bigint))
     RETURNING t.user_id
+), di AS (
+    DELETE FROM trainer.inactive_deletions WHERE day < CAST(CAST(:oldest_day AS text) AS date)
 )
 SELECT CAST((SELECT pg_catalog.count(*) FROM df) AS bigint), CAST((SELECT pg_catalog.count(*) FROM dn) AS bigint),
     CAST((SELECT pg_catalog.count(*) FROM dr) AS bigint), CAST((SELECT pg_catalog.count(*) FROM dd) AS bigint)`
@@ -144,23 +151,29 @@ func (s *Store) ListInactive(ctx context.Context, before time.Time, limit int) (
 
 // DeleteInactive deletes one user, as DeleteUser does, if they were last seen on a day before before's UTC
 // day. False means they were not deleted: they came back, are in the middle of a request, or are gone.
-func (s *Store) DeleteInactive(ctx context.Context, userID string, before time.Time) (bool, error) {
+// ErrInactiveLimit means that most (at least 1) have been deleted like this for today's UTC day, by any run.
+func (s *Store) DeleteInactive(ctx context.Context, userID string, before, today time.Time, most int) (bool, error) {
 	const op = "DeleteInactive"
 	now := s.now()
-	if !validID(userID) || !validTime(before) || !validTime(now) {
+	if !validID(userID) || !validTime(before) || !validTime(today) || most < 1 || !validTime(now) {
 		return false, ErrInvalid
 	}
-	n, err := s.counts(ctx, op, 1, sqlDeleteInactive, db.Args{
+	n, err := s.counts(ctx, op, 2, sqlDeleteInactive, db.Args{
 		"user": userID, "before": day(before).Format(time.DateOnly),
+		"today": day(today).Format(time.DateOnly), "most": int64(most),
 		"now": now.Unix(), "until": now.Add(DeletionKeep).Unix(),
 	})
 	if err != nil {
 		return false, err
 	}
+	if n[0] == 0 && n[1] > 0 {
+		return false, ErrInactiveLimit
+	}
 	return n[0] > 0, nil
 }
 
-// DeleteExpired removes up to limit (1 to 1000) expired rows of each kind. Rate counters are kept for an hour.
+// DeleteExpired removes up to limit (1 to 1000) expired rows of each kind. Rate counters are kept for an hour,
+// and the days' counts of DeleteInactive, which are not reported, for two days.
 func (s *Store) DeleteExpired(ctx context.Context, limit int) (Expired, error) {
 	const op = "DeleteExpired"
 	now := s.now()
@@ -169,6 +182,7 @@ func (s *Store) DeleteExpired(ctx context.Context, limit int) (Expired, error) {
 	}
 	n, err := s.counts(ctx, op, 4, sqlDeleteExpired, db.Args{
 		"now": now.Unix(), "oldest_minute": now.Unix()/60 - 60, "limit": int64(limit),
+		"oldest_day": day(now).AddDate(0, 0, -2).Format(time.DateOnly),
 	})
 	if err != nil {
 		return Expired{}, err

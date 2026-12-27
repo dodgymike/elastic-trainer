@@ -87,6 +87,9 @@ func TestVerifyReportsDrift(t *testing.T) {
 		{"one column of it", []string{"GRANT SELECT (checksum) ON trainer.schema_migrations TO APP"}, []string{checkRights}, true},
 		{"a right taken away", []string{"REVOKE DELETE ON trainer.users FROM APP"}, []string{checkRights}, true},
 		{"a column right taken away", []string{"REVOKE UPDATE (used) ON trainer.families FROM APP"}, []string{checkRights}, true},
+		{"the right to the time of an advance taken away", []string{"REVOKE UPDATE (advanced_at) ON trainer.families FROM APP"}, []string{checkRights}, true},
+		{"the right to count deletions taken away", []string{"REVOKE UPDATE (count) ON trainer.inactive_deletions FROM APP"}, []string{checkRights}, true},
+		{"the right to change the day of a count", []string{"GRANT UPDATE (day) ON trainer.inactive_deletions TO APP"}, []string{checkRights}, true},
 		{"another table", []string{"CREATE TABLE trainer.extra (x int)", "ALTER TABLE trainer.extra OWNER TO OWNER", "GRANT SELECT ON trainer.extra TO APP"}, []string{checkRights}, false},
 		{"a view", []string{"CREATE VIEW trainer.v AS SELECT 1 AS x", "ALTER VIEW trainer.v OWNER TO OWNER", "GRANT SELECT ON trainer.v TO APP"}, []string{checkRights}, false},
 		{"PUBLIC table", []string{"GRANT SELECT ON trainer.users TO PUBLIC"}, []string{checkPublic}, true},
@@ -122,7 +125,7 @@ func TestVerifyReportsDrift(t *testing.T) {
 		{"grant option on the schema", []string{"GRANT USAGE ON SCHEMA trainer TO APP WITH GRANT OPTION"}, []string{checkPassOn}, false},
 		{"grant option on the database", []string{"GRANT CONNECT ON DATABASE DB TO APP WITH GRANT OPTION"}, []string{checkPassOn}, false},
 		{"changed checksum", []string{"UPDATE trainer.schema_migrations SET checksum = 'changed'"}, []string{checkVersion}, false},
-		{"newer version", []string{"INSERT INTO trainer.schema_migrations (version, checksum) VALUES (2, 'x')"}, []string{checkVersion}, false},
+		{"newer version", []string{"INSERT INTO trainer.schema_migrations (version, checksum) VALUES (3, 'x')"}, []string{checkVersion}, false},
 		{"no version recorded", []string{"DELETE FROM trainer.schema_migrations"}, []string{checkVersion}, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -213,7 +216,7 @@ func TestMigrateRefuses(t *testing.T) {
 	run(t, env.Owner, "GRANT UPDATE ON trainer.results TO "+env.AppLogin,
 		"UPDATE trainer.schema_migrations SET checksum = 'changed'")
 	refused(env.AppLogin, schema.ErrChanged)
-	run(t, env.Owner, "INSERT INTO trainer.schema_migrations (version, checksum) VALUES (2, 'x')")
+	run(t, env.Owner, "INSERT INTO trainer.schema_migrations (version, checksum) VALUES (3, 'x')")
 	refused(env.AppLogin, schema.ErrNewer)
 	if got, _ := failed(t, env, env.AppLogin); !slices.Equal(got, []string{checkVersion, checkRights}) {
 		t.Fatalf("not ok: %q", got)
@@ -336,7 +339,7 @@ func TestPlantedObjectsHaveNoEffect(t *testing.T) {
 	if err != nil || !f.CreatedAt.Equal(at) {
 		t.Fatalf("CreateFamily: %v", err)
 	}
-	results := []pgstore.Result{{ResultID: "r1", SessionID: "s", ProgrammeID: "p"}}
+	results := []pgstore.Result{{ResultID: "r1", SessionID: "s", ProgrammeID: "p", Activity: "training"}}
 	for i, want := range [][]string{nil, {"r1"}} {
 		ids, err := s.PutNew(ctx, u.ID, at.Add(time.Duration(i)*time.Second), results)
 		if err != nil || !slices.Equal(ids, want) {
@@ -389,7 +392,7 @@ func TestMigrateAndVerifyFixTheSearchPath(t *testing.T) {
 		`CREATE OPERATOR public.= (LEFTARG = name, RIGHTARG = text, FUNCTION = public.no)`,
 		`CREATE OPERATOR public.= (LEFTARG = name, RIGHTARG = name, FUNCTION = public.no)`)
 	owner := &inTransactions{DB: env.Owner}
-	if n, err := schema.Migrate(t.Context(), owner, env.AppLogin); err != nil || n != 1 {
+	if n, err := schema.Migrate(t.Context(), owner, env.AppLogin); err != nil || n != 2 {
 		t.Fatalf("Migrate = %d, %v", n, err)
 	}
 	checks, err := schema.Verify(t.Context(), owner, env.AppLogin)

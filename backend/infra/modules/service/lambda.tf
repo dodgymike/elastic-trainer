@@ -68,6 +68,12 @@ resource "aws_lambda_function" "sweep" {
   depends_on = [aws_cloudwatch_log_group.sweep, aws_iam_role_policy.sweep]
 }
 
+# A failed run is not repeated: the next daily run goes on with what is left. The database keeps the day's maximum.
+resource "aws_lambda_function_event_invoke_config" "sweep" {
+  function_name          = aws_lambda_function.sweep.function_name
+  maximum_retry_attempts = 0
+}
+
 resource "aws_cloudwatch_event_rule" "sweep" {
   name                = "${local.prefix}sweep"
   schedule_expression = var.sweep_schedule

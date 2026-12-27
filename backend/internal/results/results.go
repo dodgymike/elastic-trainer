@@ -26,8 +26,18 @@ type Result struct {
 	FinishedAtEpochMs int64      `json:"finishedAtEpochMs"`
 	ActiveSeconds     int64      `json:"activeSeconds"`
 	Completed         bool       `json:"completed"`
+	Activity          Activity   `json:"activity"`
 	Exercises         []Exercise `json:"exercises"`
 }
+
+// Activity is what a result is of.
+type Activity string
+
+// The activities. A result sent without one is ActivityTraining.
+const (
+	ActivityTraining Activity = "training"
+	ActivityPostRun  Activity = "post_run"
+)
 
 // Exercise is one entry in a Result.
 type Exercise struct {
@@ -64,6 +74,7 @@ const (
 	ReasonInvalidFinishedAt     Reason = "invalid_finished_at"
 	ReasonInvalidActiveSeconds  Reason = "invalid_active_seconds"
 	ReasonInvalidCompleted      Reason = "invalid_completed"
+	ReasonInvalidActivity       Reason = "invalid_activity"
 	ReasonInvalidExercises      Reason = "invalid_exercises"
 	ReasonTooManyExercises      Reason = "too_many_exercises"
 	ReasonInvalidExercise       Reason = "invalid_exercise"

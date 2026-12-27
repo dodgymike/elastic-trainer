@@ -102,7 +102,7 @@ var resultReasons = map[string]Reason{
 	"resultId": ReasonInvalidResultID, "sessionId": ReasonInvalidSessionID,
 	"programmeId": ReasonInvalidProgrammeID, "startedAtEpochMs": ReasonInvalidStartedAt,
 	"finishedAtEpochMs": ReasonInvalidFinishedAt, "activeSeconds": ReasonInvalidActiveSeconds,
-	"completed": ReasonInvalidCompleted, "exercises": ReasonInvalidExercises,
+	"completed": ReasonInvalidCompleted, "activity": ReasonInvalidActivity, "exercises": ReasonInvalidExercises,
 }
 
 // wrong lists values of the wrong type for each kind of field.
@@ -111,6 +111,8 @@ var wrong = map[string][]string{
 	"int":  {"null", `"5"`, "true", "{}", "[5]"},
 	"bool": {"null", `"true"`, "0", "1", "{}", "[true]"},
 	"list": {"null", `"x"`, "0", "false", "{}"},
+	"activity": {"null", "1", "true", "{}", `["training"]`, `""`, `"Training"`, `"TRAINING"`, `"post-run"`, `"postRun"`,
+		`"Post_run"`, `"post_run "`, `" training"`, `"training\u0000"`, `"other"`, `"trainingpost_run"`},
 }
 
 func kind(name string) string {
@@ -121,6 +123,8 @@ func kind(name string) string {
 		return "bool"
 	case name == "exercises":
 		return "list"
+	case name == "activity":
+		return "activity"
 	}
 	return "int"
 }
@@ -132,7 +136,11 @@ func TestMissingAndWrongType(t *testing.T) {
 		if f.name == "resultId" {
 			id = ""
 		}
-		for _, raw := range append([]string{""}, wrong[kind(f.name)]...) {
+		bad := append([]string{""}, wrong[kind(f.name)]...)
+		if f.name == "activity" {
+			bad = bad[1:] // it may be absent: TestActivity
+		}
+		for _, raw := range bad {
 			t.Run(f.name+"="+raw, func(t *testing.T) {
 				checkOne(t, r.with(f.name, raw).json(), resultReasons[f.name], id)
 			})
@@ -163,6 +171,20 @@ func TestMissingAndWrongType(t *testing.T) {
 			t.Errorf("marshals as %s", got)
 		}
 	})
+}
+
+func TestActivity(t *testing.T) {
+	r := goodResult("r1")
+	for raw, want := range map[string]Activity{"": ActivityTraining, `"training"`: ActivityTraining,
+		`"post_run"`: ActivityPostRun, `"post\u005frun"`: ActivityPostRun} {
+		b := mustParse(t, body(r.with("activity", raw).json()))
+		if b[0].Rejection != nil || b[0].Result.Activity != want {
+			t.Errorf("%s: %+v, %+v", raw, b[0].Result, b[0].Rejection)
+		}
+	}
+	// A field name in another case is unknown, and a repeat refuses the request, as for any field.
+	wantCode(t, body(append(r.with("activity", ""), field{"Activity", `"training"`}).json()), CodeUnknownField)
+	wantCode(t, body(append(r, field{"activity", `"post_run"`}).json()), CodeRepeatedField)
 }
 
 // pastUint64 is 2^64, too large for any Go integer.
@@ -282,7 +304,7 @@ func TestReasonPrecedence(t *testing.T) {
 	ex := goodExercise().json()
 	r := goodResult("r1")
 	for _, name := range []string{"resultId", "sessionId", "programmeId", "startedAtEpochMs",
-		"finishedAtEpochMs", "activeSeconds", "completed", "exercises"} {
+		"finishedAtEpochMs", "activeSeconds", "completed", "activity", "exercises"} {
 		r = r.with(name, "null")
 	}
 	future := itoa(latestMs + 1)
@@ -299,6 +321,7 @@ func TestReasonPrecedence(t *testing.T) {
 		{ReasonInvalidFinishedAt, "finishedAtEpochMs", future},
 		{ReasonInvalidActiveSeconds, "activeSeconds", "1"},
 		{ReasonInvalidCompleted, "completed", "false"},
+		{ReasonInvalidActivity, "activity", `"training"`},
 		{ReasonInvalidExercises, "exercises", list(append([]string{"null"}, repeat(ex, 100)...)...)},
 		{ReasonTooManyExercises, "exercises", list("null", ex)},
 		{ReasonInvalidExercise, "exercises", list(ex)},

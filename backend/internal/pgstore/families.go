@@ -15,6 +15,7 @@ type Family struct {
 	Used       bool
 	CreatedAt  time.Time
 	ExpiresAt  time.Time
+	AdvancedAt time.Time // when it moved to Generation; at 1, when it was made
 }
 
 const (
@@ -44,8 +45,9 @@ const (
         AND f.expires_at = pg_catalog.to_timestamp(CAST(:expires AS bigint))
     RETURNING f.created_at
 ), ins AS (
-    INSERT INTO trainer.families AS f (user_id, id, generation, used, created_at, expires_at)
-    SELECT u.id, CAST(:family AS text), 1, false, pg_catalog.to_timestamp(CAST(:now_ms AS bigint) / 1000.0), pg_catalog.to_timestamp(CAST(:expires AS bigint)) FROM u
+    INSERT INTO trainer.families AS f (user_id, id, generation, used, created_at, expires_at, advanced_at)
+    SELECT u.id, CAST(:family AS text), 1, false, pg_catalog.to_timestamp(CAST(:now_ms AS bigint) / 1000.0), pg_catalog.to_timestamp(CAST(:expires AS bigint)),
+        pg_catalog.to_timestamp(CAST(:now_ms AS bigint) / 1000.0) FROM u
     WHERE NOT EXISTS (SELECT 1 FROM had) AND CAST(:keep AS bigint) > (SELECT pg_catalog.count(*) FROM trainer.families AS n
         WHERE n.user_id = CAST(:user AS text) AND n.created_at > pg_catalog.to_timestamp(CAST(:now_ms AS bigint) / 1000.0))
     ON CONFLICT (user_id, id) DO UPDATE SET used = f.used
@@ -69,14 +71,15 @@ SELECT CAST((SELECT pg_catalog.count(*) FROM u) AS bigint),
     CAST(coalesce((SELECT pg_catalog.floor(extract(epoch FROM created_at)) FROM ins), (SELECT pg_catalog.floor(extract(epoch FROM created_at)) FROM rep)) AS bigint)`
 
 	sqlGetFamily = `SELECT CAST(generation AS bigint), CAST(used AS boolean),
-    CAST(pg_catalog.floor(extract(epoch FROM created_at)) AS bigint), CAST(extract(epoch FROM expires_at) AS bigint)
+    CAST(pg_catalog.floor(extract(epoch FROM created_at)) AS bigint), CAST(extract(epoch FROM expires_at) AS bigint),
+    CAST(pg_catalog.floor(extract(epoch FROM advanced_at)) AS bigint)
 FROM trainer.families
 WHERE user_id = CAST(:user AS text) AND id = CAST(:family AS text) AND NOT revoked
     AND expires_at > pg_catalog.to_timestamp(CAST(:now AS bigint))`
 
 	sqlAdvanceFamily = `WITH upd AS (
     UPDATE trainer.families
-    SET generation = CAST(:expected AS bigint) + 1, used = false,
+    SET generation = CAST(:expected AS bigint) + 1, used = false, advanced_at = pg_catalog.to_timestamp(CAST(:now AS bigint)),
         expires_at = GREATEST(expires_at, pg_catalog.to_timestamp(CAST(:expires AS bigint)))
     WHERE user_id = CAST(:user AS text) AND id = CAST(:family AS text) AND generation = CAST(:expected AS bigint)
         AND NOT revoked AND expires_at > pg_catalog.to_timestamp(CAST(:now AS bigint)) AND created_at < pg_catalog.to_timestamp(CAST(:expires AS bigint))
@@ -139,7 +142,7 @@ func (s *Store) CreateFamily(ctx context.Context, userID, familyID string, expir
 	}
 	return Family{
 		UserID: userID, ID: familyID, Generation: 1,
-		CreatedAt: unix(created), ExpiresAt: unix(expiresAt.Unix()),
+		CreatedAt: unix(created), ExpiresAt: unix(expiresAt.Unix()), AdvancedAt: unix(created),
 	}, nil
 }
 
@@ -161,12 +164,13 @@ func (s *Store) GetFamily(ctx context.Context, userID, familyID string) (Family,
 	used, ok2 := row.Bool(1)
 	created, ok3 := row.Int(2)
 	expires, ok4 := row.Int(3)
-	if !ok1 || !ok2 || !ok3 || !ok4 {
+	advanced, ok5 := row.Int(4)
+	if !ok1 || !ok2 || !ok3 || !ok4 || !ok5 {
 		return Family{}, malformed(op)
 	}
 	return Family{
 		UserID: userID, ID: familyID, Generation: generation, Used: used,
-		CreatedAt: unix(created), ExpiresAt: unix(expires),
+		CreatedAt: unix(created), ExpiresAt: unix(expires), AdvancedAt: unix(advanced),
 	}, nil
 }
 
@@ -185,7 +189,7 @@ func (s *Store) changeFamily(ctx context.Context, op, sql string, args db.Args) 
 }
 
 // AdvanceFamily moves a live family to expectedGeneration+1, unused, with a new expiry.
-// The expiry never moves earlier.
+// The expiry never moves earlier. AdvancedAt becomes now, and a repeated call does not move it again.
 //
 // On ErrConditionLost the caller must re-read the family and decide from what it finds, and must never
 // revoke on that error alone: a retry of a write that succeeded reports it too.

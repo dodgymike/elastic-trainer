@@ -157,12 +157,12 @@ func TestCreateFamily(t *testing.T) {
 func TestResultStore(t *testing.T) {
 	in := []results.Result{{
 		ResultID: "r", SessionID: "s", ProgrammeID: "p", StartedAtEpochMs: 1, FinishedAtEpochMs: 2, ActiveSeconds: 3,
-		Completed: true,
+		Completed: true, Activity: "post_run",
 		Exercises: []results.Exercise{{ExerciseID: "e", SetsCompleted: 4, RepsCompleted: 5, WorkSeconds: 6, Skipped: true}},
 	}}
 	want := []pgstore.Result{{
 		ResultID: "r", SessionID: "s", ProgrammeID: "p", StartedAtEpochMs: 1, FinishedAtEpochMs: 2, ActiveSeconds: 3,
-		Completed: true,
+		Completed: true, Activity: "post_run",
 		Exercises: []pgstore.Exercise{{ExerciseID: "e", SetsCompleted: 4, RepsCompleted: 5, WorkSeconds: 6, Skipped: true}},
 	}}
 	db := &fakeDB{existing: []string{"r"}}

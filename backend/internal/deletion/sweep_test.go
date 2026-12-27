@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -231,14 +232,16 @@ func TestSweepMaximum(t *testing.T) {
 	if !errors.Is(err, ErrTooMany) || err.Error() != "deletion: inactive: TooManyInactive" {
 		t.Error(err)
 	}
-	if untimed(r) != (Report{Found: 51, InactiveNotTried: 51, Expired: pgstore.Expired{Nonces: 1}, ExpiredBatches: 1}) {
+	if untimed(r) != (Report{Found: 51, Inactive: 50, InactiveNotTried: 1, Expired: pgstore.Expired{Nonces: 1}, ExpiredBatches: 1}) {
 		t.Errorf("%+v", r)
 	}
-	if count(t, g.e, "trainer.users", nil) != 51 || g.spy.kinds()["deleteInactive"] != 0 {
-		t.Error("something was deleted")
+	if count(t, g.e, "trainer.users", nil) != 1 || g.spy.kinds()["deleteInactive"] != 50 {
+		t.Error("not 50 were deleted")
 	}
 
-	owner(t, g.e, `DELETE FROM trainer.users WHERE id = md5('inactive1')`, nil)
+	owner(t, g.e, `DELETE FROM trainer.users`, nil)
+	owner(t, g.e, `DELETE FROM trainer.inactive_deletions`, nil)
+	inactive(t, g.e, 50)
 	g.spy.sent = nil
 	r, err = g.run(t.Context())
 	must(t, err)
@@ -252,15 +255,259 @@ func TestSweepMaximum(t *testing.T) {
 	}
 }
 
-// endless is a store that always has as many inactive users as it is asked for.
+// With 120 due, each day's run deletes the 50 unused longest, also when the reply to every statement is lost once, and
+// fails until no more than 50 are due.
+func TestSweepTakesTheLongestUnusedFirst(t *testing.T) {
+	parallel(t)
+	for name, lossy := range map[string]bool{"": false, "lost replies": true} {
+		t.Run(name, func(t *testing.T) {
+			g := newRig(t)
+			inactive(t, g.e, 120)
+			// Number 120 is unused longest, number 1 the least.
+			owner(t, g.e, `UPDATE trainer.users AS u SET last_seen_on = DATE '2028-01-01' - CAST(g AS integer)
+				FROM generate_series(1, 120) AS g WHERE u.id = md5('inactive' || g)`, nil)
+			userSeen(t, g.e, cutDay.AddDate(0, 0, 2)) // not due on any of the days
+			for i, c := range []struct{ found, deleted, left int64 }{{120, 50, 70}, {70, 50, 20}, {20, 20, 0}} {
+				g.at(now.AddDate(0, 0, i))
+				lost := map[string]bool{}
+				if lossy {
+					g.spy.after = func(_ context.Context, s sent) error {
+						key := s.kind
+						if id, ok := s.args["user"].(string); ok {
+							key += id
+						}
+						if lost[key] {
+							return nil
+						}
+						lost[key] = true
+						return busyErr()
+					}
+				}
+				r, err := g.run(t.Context())
+				if over := c.found > 50; over != errors.Is(err, ErrTooMany) || over != (err != nil) {
+					t.Errorf("%d due: %v", c.found, err)
+				}
+				counted := c.deleted
+				if lossy {
+					counted = 0 // "at least": the work of a lost reply is not counted
+				}
+				if r.Found != c.found || r.Inactive != counted || r.InactiveFailed != 0 || r.InactiveNotTried != max(c.found-50, 0) {
+					t.Errorf("%+v", r)
+				}
+				right := count(t, g.e, `generate_series(1, CAST(:left AS bigint)) AS g JOIN trainer.users AS u ON u.id = md5('inactive' || g)`, db.Args{"left": c.left})
+				if all := count(t, g.e, "trainer.users", nil); all != c.left+1 || right != c.left {
+					t.Errorf("%d accounts left, %d of them the right ones, want %d", all-1, right, c.left)
+				}
+			}
+		})
+	}
+}
+
+// With more than 50 due, one that fails is reported as well, and the next one is taken in its place.
+func TestSweepOverTheMaximumWithAFailure(t *testing.T) {
+	parallel(t)
+	g := newRig(t)
+	inactive(t, g.e, 51)
+	failed := false
+	g.spy.before = func(_ context.Context, s sent) error {
+		if s.kind == "deleteInactive" && !failed {
+			failed = true
+			return permanent()
+		}
+		return nil
+	}
+	r, err := g.run(t.Context())
+	if !errors.Is(err, ErrTooMany) || err.Error() != "deletion: inactive: TooManyInactive\ndeletion: inactive: 42501 (request req-1)" {
+		t.Error(err)
+	}
+	if r.Found != 51 || r.Inactive != 50 || r.InactiveFailed != 1 || r.InactiveNotTried != 0 || count(t, g.e, "trainer.users", nil) != 1 {
+		t.Errorf("%+v", r)
+	}
+}
+
+// at sets every clock of the rig.
+func (g *sweepRig) at(at time.Time) {
+	g.spy.clock = at
+	g.c.Store, g.c.Now = storeAt(g.spy, at), clockAt(at)
+}
+
+// The runs of one UTC day share the 50, whatever the first one was told; a new day has its own.
+func TestSweepsOfOneDayShareTheMaximum(t *testing.T) {
+	parallel(t)
+	for name, first := range map[string]int64{"after a whole run": 50, "after a run that ended early": 30} {
+		t.Run(name, func(t *testing.T) {
+			g := newRig(t)
+			inactive(t, g.e, 120)
+			// Accounts deleted by their users are neither limited nor counted.
+			leave := func() {
+				for range 3 {
+					must(t, storeAt(g.e.App, now).DeleteUser(t.Context(), userSeen(t, g.e, longGone).ID))
+				}
+			}
+			leave()
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			tried := int64(0)
+			g.spy.after = func(_ context.Context, s sent) error {
+				if s.kind == "deleteInactive" {
+					if tried++; tried == first && first < 50 {
+						cancel()
+					}
+				}
+				return nil
+			}
+			left := func(want int64) {
+				t.Helper()
+				if n := count(t, g.e, "trainer.users", nil); n != want {
+					t.Fatalf("%d accounts left, want %d", n, want)
+				}
+			}
+			if _, err := g.run(ctx); !errors.Is(err, ErrTooMany) {
+				t.Error(err)
+			}
+			g.spy.after = nil
+			left(120 - first)
+			leave()
+			for _, at := range []time.Time{now.Add(time.Minute), date(2030, 6, 16).Add(-time.Second)} {
+				g.at(at)
+				r, err := g.run(t.Context())
+				if !errors.Is(err, ErrTooMany) || r.Found != 120-first || r.Inactive != 50-first || r.InactiveFailed != 0 || r.InactiveNotTried != 70 {
+					t.Errorf("%+v, %v", r, err)
+				}
+				left(70)
+				first = 50
+			}
+			g.at(date(2030, 6, 16))
+			r, err := g.run(t.Context())
+			if !errors.Is(err, ErrTooMany) || r.Found != 70 || r.Inactive != 50 || r.InactiveNotTried != 20 {
+				t.Errorf("the next day: %+v, %v", r, err)
+			}
+			left(20)
+			// Fewer than 50 are due, but the day's maximum is used up: that fails with the same reason.
+			r, err = g.run(t.Context())
+			if err == nil || err.Error() != "deletion: inactive: TooManyInactive" || r.Found != 20 || r.Inactive != 0 || r.InactiveNotTried != 20 {
+				t.Errorf("used up: %+v, %v", r, err)
+			}
+			left(20)
+			// Counts of earlier days go after two days.
+			g.at(date(2030, 6, 18))
+			_, err = g.run(t.Context())
+			must(t, err)
+			left(0)
+			if n := count(t, g.e, "trainer.inactive_deletions", nil); n != 2 {
+				t.Errorf("%d days are kept", n)
+			}
+		})
+	}
+}
+
+// Runs at the same time share the 50 too, also when each loses the reply to every deletion once.
+func TestSweepsAtOnceShareTheMaximum(t *testing.T) {
+	parallel(t)
+	for name, lossy := range map[string]bool{"": false, "lost replies": true} {
+		t.Run(name, func(t *testing.T) {
+			g := newRig(t)
+			inactive(t, g.e, 120)
+			var reports [3]Report
+			var wg sync.WaitGroup
+			for i := range reports {
+				wg.Go(func() {
+					p := &spy{DB: g.e.App, clock: now}
+					lost := map[any]bool{}
+					p.after = func(_ context.Context, s sent) error {
+						if !lossy || s.kind != "deleteInactive" || lost[s.args["user"]] {
+							return nil
+						}
+						lost[s.args["user"]] = true
+						return busyErr()
+					}
+					var err error
+					reports[i], err = NewSweeper(Config{Store: storeAt(p, now), DB: p, Now: clockAt(now), Wait: g.w.wait}).Run(t.Context())
+					if !errors.Is(err, ErrTooMany) {
+						t.Error(err)
+					}
+				})
+			}
+			wg.Wait()
+			if total := reports[0].Inactive + reports[1].Inactive + reports[2].Inactive; !lossy && total != 50 {
+				t.Errorf("%d counted", total)
+			}
+			if n := count(t, g.e, "trainer.users", nil); n != 70 {
+				t.Errorf("%d accounts left", n)
+			}
+			if n := count(t, g.e, "trainer.inactive_deletions WHERE count = 50 AND day = DATE '2030-06-15'", nil); n != 1 {
+				t.Error("the day's count is not 50")
+			}
+		})
+	}
+}
+
+// The day is that of the earlier clock, as for the cut-off.
+func TestSweepDayIsTheEarlierClocks(t *testing.T) {
+	parallel(t)
+	midnight := date(2030, 6, 15)
+	for _, c := range []struct{ theirs, ours time.Time }{
+		{midnight.Add(-time.Minute), midnight.Add(time.Minute)}, {midnight.Add(time.Minute), midnight.Add(-time.Minute)},
+	} {
+		g := newRig(t)
+		inactive(t, g.e, 1)
+		g.at(c.ours)
+		g.spy.clock = c.theirs
+		_, err := g.run(t.Context())
+		must(t, err)
+		if count(t, g.e, "trainer.inactive_deletions WHERE day = DATE '2030-06-14'", nil) != 1 {
+			t.Error("counted for another day")
+		}
+	}
+}
+
+// Sixty accounts that always fail, unused longest, do not keep the ten after them from being deleted.
+func TestSweepGoesPastManyFailingAccounts(t *testing.T) {
+	parallel(t)
+	for _, c := range []struct{ failing, healthy, deleted, failed, notTried int64 }{
+		{60, 10, 10, 60, 0},
+		{60, 60, 50, 60, 10},  // still no more than 50
+		{205, 10, 0, 200, 15}, // no more than 200 are tried
+	} {
+		g := newRig(t)
+		inactive(t, g.e, int(c.failing+c.healthy))
+		owner(t, g.e, `UPDATE trainer.users AS u SET last_seen_on = DATE '2027-01-01' + CAST(g AS integer)
+			FROM generate_series(1, 300) AS g WHERE u.id = md5('inactive' || g)`, nil)
+		bad := map[any]bool{}
+		for _, r := range owner(t, g.e, `SELECT id FROM trainer.users ORDER BY last_seen_on LIMIT CAST(:n AS bigint)`, db.Args{"n": c.failing}) {
+			id, _ := r.Text(0)
+			bad[id] = true
+		}
+		g.spy.before = func(_ context.Context, s sent) error {
+			if s.kind == "deleteInactive" && bad[s.args["user"]] {
+				return permanent()
+			}
+			return nil
+		}
+		r, err := g.run(t.Context())
+		if err == nil || err.Error() != "deletion: inactive: TooManyInactive\ndeletion: inactive: 42501 (request req-1)" {
+			t.Error(err)
+		}
+		if r.Found != c.failing+c.healthy || r.Inactive != c.deleted || r.InactiveFailed != c.failed || r.InactiveNotTried != c.notTried {
+			t.Errorf("%+v", r)
+		}
+		if n := count(t, g.e, "trainer.users", nil); n != c.failing+c.healthy-c.deleted {
+			t.Errorf("%d accounts left", n)
+		}
+	}
+}
+
+// endless is a store that always returns more inactive users than it is asked for.
 type endless struct{ limits []int }
 
 func (s *endless) ListInactive(_ context.Context, _ time.Time, limit int) ([]string, error) {
 	s.limits = append(s.limits, limit)
-	return make([]string, limit), nil
+	return make([]string, limit+3), nil
 }
 
-func (s *endless) DeleteInactive(context.Context, string, time.Time) (bool, error) { return true, nil }
+func (s *endless) DeleteInactive(context.Context, string, time.Time, time.Time, int) (bool, error) {
+	return true, nil
+}
 
 func (s *endless) DeleteExpired(context.Context, int) (pgstore.Expired, error) {
 	return pgstore.Expired{}, nil
@@ -273,8 +520,10 @@ func TestSweepNeverDeletesMoreThanTheMaximum(t *testing.T) {
 	g.c.Store, g.c.MaxInactive = s, 7
 	inactive(t, g.e, 1) // something to look for
 	r, err := g.run(t.Context())
-	must(t, err)
-	if r.Inactive != 7 || len(s.limits) != 1 || s.limits[0] != 7 {
+	if !errors.Is(err, ErrTooMany) {
+		t.Error(err)
+	}
+	if r.Inactive != 7 || len(s.limits) != 1 || s.limits[0] != 200 {
 		t.Errorf("%+v, limits %v", r, s.limits)
 	}
 }
@@ -344,7 +593,7 @@ func (l *listed) ListInactive(context.Context, time.Time, int) ([]string, error)
 	return slices.Clone(l.ids), nil
 }
 
-func (l *listed) DeleteInactive(ctx context.Context, id string, _ time.Time) (bool, error) {
+func (l *listed) DeleteInactive(ctx context.Context, id string, _, _ time.Time, _ int) (bool, error) {
 	if l.hang[id] {
 		<-ctx.Done()
 		return false, ctx.Err()
@@ -600,11 +849,11 @@ type bareBusy struct {
 	inactive, expired int
 }
 
-func (s *bareBusy) DeleteInactive(ctx context.Context, id string, before time.Time) (bool, error) {
+func (s *bareBusy) DeleteInactive(ctx context.Context, id string, before, today time.Time, most int) (bool, error) {
 	if s.inactive++; s.inactive == 1 {
 		return false, pgstore.ErrBusy
 	}
-	return s.Store.DeleteInactive(ctx, id, before)
+	return s.Store.DeleteInactive(ctx, id, before, today, most)
 }
 
 func (s *bareBusy) DeleteExpired(ctx context.Context, limit int) (pgstore.Expired, error) {
@@ -705,7 +954,7 @@ func TestSweepBothPartsFail(t *testing.T) {
 // loud is an error whose text must never be passed on.
 type loud struct{ endless }
 
-func (*loud) DeleteInactive(context.Context, string, time.Time) (bool, error) {
+func (*loud) DeleteInactive(context.Context, string, time.Time, time.Time, int) (bool, error) {
 	return false, errors.New("MARKERtext")
 }
 

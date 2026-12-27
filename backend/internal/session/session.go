@@ -3,9 +3,10 @@
 //
 // Refresh reads the family, signs the new pair, then advances, so a failed signature changes nothing.
 // A lost reply before the advance changes nothing. If the advance's reply or our own reply is lost, the
-// old token is now the previous one and gets the same refresh token again while the new pair is unused.
+// old token is now the previous one and gets the same refresh token again while the new pair is unused,
+// for previousWindow after the advance.
 // Advancing resets "used" and makes the generation before last "older", which covers the refresh half of
-// rule e. Revoking after a read is safe because generation and used only move forward; if the revoke's
+// rule e. Revoking after a read is safe because generation, used and time only move forward; if the revoke's
 // reply is lost, the next attempt finds no live family and is refused.
 //
 // Repeating the refresh token does not look up the account: deleting one writes its deletion record and
@@ -43,6 +44,14 @@ func (e *unavailableError) Is(target error) bool { return target == ErrUnavailab
 func (e *unavailableError) Unwrap() error        { return e.cause }
 
 func unavailable(cause error) error { return &unavailableError{cause} }
+
+// previousWindow is how long after an advance the previous generation still gets the new pair, the last
+// second included. Later it is a reuse.
+const previousWindow = 48 * time.Hour
+
+// oldIdleLifetime is how far ahead the build before advanced_at set the expiry with each advance. It describes
+// rows already written, so it does not follow auth.RefreshIdleLifetime.
+const oldIdleLifetime = 60 * 24 * time.Hour
 
 // maxAttempts bounds how often Refresh starts over after losing a race.
 const maxAttempts = 3
@@ -128,10 +137,10 @@ func (s *Service) Refresh(ctx context.Context, refreshToken string) (auth.Sessio
 			}
 			return auth.Session{}, unavailable(err)
 
-		case claims.Generation == family.Generation-1 && !family.Used:
+		case claims.Generation == family.Generation-1 && !family.Used && inWindow(family, now):
 			return s.sign(ctx, userID, familyID, family.Generation)
 
-		default: // reused, older, ahead of the record, or out of generations
+		default: // reused, too late, older, ahead of the record, or out of generations
 			err := s.store.RevokeFamily(ctx, userID, familyID)
 			if err != nil && !errors.Is(err, pgstore.ErrNotFound) {
 				return auth.Session{}, unavailable(err)
@@ -140,6 +149,17 @@ func (s *Service) Refresh(ctx context.Context, refreshToken string) (auth.Sessio
 		}
 	}
 	return auth.Session{}, unavailable(pgstore.ErrConditionLost) // every attempt lost its race
+}
+
+// inWindow compares whole seconds, as the store keeps them. A few seconds between the clocks of two functions
+// move the end of the window by as much.
+func inWindow(f pgstore.Family, now time.Time) bool {
+	advanced := f.AdvancedAt
+	// A build from before AdvancedAt does not move it, but its advance leaves the expiry this far ahead.
+	if t := f.ExpiresAt.Add(-oldIdleLifetime); t.After(advanced) {
+		advanced = t
+	}
+	return now.Unix()-advanced.Unix() <= int64(previousWindow/time.Second)
 }
 
 // Logout revokes the token's family at any generation. Its only error matches ErrUnavailable.

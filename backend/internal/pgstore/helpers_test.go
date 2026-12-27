@@ -174,7 +174,7 @@ func deleteInactive(ctx context.Context, s *pgstore.Store, before time.Time, lim
 	}
 	var n int64
 	for _, id := range ids {
-		deleted, err := s.DeleteInactive(ctx, id, before)
+		deleted, err := s.DeleteInactive(ctx, id, before, before, 1000)
 		if err != nil {
 			return n, err
 		}

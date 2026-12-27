@@ -2,7 +2,6 @@ package deletion
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -86,7 +85,7 @@ func family(t *testing.T, e *pgtest.Env, userID string, at time.Time, life time.
 func result(t *testing.T, e *pgtest.Env, userID string, at time.Time, id string) {
 	t.Helper()
 	s := storeAt(e.App, at)
-	_, err := s.PutNew(t.Context(), userID, at, []pgstore.Result{{ResultID: id, SessionID: "s", ProgrammeID: "p"}})
+	_, err := s.PutNew(t.Context(), userID, at, []pgstore.Result{{ResultID: id, SessionID: "s", ProgrammeID: "p", Activity: "training"}})
 	must(t, err)
 	_, err = s.IncrementRate(t.Context(), userID)
 	must(t, err)
@@ -168,16 +167,6 @@ func unchanged(t testing.TB, what string, before, after snapshot) {
 	if len(before) != len(after) {
 		t.Errorf("%s: %d tables, then %d", what, len(before), len(after))
 	}
-}
-
-// rowsOf decodes one table of a snapshot.
-func rowsOf(t testing.TB, s snapshot, table string) []map[string]any {
-	t.Helper()
-	var out []map[string]any
-	d := json.NewDecoder(strings.NewReader(s[table]))
-	d.UseNumber()
-	must(t, d.Decode(&out))
-	return out
 }
 
 // noIDs fails if the text holds any of the values.

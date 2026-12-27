@@ -61,7 +61,7 @@ var writeOps = []operation{
 	}},
 	{"DeleteUser", func(c context.Context, s *pgstore.Store) error { return s.DeleteUser(c, markerUser) }},
 	{"DeleteInactive", func(c context.Context, s *pgstore.Store) error {
-		n, err := s.DeleteInactive(c, markerUser, testNow)
+		n, err := s.DeleteInactive(c, markerUser, testNow, testNow, 1000)
 		return zeroOnError(n, err)
 	}},
 	{"DeleteExpired", func(c context.Context, s *pgstore.Store) error {
@@ -189,7 +189,7 @@ func TestAppliedButBusy(t *testing.T) {
 		},
 		"TouchLastSeen": func() error { return lost.TouchLastSeen(e.ctx, pgstore.User{ID: u.ID}) },
 		"DeleteInactive": func() error {
-			n, err := lost.DeleteInactive(e.ctx, u.ID, e.now.Add(-48*time.Hour))
+			n, err := lost.DeleteInactive(e.ctx, u.ID, e.now.Add(-48*time.Hour), e.now.Add(-48*time.Hour), 1000)
 			return zeroOnError(n, err)
 		},
 		"DeleteExpired": func() error {
@@ -327,7 +327,7 @@ func TestLostReplyThenRetry(t *testing.T) {
 		"DeleteInactive": {
 			run: func(l *pgstore.Store, s *subject) error {
 				e.now = e.now.Add(48 * time.Hour)
-				deleted, err := l.DeleteInactive(ctx, s.u.ID, e.now)
+				deleted, err := l.DeleteInactive(ctx, s.u.ID, e.now, e.now, 1000)
 				if deleted {
 					e.t.Error("the repeat says it deleted")
 				}
@@ -415,7 +415,7 @@ func TestInvalidArgumentsSendNothing(t *testing.T) {
 			func() error { _, err := s.GetUser(ctx, bad); return err }(),
 			s.TouchLastSeen(ctx, pgstore.User{ID: bad}),
 			s.DeleteUser(ctx, bad),
-			func() error { _, err := s.DeleteInactive(ctx, bad, testNow); return err }(),
+			func() error { _, err := s.DeleteInactive(ctx, bad, testNow, testNow, 1000); return err }(),
 			func() error { _, err := s.IsDeleted(ctx, bad); return err }(),
 			func() error { _, err := s.CreateFamily(ctx, bad, markerFamily, hourAhead); return err }(),
 			func() error { _, err := s.CreateFamily(ctx, markerUser, bad, hourAhead); return err }(),
@@ -451,7 +451,7 @@ func TestInvalidArgumentsSendNothing(t *testing.T) {
 			s.AdvanceFamily(ctx, markerUser, markerFamily, 1, at),
 			s.ConsumeNonce(ctx, pgstore.NonceHash{}, at),
 			func() error { _, err := s.ListInactive(ctx, at, 1); return err }(),
-			func() error { _, err := s.DeleteInactive(ctx, markerUser, at); return err }(),
+			func() error { _, err := s.DeleteInactive(ctx, markerUser, at, at, 1000); return err }(),
 			func() error { _, err := s.PutNew(ctx, markerUser, at, batch("a")); return err }())
 		// A broken clock sends nothing either. These take no time from it, or bring their own.
 		broken := pgstore.New(f, pgstore.WithClock(func() time.Time { return at }))

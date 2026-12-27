@@ -284,7 +284,7 @@ func (a throughResults) PutNew(ctx context.Context, userID string, at time.Time,
 	for i, r := range in {
 		out[i] = pgstore.Result{ResultID: r.ResultID, SessionID: r.SessionID, ProgrammeID: r.ProgrammeID,
 			StartedAtEpochMs: r.StartedAtEpochMs, FinishedAtEpochMs: r.FinishedAtEpochMs,
-			ActiveSeconds: r.ActiveSeconds, Completed: r.Completed}
+			ActiveSeconds: r.ActiveSeconds, Completed: r.Completed, Activity: string(r.Activity)}
 		for _, x := range r.Exercises {
 			out[i].Exercises = append(out[i].Exercises, pgstore.Exercise(x))
 		}
@@ -311,7 +311,7 @@ func TestRaceOverlappingUploads(t *testing.T) {
 			for i := range size {
 				id := fmt.Sprintf("id%02d", (c*7+i)%total)
 				sent[c] = append(sent[c], id)
-				batch = append(batch, results.Entry{Result: results.Result{ResultID: id, SessionID: fmt.Sprint("caller", c), ProgrammeID: "p"}})
+				batch = append(batch, results.Entry{Result: results.Result{ResultID: id, SessionID: fmt.Sprint("caller", c), ProgrammeID: "p", Activity: "training"}})
 			}
 			if c%2 == 1 {
 				slices.Reverse(batch)
@@ -465,8 +465,8 @@ func TestRaceMigrate(t *testing.T) {
 		}) {
 			want(t, err, nil)
 		}
-		if applied[0]+applied[1] != 1 {
-			t.Fatalf("round %d: applied %v, want the one file once", round, applied)
+		if applied[0]+applied[1] != 2 || applied[0]*applied[1] != 0 {
+			t.Fatalf("round %d: applied %v, want both files once", round, applied)
 		}
 		checks, err := schema.Verify(ctx, e.Owner, e.AppLogin)
 		want(t, err, nil)
@@ -595,7 +595,7 @@ func TestRaceIdenticalRequests(t *testing.T) {
 		}},
 		{"DeleteInactive", nextDay, [2]error{ok, ok}, [2]error{ok, ok}, func(e *env, x *subject) func(*pgstore.Store) (string, error) {
 			return func(s *pgstore.Store) (string, error) {
-				_, err := s.DeleteInactive(e.ctx, x.u.ID, e.now)
+				_, err := s.DeleteInactive(e.ctx, x.u.ID, e.now, e.now, 1000)
 				return "", err
 			}
 		}},

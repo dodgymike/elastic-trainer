@@ -17,6 +17,8 @@ var (
 	ErrBusy = errors.New("pgstore: busy")
 	// ErrUserNotActive means the user does not exist, so no result was written.
 	ErrUserNotActive = errors.New("pgstore: user is not active")
+	// ErrInactiveLimit means that the day's maximum of inactive users has been deleted, so this one was not.
+	ErrInactiveLimit = errors.New("pgstore: the day's limit of inactive users is reached")
 	// ErrInvalid means an argument was refused before any request was made.
 	ErrInvalid = errors.New("pgstore: invalid argument")
 )

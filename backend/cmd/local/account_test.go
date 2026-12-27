@@ -226,14 +226,15 @@ func TestAccountLife(t *testing.T) {
 	}
 	l.upload(phone, 401, gone)
 
-	// Privacy. Every table holds something now, so the scan of each means something.
+	// Privacy. Every table holds something now, so the scan of each means something. Only the sweep writes to
+	// inactive_deletions, which has a day and a count.
 	stored := l.storage.contents()
 	tables := l.storage.tables()
 	if len(tables) < 6 {
 		t.Fatalf("tables %v", tables)
 	}
 	for _, table := range tables {
-		if !slices.ContainsFunc(stored, func(item string) bool { return strings.HasPrefix(item, table+" ") }) {
+		if table != "trainer.inactive_deletions" && !slices.ContainsFunc(stored, func(item string) bool { return strings.HasPrefix(item, table+" ") }) {
 			t.Errorf("%s is empty, so nothing was checked in it", table)
 		}
 	}

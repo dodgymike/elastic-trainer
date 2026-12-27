@@ -106,7 +106,10 @@ Before the first apply, the state bucket must already exist, private and version
    - Neither login can connect to any other database.
    - The cluster's Data API is on.
 4. A person runs the schema with the owner login, from `backend/`. It also gives the app login its rights. Run
-   `migrate`, then `verify`, which must report every check ok. Repeat `verify` before each release:
+   `migrate`, then `verify`, which must report every check ok. Repeat `verify` before each release. If the release adds
+   a schema file, run both from its commit before the new code is deployed; the deployed code keeps working.
+   Deploy the new code within 48 hours of the migration. `migrate` waits at most 3 seconds for a lock; if it ends with
+   `55P03`, nothing was changed, so run it again:
 
        go run ./cmd/dbsetup migrate -cluster-arn CLUSTER_ARN -secret-arn OWNER_SECRET_ARN \
            -database elastic_trainer_<env> -app-login elastic_trainer_<env>_app
@@ -120,27 +123,35 @@ After the first apply:
 
 - Confirm the SNS subscription email promptly, because it expires. Until then no alarm is delivered.
 - `sweep-missed` may alarm until the first daily run.
+- Confirm that the sweep's retry setting exists: `aws lambda get-function-event-invoke-config --function-name
+  elastic-trainer-<env>-sweep` must show `MaximumRetryAttempts` 0. For an environment from before this setting, do it
+  after the apply that adds it.
 - The budget counts nothing until `project` is activated as a cost allocation tag. That is an account-wide setting,
   the owner's decision, and not part of this module. Then check that the budget shows spend. It counts the project
   across all environments.
 
-## If the sweep refuses because too many accounts are due
+## If the sweep fails because too many accounts are due
 
-The sweep runs daily, so an account or row it removes goes within a day of being due. If more than 50 inactive accounts
-are due in one run, it deletes none of them and fails.
+The sweep runs daily, so an account or row it removes normally goes within a day of being due. At most 50 inactive
+accounts are deleted in a UTC day, by all runs together, those unused longest first. If more are due, the run deletes
+what the day allows and still ends as failed. A second run on the same day has only what is left of the 50.
 
 1. `sweep-errors` alarms on any failed run. This is the cause if the sweep's log line has `TooManyInactive` in `reason`;
-   `found` is the number of accounts due. No account was deleted. Expired rows were still removed as usual. Lambda may
-   repeat a failed run, and the next daily run refuses too while the count stays above 50.
-   An `inactiveFailed` above 0 is another cause: that many accounts could not be deleted. `inactiveNotTried` is how many
-   the run did not get to, for example because the time ran out. A later run tries both again; each day's run starts one
-   place further on in the list.
-2. Before deciding anything, a person checks the clock and the count. The date in the log and the database's `now()`
+   `found` is the number of accounts due, `inactive` how many were deleted and `inactiveNotTried` how many were due and
+   not tried: those past the day's 50, those past the 200 that one run tries, and any left when the time ran out.
+   Expired rows were still removed as usual. Lambda does not repeat a failed run. The next daily run deletes up to 50
+   more, and fails too while more than 50 are due.
+   An `inactiveFailed` above 0 is another cause: that many accounts could not be deleted, and others were tried in
+   their place. A later run tries them again; each day's run starts one place further on among the first 50.
+2. Before the next daily run, a person checks the clock and the count. The date in the log and the database's `now()`
    must both be right. Then, with a read-only query, count the rows of `trainer.users` by `last_seen_on`: those more
-   than 24 months old must match `found` and be believable, for example a group that signed up together.
+   than 24 months old must be at most `found` less `inactive`, and be believable, for example a group that signed up
+   together.
 3. If either is wrong, set `sweep_reserved_concurrency` to 0 (plan and apply as above) until the cause is fixed.
-4. If both are right, the owner decides whether to raise the cap, `MaxInactive` in `internal/deletion/sweep.go`. That is
-   a code change and a deploy. Decide promptly, because the due accounts stay until a run succeeds.
+4. If both are right and `inactiveFailed` is 0, nothing needs doing: the daily runs work through the rest. If it is not
+   0, find out from the error code in `reason` why those accounts can't be deleted. If the daily runs would take too
+   long, the owner decides whether to raise the cap, `MaxInactive` in `internal/deletion/sweep.go`. That is a code
+   change and a deploy.
 
 ## Rotating a password
 
