@@ -44,7 +44,7 @@ class ProgressTextTest {
     @Test fun importErrorsShowFirstFew() {
         val msg = ProgressText.importMessage(ImportResult.Invalid(listOf("a", "b", "c", "d", "e")))
         assertEquals("Import failed: a; b; c (+2 more)", msg)
-        assertEquals("Import failed: the file is not a valid programme",
+        assertEquals("Import failed: the file is not a valid plan",
             ProgressText.importMessage(ImportResult.Invalid(emptyList())))
     }
 

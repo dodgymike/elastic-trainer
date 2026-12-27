@@ -134,9 +134,10 @@ and `EXERCISE_UPLOAD_FIELDS` leave the phone.
   itself (throttling, oversized requests) without this body or `Retry-After`, so the app decides by status
   code and treats the body as optional. A 204 has no body.
 - Account gone: when the token belongs to an account that is being deleted or was deleted (a deletion
-  record, kept 14 days), every signed-in call, refresh, and Google sign-in during a deletion reply
+  record, kept 14 days), every signed-in call and refresh reply
   `401 { "error": "account_gone" }`, including `DELETE /v1/me`, where the app treats it as success (an
-  earlier delete got through). An account that is simply not found gets an ordinary 401. The app purges
+  earlier delete got through). Google sign-in never replies `account_gone`: one that meets a deletion either creates a new, empty account or
+  gets an ordinary 401 and is tried again. An account that is simply not found gets an ordinary 401. The app purges
   that account's queued results only on status 401 with exactly this code, never on a 404 or a bare 401
   (API Gateway sends 404s of its own). Logout replies 204 (or 503, see section 2).
 - Waking up: the first request after a quiet spell can take several seconds or get `503` with
