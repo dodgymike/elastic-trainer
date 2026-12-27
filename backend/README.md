@@ -15,7 +15,8 @@ The Go service that the Android app signs in to and uploads results to. It is no
 | `POST /v1/results` | built |
 | `DELETE /v1/me` | built |
 
-Storage is PostgreSQL (Aurora). Not yet: the daily sweep. The Terraform is in [infra](infra/README.md).
+Storage is PostgreSQL (Aurora). A second Lambda, `cmd/sweep`, runs daily and deletes unused accounts and expired rows.
+The Terraform is in [infra](infra/README.md).
 
 You need Go 1.27.5 or later. Run the commands below from `backend/` unless noted.
 
@@ -155,7 +156,7 @@ its own database and logins there, and removes them. Use a throwaway server.
 scripts/build.sh
 ```
 
-It needs a clean commit and writes `dist/api.zip` (and `dist/sweep.zip` once `cmd/sweep` exists). Put any other build
+It needs a clean commit and writes `dist/api.zip` and `dist/sweep.zip`. Put any other build
 output in `bin/` or `dist/`: elsewhere it is mostly not ignored, and this repo is public.
 
 ## Check a deployed API
@@ -178,6 +179,7 @@ python3 backend/scripts/check-no-secrets.py
 ## Layout
 
 - `cmd/api`: Lambda entry point behind an API Gateway HTTP API.
+- `cmd/sweep`: the daily clean-up Lambda.
 - `cmd/local`: local development server with the fake Google issuer, never deployed.
 - `internal/app`: joins the packages below into the one handler both commands serve.
 - `internal/httpapi`: routes, the signed-in checks and replies.
@@ -185,6 +187,7 @@ python3 backend/scripts/check-no-secrets.py
 - `internal/results`: decoding, validating and storing uploads.
 - `internal/pgstore`: the PostgreSQL storage, its schema and its two drivers.
 - `internal/session`: refresh and logout.
+- `internal/deletion`: the daily clean-up, and repeating deletions on a restored copy.
 - `cmd/dbsetup`: applies and checks the schema, run by a person.
 - `cmd/smoke`: checks a deployed API from outside.
 - `scripts`: the Lambda build, the Terraform plan checker and the secrets check.

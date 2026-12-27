@@ -7,9 +7,9 @@ itself is in the app). The app-facing contract is `docs/backend-api.md` (v0.2); 
 it.
 
 **The API is not deployed.** So far:
-- Built and joined into one service on PostgreSQL: every route in the contract.
+- Built and joined on PostgreSQL: every route in the contract, and the daily sweep.
 - In place for `dev`: the two database logins' secrets, the database and its tables.
-- Not joined yet: the daily sweep and the restore tool.
+- Not joined yet: the restore tool.
 - Written but never applied: the Terraform for the `dev` service, and a separate module for the custom domain,
   certificate and DNS.
 
@@ -169,16 +169,18 @@ none, because it outlives the user. `schema_migrations` records which schema fil
 
 ## 6. Privacy
 
-- Stored about a person: a random user id, a keyed hash of the Google account id, dates, a request count for the last
-  active minute and the uploaded results. No name, email, IP address or device identifier.
+- Stored about a person: a random user id, a keyed hash of the Google account id, the date the account was made and the
+  day it was last used, a record of each sign-in (random id, dates, state), a request count for the last active minute
+  and the uploaded results. No name, email, IP address or device identifier.
 - **Logs** hold the request id, route, status, duration and error code. A 503 may add `cause`: fixed text, or an
   operation name with the service's error code and request id. If the last-seen date can't be written, a warning holds
-  the request id and a cause. A failed start logs a fixed reason or the names of missing settings, never values. Nothing
-  else is logged. Database errors keep only a code and request id, never SQL, values or the database's message. API
-  Gateway access logs are off by default. If the owner turns them on, they hold only a fixed list: request id, route,
-  status, response size, latency and error code, with no IP address or user agent. Terraform creates every log group,
-  kept for 14 days. Tracing is off, and no user id is used in metrics. A test checks that tokens and request bodies
-  never reach the logs, including after a crash.
+  the request id and a cause. A failed start logs a fixed reason or the names of missing settings, never values. The
+  daily sweep logs one line: how many accounts and rows it found and deleted, how long it took, and a fixed reason or
+  an error code with a request id. Nothing else is logged. Database errors keep only a code and request id, never SQL,
+  values or the database's message. API Gateway access logs are off by default. If the owner turns them on, they hold
+  only a fixed list: request id, route, status, response size, latency and error code, with no IP address or user
+  agent. Terraform creates every log group, kept for 14 days. Tracing is off, and no user id is used in metrics. A
+  test checks that tokens and request bodies never reach the logs, including after a crash.
 - **Deletion:** `DELETE /v1/me` is one transaction. It deletes the user, and with it their results, families and
   counter, and writes a deletion record: the random user id and the dates. It either all happens or none of it does. The
   record is kept for 14 days, for restores and for `account_gone`. Used nonces are not linked to a user.
@@ -189,12 +191,15 @@ none, because it outlives the user. `schema_migrations` records which schema fil
   2. Before the copy is used, delete from it every account in the live deletion records, including those removed for
      inactivity, and copy those records in. Delete every token family too, so that no revoked session comes back;
      everyone signs in again.
-  3. Point the functions at the restored database and check it. Then, on the same day, delete the old database and any
-     other copy: later deletions don't reach them, so keeping them would break the 7-day limit above.
+  3. Load the cleaned data into a new database, point the functions at it and check it. On the same day, delete the
+     restored copy and the old database: later deletions don't reach them, so keeping them would break the 7-day limit
+     above.
 
-  The store can list the live records. The tool for step 2 and its test are not built yet.
-- **Daily sweep:** deletes accounts unused for 24 months, in the same way and with the same record, and removes expired
-  rows. The store operations are built and tested with a fake clock; the job that runs them is not.
+  The exact steps are in `infra/README.md`. The tool for step 2 is not joined yet. An account deleted again in the copy
+  gets a new 14-day record, so after a restore a record can last almost 28 days from the original deletion.
+- **Daily sweep:** deletes accounts last used more than 24 months ago, in the same way and with the same record, and
+  removes expired rows. If more than 50 accounts are due in one run, it deletes none of them and fails, so that a person
+  looks. It deletes nothing if its clock and the database's differ by more than an hour.
 - Programme, session and exercise ids come from the imported plan. The app limits their characters, but a plan's author
   could still put a revealing word in one. The import guide should warn about this.
 
@@ -233,12 +238,13 @@ Fixtures use values that are obviously made up.
 backend/
   DESIGN.md
   go.mod
-  cmd/api/  cmd/sweep/                 the two functions (sweep: not built yet)
+  cmd/api/  cmd/sweep/                 the two functions
   cmd/dbsetup/                         applies and checks the schema; run by a person
   cmd/local/                           local server; never ships
   cmd/smoke/                           checks a deployed API from outside
   internal/httpapi/  app/              routes, and the joining of the parts
   internal/auth/  session/  results/   tokens and sign-in, refresh and logout, uploads
+  internal/deletion/                   the daily sweep, and repeating deletions after a restore
   internal/pgstore/                    the PostgreSQL store, its schema and the Data API driver
   infra/modules/db_secrets/            the two database logins
   infra/modules/service/               the rest of what Terraform creates

@@ -1,0 +1,787 @@
+package deletion
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/dodgymike/elastic-trainer/backend/internal/pgstore"
+	"github.com/dodgymike/elastic-trainer/backend/internal/pgstore/db"
+	"github.com/dodgymike/elastic-trainer/backend/internal/pgstore/pgtest"
+)
+
+var (
+	longGone = date(2028, 1, 1) // inactive at now
+	cutDay   = date(2028, 6, 15)
+)
+
+// sweepRig is a database, a spy between it and the sweeper, and the sweeper's two clocks fixed at now.
+type sweepRig struct {
+	e   *pgtest.Env
+	spy *spy
+	w   *waits
+	c   Config
+}
+
+func newRig(t *testing.T) *sweepRig { return rigOn(pgtest.New(t)) }
+
+func rigOn(e *pgtest.Env) *sweepRig {
+	g := &sweepRig{e: e, spy: &spy{DB: e.App, clock: now}, w: &waits{}}
+	g.c = Config{Store: storeAt(g.spy, now), DB: g.spy, Now: clockAt(now), Wait: g.w.wait}
+	return g
+}
+
+func (g *sweepRig) run(ctx context.Context) (Report, error) { return NewSweeper(g.c).Run(ctx) }
+
+// untimed drops what depends on how long a run took.
+func untimed(r Report) Report {
+	r.InactiveTime, r.ExpiredTime = 0, 0
+	return r
+}
+
+// due makes one inactive user and one expired nonce, work for each part.
+func due(t *testing.T, e *pgtest.Env) (inactive string) {
+	t.Helper()
+	u := userSeen(t, e, longGone)
+	must(t, storeAt(e.App, now.Add(-48*time.Hour)).ConsumeNonce(t.Context(), pgstore.NonceHash{7}, now.Add(-40*time.Hour)))
+	return u.ID
+}
+
+func TestCutoff(t *testing.T) {
+	east, west := time.FixedZone("east", 5*3600), time.FixedZone("west", -5*3600)
+	for _, c := range []struct{ today, want time.Time }{
+		{date(2030, 5, 15), date(2028, 5, 15)},
+		{date(2030, 1, 31), date(2028, 1, 31)},
+		{date(2030, 4, 30), date(2028, 4, 30)},
+		{date(2030, 1, 1), date(2028, 1, 1)},
+		{date(2030, 12, 31), date(2028, 12, 31)},
+		{date(2028, 2, 29), date(2026, 2, 28)},
+		{date(2028, 2, 28), date(2026, 2, 28)},
+		{date(2030, 2, 28), date(2028, 2, 28)}, // not the 29th: the same day of the month
+		{date(2030, 3, 1), date(2028, 3, 1)},
+		{time.Date(2030, 3, 1, 23, 59, 59, 0, time.UTC), date(2028, 3, 1)},
+		// The UTC day counts, whatever the zone says.
+		{time.Date(2030, 3, 1, 2, 0, 0, 0, east), date(2028, 2, 28)},
+		{time.Date(2029, 12, 31, 22, 0, 0, 0, west), date(2028, 1, 1)},
+	} {
+		if got := Cutoff(c.today); got != c.want {
+			t.Errorf("Cutoff(%v) = %v, want %v", c.today, got, c.want)
+		}
+	}
+}
+
+func TestGuard(t *testing.T) {
+	today := date(2030, 5, 15)
+	for _, c := range []struct {
+		cutoff time.Time
+		refuse bool
+	}{
+		{date(2028, 5, 15), false}, // exactly 24 months
+		{date(2028, 5, 14), false},
+		{date(2028, 4, 30), false},
+		{date(2000, 1, 1), false},
+		{date(2028, 5, 16), true}, // a day short
+		{date(2028, 6, 1), true},  // 23 months, though an earlier day of the month
+		{date(2029, 5, 15), true},
+		{today, true},
+		{date(2031, 1, 1), true},
+	} {
+		if got := tooRecent(c.cutoff, today); got != c.refuse {
+			t.Errorf("tooRecent(%v) = %v", c.cutoff, got)
+		}
+	}
+	for day := date(2027, 1, 1); day.Before(date(2033, 1, 1)); day = day.AddDate(0, 0, 1) {
+		c := Cutoff(day)
+		if tooRecent(c, day) {
+			t.Fatalf("the guard refuses Cutoff(%v)", day)
+		}
+		// Never before 24 full months: no more than a few days older than that either.
+		if c.AddDate(2, 0, -1).After(day) || c.AddDate(2, 0, 3).Before(day) {
+			t.Fatalf("Cutoff(%v) = %v", day, c)
+		}
+	}
+}
+
+func TestSweepKeepsTheBoundaryDay(t *testing.T) {
+	parallel(t)
+	g := newRig(t)
+	kept := userSeen(t, g.e, cutDay)
+	keptLate := userSeen(t, g.e, cutDay.Add(23*time.Hour+59*time.Minute))
+	gone := userSeen(t, g.e, cutDay.Add(-time.Second))
+	// Our clock in a zone already on the next day: the UTC day counts.
+	g.c.Now = clockAt(now.In(time.FixedZone("east", 13*3600)))
+	r, err := g.run(t.Context())
+	must(t, err)
+	if r.Found != 1 || r.Inactive != 1 || exists(t, g.e, gone.ID) || !exists(t, g.e, kept.ID) || !exists(t, g.e, keptLate.ID) {
+		t.Errorf("%+v", r)
+	}
+	if got := g.spy.calls("countInactive")[0].args["before"]; got != "2028-06-15" {
+		t.Error("counted before", got)
+	}
+	if count(t, g.e, "trainer.deletion_records WHERE user_id = CAST(:u AS text)", db.Args{"u": gone.ID}) != 1 {
+		t.Error("no record")
+	}
+}
+
+// Near midnight the two clocks can be on different days: the earlier one decides.
+func TestSweepEarlierClockWins(t *testing.T) {
+	parallel(t)
+	before, after := time.Date(2030, 6, 14, 23, 40, 0, 0, time.UTC), time.Date(2030, 6, 15, 0, 20, 0, 0, time.UTC)
+	e := pgtest.New(t)
+	for name, c := range map[string]struct{ ours, theirs time.Time }{
+		"database behind": {after, before},
+		"database ahead":  {before, after},
+	} {
+		t.Run(name, func(t *testing.T) {
+			u := userSeen(t, e, date(2028, 6, 14))
+			g := rigOn(e)
+			g.spy.clock, g.c.Now = c.theirs, clockAt(c.ours)
+			r, err := g.run(t.Context())
+			if err != nil || r.Found != 0 || !exists(t, e, u.ID) {
+				t.Errorf("%+v, %v", r, err)
+			}
+		})
+	}
+}
+
+func TestSweepClockSkew(t *testing.T) {
+	parallel(t)
+	g := newRig(t)
+	id := due(t, g.e)
+	before := dump(t, g.e)
+	for _, off := range []time.Duration{time.Hour + time.Second, -time.Hour - time.Second, 48 * time.Hour, -48 * time.Hour} {
+		g.spy.sent, g.spy.clock = nil, now.Add(off)
+		r, err := g.run(t.Context())
+		if !errors.Is(err, ErrClockSkew) || err.Error() != "deletion: clock: ClockSkew" || r != (Report{}) {
+			t.Errorf("%v: %+v, %v", off, r, err)
+		}
+		if len(g.spy.sent) != 1 {
+			t.Errorf("%v: %v", off, g.spy.kinds())
+		}
+	}
+	unchanged(t, "skew", before, dump(t, g.e))
+	for _, off := range []time.Duration{time.Hour, -time.Hour, 0} {
+		g.spy.clock = now.Add(off)
+		if _, err := g.run(t.Context()); err != nil {
+			t.Errorf("%v: %v", off, err)
+		}
+	}
+	if exists(t, g.e, id) {
+		t.Error("not deleted")
+	}
+}
+
+// The clock really is read from the database.
+func TestSweepReadsTheDatabaseClock(t *testing.T) {
+	parallel(t)
+	e := pgtest.New(t)
+	if _, err := NewSweeper(Config{Store: e.Store, DB: e.App}).Run(t.Context()); err != nil {
+		t.Error(err)
+	}
+	for _, off := range []time.Duration{2 * time.Hour, -2 * time.Hour} {
+		s := NewSweeper(Config{Store: e.Store, DB: e.App, Now: func() time.Time { return time.Now().Add(off) }})
+		if _, err := s.Run(t.Context()); !errors.Is(err, ErrClockSkew) {
+			t.Errorf("%v: %v", off, err)
+		}
+	}
+}
+
+func TestSweepGuardRefuses(t *testing.T) {
+	parallel(t)
+	g := newRig(t)
+	id := due(t, g.e)
+	for _, cutoff := range []time.Time{now, cutDay.AddDate(0, 0, 1)} {
+		s := NewSweeper(g.c)
+		s.cutoff = func(time.Time) time.Time { return cutoff }
+		g.spy.sent = nil
+		r, err := s.Run(t.Context())
+		if !errors.Is(err, ErrCutoff) || err.Error() != "deletion: inactive: CutoffTooRecent" || r.Found != 0 || r.Inactive != 0 {
+			t.Errorf("%+v, %v", r, err)
+		}
+		if k := g.spy.kinds(); k["countInactive"] != 0 || k["deleteInactive"] != 0 || k["deleteExpired"] != 1 {
+			t.Error(k)
+		}
+	}
+	if !exists(t, g.e, id) {
+		t.Error("deleted")
+	}
+}
+
+// inactive inserts n users last seen long ago.
+func inactive(t *testing.T, e *pgtest.Env, n int) {
+	t.Helper()
+	owner(t, e, `INSERT INTO trainer.users (id, google_key, created_at, last_seen_on)
+		SELECT md5('inactive' || g), '1.' || rpad(md5('key' || g), 43, 'x'), TIMESTAMPTZ '2027-01-01 00:00Z', DATE '2028-01-01'
+		FROM generate_series(1, CAST(:n AS bigint)) AS g`, db.Args{"n": int64(n)})
+}
+
+func TestSweepMaximum(t *testing.T) {
+	parallel(t)
+	if MaxInactive != 50 {
+		t.Fatal("MaxInactive is", MaxInactive)
+	}
+	g := newRig(t)
+	inactive(t, g.e, 51)
+	must(t, storeAt(g.e.App, now.Add(-48*time.Hour)).ConsumeNonce(t.Context(), pgstore.NonceHash{7}, now.Add(-40*time.Hour)))
+	r, err := g.run(t.Context())
+	if !errors.Is(err, ErrTooMany) || err.Error() != "deletion: inactive: TooManyInactive" {
+		t.Error(err)
+	}
+	if untimed(r) != (Report{Found: 51, Expired: pgstore.Expired{Nonces: 1}, ExpiredBatches: 1}) {
+		t.Errorf("%+v", r)
+	}
+	if count(t, g.e, "trainer.users", nil) != 51 || g.spy.kinds()["deleteInactive"] != 0 {
+		t.Error("something was deleted")
+	}
+
+	owner(t, g.e, `DELETE FROM trainer.users WHERE id = md5('inactive1')`, nil)
+	g.spy.sent = nil
+	r, err = g.run(t.Context())
+	must(t, err)
+	if r.Found != 50 || r.Inactive != 50 || r.InactiveBatches != 2 || count(t, g.e, "trainer.users", nil) != 0 {
+		t.Errorf("%+v", r)
+	}
+	for _, c := range g.spy.calls("deleteInactive") {
+		if c.args["limit"] != int64(25) {
+			t.Error("inactive batch", c.args["limit"])
+		}
+	}
+	for _, c := range g.spy.calls("deleteExpired") {
+		if c.args["limit"] != int64(500) {
+			t.Error("expired batch", c.args["limit"])
+		}
+	}
+}
+
+// endless is a store that always has a full batch.
+type endless struct{ limits []int }
+
+func (s *endless) DeleteInactive(_ context.Context, _ time.Time, limit int) (int64, error) {
+	s.limits = append(s.limits, limit)
+	if len(s.limits) > 10 {
+		return 0, errors.New("too many calls")
+	}
+	return int64(limit), nil
+}
+
+func (s *endless) DeleteExpired(context.Context, int) (pgstore.Expired, error) {
+	return pgstore.Expired{}, nil
+}
+
+func TestSweepNeverDeletesMoreThanTheMaximum(t *testing.T) {
+	parallel(t)
+	g := newRig(t)
+	s := &endless{}
+	g.c.Store, g.c.MaxInactive, g.c.InactiveBatch = s, 7, 3
+	r, err := g.run(t.Context())
+	must(t, err)
+	if r.Inactive != 7 || len(s.limits) != 3 || s.limits[0] != 3 || s.limits[1] != 3 || s.limits[2] != 1 {
+		t.Errorf("%+v, limits %v", r, s.limits)
+	}
+}
+
+func TestSweepInactiveBatches(t *testing.T) {
+	parallel(t)
+	g := newRig(t)
+	empty := dump(t, g.e)
+	for _, c := range []struct{ users, batch, batches int }{
+		{0, 2, 1}, {1, 2, 1}, {2, 2, 2}, {3, 2, 2}, {4, 2, 3}, {5, 1, 6},
+	} {
+		load(t, g.e, empty)
+		inactive(t, g.e, c.users)
+		g.c.InactiveBatch = c.batch
+		r, err := g.run(t.Context())
+		must(t, err)
+		if r.Inactive != int64(c.users) || r.Found != int64(c.users) || r.InactiveBatches != c.batches ||
+			count(t, g.e, "trainer.users", nil) != 0 {
+			t.Errorf("%d users by %d: %+v", c.users, c.batch, r)
+		}
+	}
+}
+
+// expire inserts n expired rows of one kind, and one that is still live.
+func expire(t *testing.T, e *pgtest.Env, kind string, userID string, n int) {
+	t.Helper()
+	switch kind {
+	case "families":
+		for range n {
+			family(t, e, userID, now.Add(-48*time.Hour), time.Hour)
+		}
+		family(t, e, userID, now, time.Hour)
+	case "nonces":
+		for i := range n {
+			must(t, storeAt(e.App, now.Add(-48*time.Hour)).ConsumeNonce(t.Context(), pgstore.NonceHash{byte(i)}, now.Add(-40*time.Hour)))
+		}
+		must(t, storeAt(e.App, now).ConsumeNonce(t.Context(), pgstore.NonceHash{255}, now.Add(time.Minute)))
+	case "rate_counters":
+		for range n {
+			u := userSeen(t, e, now)
+			_, err := storeAt(e.App, now.Add(-2*time.Hour)).IncrementRate(t.Context(), u.ID)
+			must(t, err)
+		}
+		_, err := storeAt(e.App, now).IncrementRate(t.Context(), userID)
+		must(t, err)
+	case "deletion_records":
+		for i := range n + 1 {
+			u := userSeen(t, e, now)
+			at := now.Add(-pgstore.DeletionKeep - time.Hour)
+			if i == n {
+				at = now
+			}
+			must(t, storeAt(e.App, at).DeleteUser(t.Context(), u.ID))
+		}
+	}
+}
+
+func TestSweepExpiredBatchesOfEveryKind(t *testing.T) {
+	parallel(t)
+	g := newRig(t)
+	empty := dump(t, g.e)
+	for _, kind := range []string{"families", "nonces", "rate_counters", "deletion_records"} {
+		for _, c := range []struct{ rows, batches int }{{0, 1}, {1, 1}, {2, 2}, {4, 3}, {5, 3}} {
+			load(t, g.e, empty)
+			u := userSeen(t, g.e, now)
+			expire(t, g.e, kind, u.ID, c.rows)
+			before := count(t, g.e, "trainer."+kind, nil)
+			g.c.ExpiredBatch = 2
+			r, err := g.run(t.Context())
+			must(t, err)
+			want := map[string]pgstore.Expired{
+				"families": {Families: int64(c.rows)}, "nonces": {Nonces: int64(c.rows)},
+				"rate_counters": {RateCounters: int64(c.rows)}, "deletion_records": {DeletionRecords: int64(c.rows)},
+			}[kind]
+			if r.Expired != want || r.ExpiredBatches != c.batches {
+				t.Errorf("%d %s: %+v", c.rows, kind, r)
+			}
+			if left := count(t, g.e, "trainer."+kind, nil); left != before-int64(c.rows) || left != 1 {
+				t.Errorf("%d %s: %d left of %d", c.rows, kind, left, before)
+			}
+		}
+	}
+}
+
+func TestSweepLeavesLiveRowsAlone(t *testing.T) {
+	parallel(t)
+	g := newRig(t)
+	u := userSeen(t, g.e, now)
+	family(t, g.e, u.ID, now, time.Hour)
+	result(t, g.e, u.ID, now, "r1")
+	must(t, storeAt(g.e.App, now).ConsumeNonce(t.Context(), pgstore.NonceHash{1}, now.Add(time.Minute)))
+	other := userSeen(t, g.e, now)
+	must(t, storeAt(g.e.App, now).DeleteUser(t.Context(), other.ID))
+	userSeen(t, g.e, cutDay)
+	before := dump(t, g.e)
+	r, err := g.run(t.Context())
+	must(t, err)
+	if untimed(r) != (Report{InactiveBatches: 1, ExpiredBatches: 1}) {
+		t.Errorf("%+v", r)
+	}
+	unchanged(t, "live rows", before, dump(t, g.e))
+}
+
+// userTables asks the catalogue which tables hold something of a user, so that a new one is covered.
+func userTables(t *testing.T, e *pgtest.Env) []string {
+	t.Helper()
+	var out []string
+	for _, r := range owner(t, e, `SELECT CAST(table_name AS text) FROM information_schema.columns
+		WHERE table_schema = 'trainer' AND column_name = 'user_id' AND table_name <> 'deletion_records' ORDER BY 1`, nil) {
+		name, _ := r.Text(0)
+		out = append(out, name)
+	}
+	if len(out) < 3 {
+		t.Fatalf("only %v have a user_id", out)
+	}
+	return out
+}
+
+// everything gives a user rows, made at at, in every table with a user_id.
+func everything(t *testing.T, e *pgtest.Env, userID string, at time.Time) {
+	t.Helper()
+	family(t, e, userID, at, 30*24*time.Hour)
+	family(t, e, userID, at.Add(-48*time.Hour), time.Hour) // expired
+	result(t, e, userID, at, "r1")
+	for _, table := range userTables(t, e) {
+		if count(t, e, "trainer."+table+" WHERE user_id = CAST(:u AS text)", db.Args{"u": userID}) == 0 {
+			t.Fatalf("this test makes no row in %s: add one to everything()", table)
+		}
+	}
+}
+
+// nothingLeft fails unless all that remains of the user is its deletion record.
+func nothingLeft(t *testing.T, e *pgtest.Env, userID string) {
+	t.Helper()
+	args := db.Args{"u": userID}
+	for _, table := range userTables(t, e) {
+		if n := count(t, e, "trainer."+table+" WHERE user_id = CAST(:u AS text)", args); n != 0 {
+			t.Errorf("%d rows of a deleted user in %s", n, table)
+		}
+	}
+	if count(t, e, "trainer.users WHERE id = CAST(:u AS text)", args) != 0 ||
+		count(t, e, "trainer.deletion_records WHERE user_id = CAST(:u AS text)", args) != 1 {
+		t.Error("the user row is there, or the record is not")
+	}
+}
+
+func TestSweepLeavesNothingOfADeletedUser(t *testing.T) {
+	parallel(t)
+	g := newRig(t)
+	u := userSeen(t, g.e, longGone)
+	everything(t, g.e, u.ID, longGone)
+	_, err := g.run(t.Context())
+	must(t, err)
+	nothingLeft(t, g.e, u.ID)
+}
+
+// manyDue makes work needing several batches of both parts.
+func manyDue(t *testing.T, e *pgtest.Env) {
+	t.Helper()
+	inactive(t, e, 5)
+	u := userSeen(t, e, now)
+	expire(t, e, "families", u.ID, 5)
+}
+
+func smallBatches(g *sweepRig) { g.c.InactiveBatch, g.c.ExpiredBatch = 2, 2 }
+
+// cleanEnd is the database after a run with no failures.
+func cleanEnd(t *testing.T, g *sweepRig, start snapshot) snapshot {
+	t.Helper()
+	_, err := g.run(t.Context())
+	must(t, err)
+	end := dump(t, g.e)
+	load(t, g.e, start)
+	g.spy.sent = nil
+	return end
+}
+
+func TestSweepRecoversWhenEveryCallIsBusyAtFirst(t *testing.T) {
+	parallel(t)
+	g := newRig(t)
+	manyDue(t, g.e)
+	start := dump(t, g.e)
+	smallBatches(g)
+	end := cleanEnd(t, g, start)
+	calls := 0
+	g.spy.before = func(context.Context, sent) error {
+		calls++
+		if calls%2 == 1 {
+			return busyErr()
+		}
+		return nil
+	}
+	r, err := g.run(t.Context())
+	must(t, err)
+	if r.Inactive != 5 || r.Found != 5 || r.Expired.Families != 5 || r.InactiveBatches != 3 || r.ExpiredBatches != 3 {
+		t.Errorf("%+v", r)
+	}
+	// Eight calls, each busy once, so each wait is the first of the schedule.
+	if g.w.seconds() != "1 1 1 1 1 1 1 1" {
+		t.Error("waits", g.w.seconds())
+	}
+	unchanged(t, "after busy calls", end, dump(t, g.e))
+}
+
+// bareBusy is a store whose first call of each kind returns pgstore.ErrBusy itself.
+type bareBusy struct {
+	Store
+	inactive, expired int
+}
+
+func (s *bareBusy) DeleteInactive(ctx context.Context, before time.Time, limit int) (int64, error) {
+	if s.inactive++; s.inactive == 1 {
+		return 0, pgstore.ErrBusy
+	}
+	return s.Store.DeleteInactive(ctx, before, limit)
+}
+
+func (s *bareBusy) DeleteExpired(ctx context.Context, limit int) (pgstore.Expired, error) {
+	if s.expired++; s.expired == 1 {
+		return pgstore.Expired{}, pgstore.ErrBusy
+	}
+	return s.Store.DeleteExpired(ctx, limit)
+}
+
+func TestSweepRetriesPgstoreBusy(t *testing.T) {
+	parallel(t)
+	g := newRig(t)
+	due(t, g.e)
+	s := &bareBusy{Store: g.c.Store}
+	g.c.Store = s
+	r, err := g.run(t.Context())
+	must(t, err)
+	if r.Inactive != 1 || r.Expired.Nonces != 1 || s.inactive != 2 || s.expired != 2 || g.w.seconds() != "1 1" {
+		t.Errorf("%+v, waits %s", r, g.w.seconds())
+	}
+}
+
+func TestSweepBusyForever(t *testing.T) {
+	parallel(t)
+	const gaveUp = "DatabaseResumingException, out of time"
+	for _, c := range []struct {
+		statement, message string
+		inactive, expired  int64
+	}{
+		{"now", "deletion: clock: " + gaveUp, 0, 0},
+		{"countInactive", "deletion: inactive: " + gaveUp, 0, 1},
+		{"deleteInactive", "deletion: inactive: " + gaveUp, 0, 1},
+		{"deleteExpired", "deletion: expired: " + gaveUp, 1, 0},
+	} {
+		g := newRig(t)
+		due(t, g.e)
+		g.spy.before = on(c.statement, busyErr())
+		g.w.most = 6
+		r, err := g.run(t.Context())
+		if !errors.Is(err, ErrOutOfTime) || err.Error() != c.message {
+			t.Errorf("%s: %v", c.statement, err)
+		}
+		if r.Inactive != c.inactive || r.Expired.Nonces != c.expired {
+			t.Errorf("%s: %+v", c.statement, r)
+		}
+		if g.w.seconds() != "1 2 5 5 5 5" || g.spy.kinds()[c.statement] != 6 {
+			t.Errorf("%s: waits %s, calls %v", c.statement, g.w.seconds(), g.spy.kinds())
+		}
+	}
+}
+
+func TestSweepPermanentFailure(t *testing.T) {
+	parallel(t)
+	for _, c := range []struct {
+		statement, part   string
+		inactive, expired int64
+	}{
+		{"now", "clock", 0, 0},
+		{"countInactive", "inactive", 0, 1},
+		{"deleteInactive", "inactive", 0, 1},
+		{"deleteExpired", "expired", 1, 0},
+	} {
+		g := newRig(t)
+		id := due(t, g.e)
+		g.spy.before = on(c.statement, permanent())
+		r, err := g.run(t.Context())
+		var failed *Error
+		if !errors.As(err, &failed) || err.Error() != "deletion: "+c.part+": 42501 (request req-1)" || errors.Is(err, ErrOutOfTime) {
+			t.Errorf("%s: %v", c.statement, err)
+		}
+		if r.Inactive != c.inactive || r.Expired.Nonces != c.expired || exists(t, g.e, id) != (c.inactive == 0) {
+			t.Errorf("%s: %+v", c.statement, r)
+		}
+		if len(g.w.got) != 0 || g.spy.kinds()[c.statement] != 1 {
+			t.Errorf("%s was retried: %v", c.statement, g.spy.kinds())
+		}
+	}
+}
+
+func TestSweepBothPartsFail(t *testing.T) {
+	parallel(t)
+	g := newRig(t)
+	g.spy.before = func(_ context.Context, s sent) error {
+		if s.kind == "now" {
+			return nil
+		}
+		return permanent()
+	}
+	_, err := g.run(t.Context())
+	want := "deletion: inactive: 42501 (request req-1)\ndeletion: expired: 42501 (request req-1)"
+	if err == nil || err.Error() != want {
+		t.Error(err)
+	}
+}
+
+// loud is an error whose text must never be passed on.
+type loud struct{ endless }
+
+func (*loud) DeleteInactive(context.Context, time.Time, int) (int64, error) {
+	return 0, errors.New("MARKERtext")
+}
+
+func (*loud) DeleteExpired(context.Context, int) (pgstore.Expired, error) {
+	return pgstore.Expired{}, pgstore.ErrInvalid
+}
+
+func TestSweepErrorsCarryNoForeignText(t *testing.T) {
+	parallel(t)
+	g := newRig(t)
+	g.c.Store = &loud{}
+	_, err := g.run(t.Context())
+	if err == nil || err.Error() != "deletion: inactive: Failed\ndeletion: expired: Invalid" {
+		t.Error(err)
+	}
+}
+
+func TestSweepMalformedReply(t *testing.T) {
+	for _, rows := range [][]db.Row{nil, {{}}, {{int64(1), int64(2)}}, {{"text"}}, {{nil}}, {{int64(1)}, {int64(1)}}} {
+		s := NewSweeper(Config{Store: &endless{}, DB: fixedReply(rows), Now: clockAt(now)})
+		if _, err := s.Run(t.Context()); err == nil || err.Error() != "deletion: clock: MalformedReply" {
+			t.Errorf("%v: %v", rows, err)
+		}
+	}
+}
+
+type fixedReply []db.Row
+
+func (f fixedReply) Query(context.Context, string, db.Args) ([]db.Row, error) { return f, nil }
+
+// A reply lost after the commit: the retry is safe, and the lost work is not counted.
+func TestSweepLostReply(t *testing.T) {
+	parallel(t)
+	for _, statement := range []string{"now", "countInactive", "deleteInactive", "deleteExpired"} {
+		g := newRig(t)
+		manyDue(t, g.e)
+		start := dump(t, g.e)
+		smallBatches(g)
+		end := cleanEnd(t, g, start)
+		lost := false
+		g.spy.after = func(_ context.Context, s sent) error {
+			if s.kind == statement && !lost {
+				lost = true
+				return busyErr()
+			}
+			return nil
+		}
+		r, err := g.run(t.Context())
+		must(t, err)
+		wantInactive, wantExpired := int64(5), int64(5)
+		if statement == "deleteInactive" {
+			wantInactive = 3
+		}
+		if statement == "deleteExpired" {
+			wantExpired = 3
+		}
+		if !lost || r.Inactive != wantInactive || r.Expired.Families != wantExpired || g.w.seconds() != "1" {
+			t.Errorf("%s: %+v, waits %s", statement, r, g.w.seconds())
+		}
+		unchanged(t, statement, end, dump(t, g.e))
+	}
+}
+
+// near reports whether a deadline is want after start, give or take the time a test takes.
+func near(got, start time.Time, want time.Duration) bool {
+	d := got.Sub(start) - want
+	return d > -5*time.Second && d < 5*time.Second
+}
+
+func TestSweepSharesTheTime(t *testing.T) {
+	parallel(t)
+	for _, c := range []struct{ deadline, whole time.Duration }{
+		{10 * time.Minute, 10 * time.Minute},
+		{0, DefaultBudget},
+	} {
+		g := newRig(t)
+		due(t, g.e)
+		ctx := t.Context()
+		start := time.Now()
+		if c.deadline > 0 {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithDeadline(ctx, start.Add(c.deadline))
+			defer cancel()
+		}
+		_, err := g.run(ctx)
+		must(t, err)
+		for _, s := range g.spy.sent {
+			want := c.whole
+			if s.kind == "countInactive" || s.kind == "deleteInactive" {
+				want = c.whole / 2
+			}
+			if !near(s.deadline, start, want) {
+				t.Errorf("%s of %v has %v", s.kind, c.whole, s.deadline.Sub(start))
+			}
+		}
+	}
+}
+
+// hang blocks a statement until its context ends, as a call to a stuck database would.
+func hang(statement string) func(context.Context, sent) error {
+	return func(ctx context.Context, s sent) error {
+		if s.kind != statement {
+			return nil
+		}
+		<-ctx.Done()
+		return db.NewError("RequestCanceled", "", true, ctx.Err())
+	}
+}
+
+func TestSweepDeadlineDuringEachPart(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		statement, part   string
+		inactive, expired int64
+	}{
+		{"now", "clock", 0, 0},
+		{"countInactive", "inactive", 0, 1},
+		{"deleteInactive", "inactive", 0, 1},
+		{"deleteExpired", "expired", 1, 0},
+	} {
+		t.Run(c.statement, func(t *testing.T) {
+			parallel(t)
+			g := newRig(t)
+			due(t, g.e)
+			g.spy.before = hang(c.statement)
+			// Long enough for the calls before the hung one on a slow machine.
+			ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
+			defer cancel()
+			r, err := g.run(ctx)
+			if !errors.Is(err, ErrOutOfTime) || err.Error() != "deletion: "+c.part+": OutOfTime" {
+				t.Error(err)
+			}
+			if r.Inactive != c.inactive || r.Expired.Nonces != c.expired {
+				t.Errorf("%+v", r)
+			}
+		})
+	}
+}
+
+// Time that runs out between two batches, with work left, is an error too.
+func TestSweepOutOfTimeBetweenBatches(t *testing.T) {
+	parallel(t)
+	g := newRig(t)
+	manyDue(t, g.e)
+	smallBatches(g)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	g.spy.after = func(_ context.Context, s sent) error {
+		if s.kind == "deleteInactive" {
+			cancel()
+		}
+		return nil
+	}
+	r, err := g.run(ctx)
+	if !errors.Is(err, context.Canceled) || r.Inactive != 2 || r.Expired.Families != 0 {
+		t.Errorf("%+v, %v", r, err)
+	}
+	if err.Error() != "deletion: inactive: Canceled\ndeletion: expired: Canceled" {
+		t.Errorf("%q", err)
+	}
+}
+
+func TestSweepReportsTheTimeOfEachPart(t *testing.T) {
+	parallel(t)
+	g := newRig(t)
+	due(t, g.e)
+	at := now
+	g.c.Now = func() time.Time { return at }
+	g.spy.before = func(_ context.Context, s sent) error {
+		switch s.kind {
+		case "deleteInactive":
+			at = at.Add(3 * time.Second)
+		case "deleteExpired":
+			at = at.Add(5 * time.Second)
+		}
+		return nil
+	}
+	r, err := g.run(t.Context())
+	must(t, err)
+	if r.InactiveTime != 3*time.Second || r.ExpiredTime != 5*time.Second {
+		t.Errorf("%v %v", r.InactiveTime, r.ExpiredTime)
+	}
+}
+
+func TestSleepEndsWithTheContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := sleep(ctx, time.Hour); !errors.Is(err, context.Canceled) {
+		t.Error(err)
+	}
+	if err := sleep(t.Context(), 0); err != nil {
+		t.Error(err)
+	}
+}
