@@ -599,3 +599,9 @@ Numbered, dated, append-only.
   - Each answered batch is saved before the next is sent. The save takes a change, not a whole state, so results
     queued during a run are not overwritten; a failed save stops the run. The app's adapter must apply the change
     under OutboxStore's lock and return the saved state.
+
+- **D32 (2026-12-27) Backend storage moves to PostgreSQL (Aurora).** Confirmed by the owner directly in the Android
+  session, after the backend session proposed it. The API contract's requests and replies don't change. Because the
+  database pauses when idle, the first request after a quiet spell can be slow or get `503` with `Retry-After`; the
+  app retries later and a 503 from refresh never signs out (contract section 6). The privacy wording (deleted data
+  stays in backups for up to 7 days) holds unless the backend session reports otherwise.
