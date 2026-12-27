@@ -35,16 +35,23 @@ class UploadRunnerTest {
         }
     }
 
-    private class Tokens(var refresh: RefreshOutcome = RefreshOutcome.Refreshed, var token: String? = "t1") : UploadTokens {
+    private class Tokens(
+        var refresh: RefreshOutcome = RefreshOutcome.Refreshed,
+        var token: AccountToken? = AccountToken("u1", "t1"),
+        val refreshedTo: AccountToken = AccountToken("u1", "t2"),
+    ) : UploadTokens {
         var refreshes = 0
         var asked = 0
-        override suspend fun accessToken(): String? { asked++; return token }
+        override suspend fun accessToken(): AccountToken? { asked++; return token }
         override suspend fun refreshAfter401(): RefreshOutcome {
             refreshes++
-            if (refresh == RefreshOutcome.Refreshed) token = "t2"
+            if (refresh == RefreshOutcome.Refreshed) token = refreshedTo
             return refresh
         }
     }
+
+    /** Stands in for the process dying: not an Exception, so the runner does not treat it as "no reply". */
+    private class Died : Error()
 
     private class Sent(val body: String, val token: String) {
         val ids: List<String> = Regex("\"resultId\":\"([^\"]+)\"").findAll(body).map { it.groupValues[1] }.toList()
@@ -62,18 +69,20 @@ class UploadRunnerTest {
 
     private fun acceptAll(ids: List<String>) = UploadHttpReply(200, """{"accepted":[${ids.joinToString(",") { "\"$it\"" }}],"duplicate":[],"rejected":[]}""")
 
-    private fun runner(store: Store, tokens: Tokens = Tokens(), reply: (Sent) -> UploadHttpReply) = UploadRunner(
+    private val realPreparer = UploadPreparer { rs, at -> UploadPrep.prepare(rs, idMap, ProgrammeOrigin(builtIn, emptySet()), at) }
+
+    private fun runner(store: Store, tokens: Tokens = Tokens(), preparer: UploadPreparer = realPreparer, reply: (Sent) -> UploadHttpReply) = UploadRunner(
         nowMs = { now },
         random = MaxRandom,
         results = UploadResultSource { ids -> ids.mapNotNull { stored[it] } },
-        preparer = UploadPreparer { rs, at -> UploadPrep.prepare(rs, idMap, ProgrammeOrigin(builtIn, emptySet()), at) },
+        preparer = preparer,
         sender = UploadSender { body, token -> Sent(body, token).also { sent += it }.let(reply) },
         tokens = tokens,
         saver = store,
     )
 
     private suspend fun run(store: Store, tokens: Tokens = Tokens(), consent: UploadSettings = on, userId: String? = user, reply: (Sent) -> UploadHttpReply) =
-        runner(store, tokens, reply).runOnce(store.state, userId, { consent })
+        runner(store, tokens, reply = reply).runOnce(store.state, userId, { consent })
 
     private fun entry(s: OutboxState, id: String) = s.entries.single { it.resultId == id }
 
@@ -266,13 +275,105 @@ class UploadRunnerTest {
         assertEquals(OutboxError.REJECTED, entry(r.state, "r1").lastError)
     }
 
-    @Test fun anotherClientErrorHoldsAndStops() = runTest {
-        val many = queue(*Array(60) { result("r$it") })
-        val r = run(Store(many)) { UploadHttpReply(403, """{"error":"forbidden"}""") }
-        assertEquals(UploadStop.Held, r.stop)
+    @Test fun anotherClientErrorStopsWithoutHoldingAnything() = runTest {
+        for (status in listOf(403, 404, 405, 408, 409, 418)) {
+            sent.clear()
+            val many = queue(*Array(60) { result("r$it") })
+            val store = Store(many)
+            val r = run(store) { UploadHttpReply(status, """{"error":"not_found"}""") }
+            assertEquals(UploadStop.ClientError, r.stop)
+            assertEquals(1, sent.size)
+            assertEquals("entries unchanged after $status", many, r.state)
+            assertEquals(t0 + UploadRunner.CLIENT_ERROR_WAIT_MS, r.nextRunAtEpochMs)
+        }
+    }
+
+    @Test fun a503HonoursRetryAfterOrBacksOff() = runTest {
+        var r = run(Store(queue(result("r1")))) { UploadHttpReply(503, null, retryAfterSeconds = 5) }
+        assertEquals(UploadStop.Waiting, r.stop)
+        assertEquals(t0 + 5_000, entry(r.state, "r1").nextAttemptAtEpochMs)
+        assertEquals(OutboxError.SERVER, entry(r.state, "r1").lastError)
+        assertEquals(t0 + 5_000, r.nextRunAtEpochMs)
+        r = run(Store(queue(result("r1")))) { UploadHttpReply(503) }
+        assertEquals(t0 + Outbox.BASE_BACKOFF_MS, entry(r.state, "r1").nextAttemptAtEpochMs)
+        r = run(Store(queue(result("r1")))) { UploadHttpReply(503, retryAfterSeconds = Long.MAX_VALUE) }
+        assertEquals(t0 + Outbox.MAX_RETRY_AFTER_MS, r.nextRunAtEpochMs)
+    }
+
+    @Test fun aTokenForAnotherAccountIsNeverUsed() = runTest {
+        var r = run(Store(queue(result("r1"))), Tokens(token = AccountToken("u2", "t9"))) { error("no") }
+        assertEquals(UploadStop.NotAllowed, r.stop)
+        assertTrue(sent.isEmpty())
+        val tokens = Tokens(refreshedTo = AccountToken("u2", "t9"))
+        r = run(Store(queue(result("r1"))), tokens) { UploadHttpReply(401) }
+        assertEquals(UploadStop.NotAllowed, r.stop)
+        assertEquals(listOf("t1"), sent.map { it.token })
+        assertEquals(0, r.state.entries.single().attempts)
+    }
+
+    @Test fun anotherAccountSigningInMidRunStopsBeforeTheNextRequest() = runTest {
+        val tokens = Tokens()
+        val store = Store(queue(*Array(60) { result("r$it") }))
+        val r = run(store, tokens) { s -> acceptAll(s.ids).also { tokens.token = AccountToken("u2", "t9") } }
+        assertEquals(UploadStop.NotAllowed, r.stop)
         assertEquals(1, sent.size)
-        assertEquals(50, r.state.entries.count { it.held && it.lastError == OutboxError.CLIENT })
-        assertEquals(t0 + Outbox.BASE_BACKOFF_MS, r.nextRunAtEpochMs)
+        assertEquals(10, r.state.entries.size)
+    }
+
+    @Test fun aRuntimeExceptionFromTheSenderIsNoReply() = runTest {
+        val r = run(Store(queue(result("r1")))) { throw IllegalStateException("socket") }
+        assertEquals(UploadStop.Waiting, r.stop)
+        assertEquals(OutboxError.NETWORK, entry(r.state, "r1").lastError)
+    }
+
+    @Test fun cancellationPropagatesAndSavesNothing() = runTest {
+        val store = Store(queue(result("r1")))
+        val before = store.state
+        val thrown = try { run(store) { throw kotlinx.coroutines.CancellationException("job cancelled") }; null }
+            catch (e: kotlinx.coroutines.CancellationException) { e }
+        assertNotNull(thrown)
+        assertEquals(0, store.saves)
+        assertEquals(before, store.state)
+    }
+
+    @Test fun anEntryQueuedMidRunSurvivesAndIsSentInTheSameRun() = runTest {
+        val store = Store(queue(result("r1")))
+        stored["late"] = result("late")
+        val r = run(store) { s ->
+            if ("r1" in s.ids) store.state = Outbox.enqueue(store.state, "late", user, on, nowMs = t0)
+            acceptAll(s.ids)
+        }
+        assertEquals(UploadStop.Drained, r.stop)
+        assertEquals(listOf(listOf("r1"), listOf("late")), sent.map { it.ids })
+        assertTrue(store.state.entries.isEmpty())
+    }
+
+    @Test fun a401OnALaterBatchAfterARefreshBacksOffWithoutASecondRefresh() = runTest {
+        val tokens = Tokens()
+        var calls = 0
+        val r = run(Store(queue(*Array(60) { result("r$it") })), tokens) { s ->
+            when (++calls) { 1, 3 -> UploadHttpReply(401); else -> acceptAll(s.ids) }
+        }
+        assertEquals(UploadStop.Unauthorized, r.stop)
+        assertEquals(1, tokens.refreshes)
+        assertEquals(3, sent.size)
+        assertEquals(10, r.state.entries.count { it.lastError == OutboxError.UNAUTHORIZED })
+    }
+
+    @Test fun aFailingPreparerStopsAsPrepareFailed() = runTest {
+        for (failure in listOf(IOException("id table"), IllegalStateException("bug"))) {
+            val store = Store(queue(result("r1")))
+            val r = runner(store, preparer = { _, _ -> throw failure }) { error("no") }.runOnce(store.state, user, { on })
+            assertEquals(UploadStop.PrepareFailed, r.stop)
+            assertEquals(store.state, r.state)
+            assertEquals(t0 + Outbox.BASE_BACKOFF_MS, r.nextRunAtEpochMs)
+        }
+        assertTrue(sent.isEmpty())
+    }
+
+    @Test fun replyAndTokenNeverPrintTheirContent() {
+        assertEquals("UploadHttpReply(status=200)", UploadHttpReply(200, "{\"accepted\":[\"secret\"]}", 5).toString())
+        assertFalse(AccountToken("u1", "secret-token").toString().contains("secret"))
     }
 
     @Test fun serverErrorsAndNoReplyBackOff() = runTest {
@@ -300,8 +401,8 @@ class UploadRunnerTest {
     @Test fun aCrashBetweenBatchesDoesNotResendAcceptedResults() = runTest {
         val store = Store(queue(*Array(60) { result("r$it") }))
         var calls = 0
-        val crash = runCatching { run(store) { if (++calls == 1) acceptAll(it.ids) else throw IllegalStateException("process died") } }
-        assertTrue(crash.isFailure)
+        val crash = try { run(store) { if (++calls == 1) acceptAll(it.ids) else throw Died() }; null } catch (e: Died) { e }
+        assertNotNull(crash)
         assertEquals(10, store.state.entries.size)
         val first = sent.first().ids.toSet()
         sent.clear()
