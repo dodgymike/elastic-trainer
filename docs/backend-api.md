@@ -118,6 +118,15 @@ and `EXERCISE_UPLOAD_FIELDS` leave the phone.
 - Rejection reasons: `invalid_result`, `invalid_result_id`, `invalid_session_id`, `invalid_programme_id`,
   `invalid_started_at`, `invalid_finished_at`, `invalid_active_seconds`, `invalid_completed`,
   `invalid_exercises`, `too_many_exercises`, `invalid_exercise`, `finished_before_started`, `in_future`.
+- Caps (D36): each account holds at most 5,000 stored results and accepts at most 500 new results a day.
+  - A batch that crosses the total cap gets 200: what fits is accepted in the order sent, and the rest is in
+    `rejected` with reason `storage_full`.
+  - An account already at the cap, when nothing in the batch can be accepted (and it is not all duplicates): 403
+    with body `{"error":"storage_full",...}` for the whole request.
+  - A batch of only duplicates still gets its normal 200 at the cap.
+  - Daily cap: 429 with `Retry-After` (at most 24 h) for the whole request.
+  - The app keeps `storage_full` results on the phone, apart from other held ones, and sends nothing more for that
+    account until the next app start or sign-in. A 403 without that code is treated as any other 4xx.
 - `GET /v1/results` is not in v1. When added it pages by server receive time.
 
 ## 5. The app's outbox
@@ -129,7 +138,8 @@ and `EXERCISE_UPLOAD_FIELDS` leave the phone.
   the server reporting it gone, purges that user's entries at once.
 - A WorkManager job uploads when the network is available, batches of at most 50, exponential
   backoff; it stops on 4xx other than 401 and 429. On 429 it waits for `Retry-After`, or a backoff if
-  that header is missing.
+  that header is missing (capped at 24 h). On `storage_full` (section 4) it stops for that account until the
+  next app start or sign-in.
 
 ## 6. General
 

@@ -77,6 +77,8 @@ enum class UploadStop {
     Waiting,
     /** A 400: the batch is held with the server's code. */
     Held,
+    /** The server's storage for this account is full: those results are kept as storage full; nothing more is sent (D36). */
+    StorageFull,
     /** Another 4xx (403, 404, 405, ...): entries are left as they were; run again after the long hint (D31). */
     ClientError,
     SaveFailed,
@@ -129,7 +131,7 @@ class UploadRunner(
             } catch (s: Stopped) {
                 val now = nowMs()
                 val hint = when (s.stop) {
-                    UploadStop.NotAllowed, UploadStop.NoToken, UploadStop.SignedOut, UploadStop.AccountGone -> null
+                    UploadStop.NotAllowed, UploadStop.NoToken, UploadStop.SignedOut, UploadStop.AccountGone, UploadStop.StorageFull -> null
                     else -> earliest(state, userId, now)?.let { maxOf(it, s.floorMs ?: now) }
                 }
                 return UploadRunResult(state, s.stop, hint)
@@ -188,6 +190,7 @@ class UploadRunner(
                     val code = ResultsReply.errorCode(r.body)
                     hold(ids, if (code != null) UploadOutcome.Rejected(code) else UploadOutcome.ClientError(status))
                 }
+                status == 403 && ResultsReply.errorCode(r.body) == OutboxError.STORAGE_FULL -> storageFull(ids)
                 status in 400..499 -> throw Stopped(UploadStop.ClientError, nowMs() + CLIENT_ERROR_WAIT_MS)
                 status == 503 && (r.retryAfterSeconds ?: 0) > 0 -> waitOn(ids, UploadOutcome.ServerError(status), r.retryAfterSeconds)
                 status in 500..599 -> waitOn(ids, UploadOutcome.ServerError(status))
@@ -221,17 +224,27 @@ class UploadRunner(
             // Accepted or duplicate wins over rejected for an id in more than one list.
             val rejected = reply.rejected.filter { it.resultId in sent && it.resultId !in done }.groupBy({ it.reason }, { it.resultId })
             val unanswered = ids.filter { it !in done && rejected.values.none { r -> it in r } }
+            val full = rejected[OutboxError.STORAGE_FULL].orEmpty()
             var wait: Long? = null
             apply { s ->
                 var next = outcome(s, done, UploadOutcome.Accepted)
-                next = rejected.entries.fold(next) { acc, (reason, r) -> outcome(acc, r, UploadOutcome.Rejected(reason)) }
+                next = rejected.entries.fold(next) { acc, (reason, r) ->
+                    outcome(acc, r, if (reason == OutboxError.STORAGE_FULL) UploadOutcome.StorageFull else UploadOutcome.Rejected(reason))
+                }
                 if (unanswered.isEmpty()) next else {
                     val step = Outbox.onOutcome(next, userId, unanswered, UploadOutcome.ServerError(200), nowMs(), random)
                     wait = (step.signal as? UploadSignal.WaitUntil)?.epochMs ?: (nowMs() + Outbox.BASE_BACKOFF_MS)
                     step.state
                 }
             }
+            if (full.isNotEmpty()) throw Stopped(UploadStop.StorageFull, null)
             wait?.let { throw Stopped(UploadStop.Waiting, it) }
+        }
+
+        /** A whole-request 403 `storage_full`: the batch is kept as storage full and the run stops. */
+        suspend fun storageFull(ids: List<String>): Nothing {
+            apply { s -> outcome(s, ids, UploadOutcome.StorageFull) }
+            throw Stopped(UploadStop.StorageFull, null)
         }
 
         /** A 413: send each half again, down to one result, which is then held locally as too large. */
@@ -285,9 +298,9 @@ class UploadRunner(
         }
     }
 
-    /** The earliest retry time among [userId]'s entries that are not held, or null when there are none. */
+    /** The earliest retry time among [userId]'s entries that are not held, or null when there are none or storage is full. */
     private fun earliest(state: OutboxState, userId: String, now: Long): Long? =
-        Outbox.pendingFor(state, userId).filter { !it.held }.minOfOrNull { maxOf(it.nextAttemptAtEpochMs, now) }
+        if (Outbox.storageFullFor(state, userId)) null else Outbox.pendingFor(state, userId).filter { !it.held }.minOfOrNull { maxOf(it.nextAttemptAtEpochMs, now) }
 
     companion object {
         /** Held locally: a single result the server still refused as too large (413). */

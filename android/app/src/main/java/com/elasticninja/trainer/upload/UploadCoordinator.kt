@@ -52,10 +52,10 @@ object UploadSchedule {
 
     /**
      * When [userId]'s next entry is due: null when the backend is off, nobody is signed in, uploads are off for them or
-     * nothing is waiting except held entries. Never before [nowMs]; a wait longer than any rule sets is due now.
+     * nothing is waiting except held entries, or its server storage is full. Never before [nowMs]; a wait longer than any rule sets is due now.
      */
     fun nextRunAt(state: OutboxState, userId: String?, consent: UploadSettings, backendOn: Boolean, nowMs: Long): Long? {
-        if (!backendOn || userId.isNullOrBlank() || !consent.uploadEnabledFor(userId)) return null
+        if (!backendOn || userId.isNullOrBlank() || !consent.uploadEnabledFor(userId) || Outbox.storageFullFor(state, userId)) return null
         return Outbox.pendingFor(state, userId).filter { !it.held }.minOfOrNull {
             if (it.nextAttemptAtEpochMs - nowMs > Outbox.MAX_RETRY_AFTER_MS) nowMs else maxOf(it.nextAttemptAtEpochMs, nowMs)
         }
@@ -91,7 +91,8 @@ object UploadSchedule {
      */
     fun afterRun(stop: UploadStop?, hint: Long?, due: Long?, nowMs: Long): AfterRun {
         val floor = when (stop) {
-            null, UploadStop.Drained, UploadStop.NothingDue, UploadStop.NotAllowed, UploadStop.SignedOut, UploadStop.AccountGone -> null
+            null, UploadStop.Drained, UploadStop.NothingDue, UploadStop.NotAllowed, UploadStop.SignedOut, UploadStop.AccountGone,
+            UploadStop.StorageFull -> null
             UploadStop.NoToken -> nowMs + NO_TOKEN_WAIT_MS
             else -> hint ?: (nowMs + Outbox.BASE_BACKOFF_MS)
         }
@@ -102,9 +103,9 @@ object UploadSchedule {
 /**
  * What the Settings switch shows: on for the signed-in account, how many of its results can still be sent
  * ([waiting]) and how many are held and never retried by themselves ([held]: refused by the server, too large, or no
- * longer stored).
+ * longer stored) and how many are kept because the server's storage is full ([storageFull], D36).
  */
-data class UploadStatus(val enabled: Boolean = false, val waiting: Int = 0, val held: Int = 0)
+data class UploadStatus(val enabled: Boolean = false, val waiting: Int = 0, val held: Int = 0, val storageFull: Int = 0)
 
 /** The "Upload my results" switch as the screen sees it. */
 interface UploadSwitch {
@@ -171,10 +172,11 @@ class UploadCoordinator(
         refreshStatus()
     }
 
-    /** At app start: purge accounts signed out for 30 days, then schedule if something is due. */
+    /** At app start: purge accounts signed out for 30 days, let storage-full results try once more, then schedule. */
     suspend fun start() {
         if (!backendOn) return
         outbox.purgeExpired()
+        outbox.releaseStorageFull()
         decide(UploadEvent.AppStart)
         refreshStatus()
     }
@@ -291,7 +293,9 @@ class UploadCoordinator(
         val userId = signedInUser()
         val enabled = settings.get().uploadEnabledFor(userId)
         val pending = userId?.let { outbox.pendingFor(it) }.orEmpty()
-        _status.value = UploadStatus(enabled, pending.count { !it.held }, pending.count { it.held })
+        _status.value = UploadStatus(
+            enabled, pending.count { !it.held && !it.storageFull }, pending.count { it.held }, pending.count { it.storageFull },
+        )
     }
 
     companion object {

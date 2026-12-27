@@ -244,4 +244,26 @@ class UploadCoordinatorTest {
         assertEquals(OutboxState(), outbox.state())
         assertEquals(emptyList<String>(), jobs.seen)
     }
+
+    @Test fun storageFullResultsAreCountedApartAndTriedAgainOnlyAtStartOrSignIn() = runBlocking {
+        val c = coordinator()
+        settings.enable("u1")
+        c.onResultSaved(saved("r1").id)
+        c.onResultSaved(saved("r2").id)
+        reply = { UploadHttpReply(403, "{\"error\":\"storage_full\"}") }
+        c.runNow()
+        assertEquals(UploadStatus(enabled = true, waiting = 0, held = 0, storageFull = 2), c.status.value)
+        jobs.seen.clear()
+        c.onResultSaved(saved("r3").id) // waits behind the full storage; no job is scheduled
+        assertEquals(UploadStatus(enabled = true, waiting = 1, held = 0, storageFull = 2), c.status.value)
+        assertEquals(emptyList<String>(), jobs.seen)
+        reply = { body -> accept(body) }
+        coordinator().start() // the next app start tries them once more
+        assertEquals(0, outbox.state().entries.count { it.storageFull })
+        reply = { UploadHttpReply(403, "{\"error\":\"storage_full\"}") }
+        c.runNow()
+        assertEquals(3, outbox.state().entries.count { it.storageFull })
+        c.signedIn("u1"); c.flush()
+        assertEquals(0, outbox.state().entries.count { it.storageFull })
+    }
 }

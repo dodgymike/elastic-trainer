@@ -152,7 +152,7 @@ private fun AccountSectionBody(host: SettingsHost, controller: AccountController
                     busy = working == AccountAction.SIGN_OUT,
                     enabled = working == null,
                 ) {
-                    signOutWaiting = uploads?.status?.value?.let { it.waiting + it.held } ?: 0 // held ones stay 30 days too
+                    signOutWaiting = uploads?.status?.value?.let { it.waiting + it.held + it.storageFull } ?: 0 // held ones stay 30 days too
                     controller.run(AccountAction.SIGN_OUT) { s -> s.signOut().also { google.clearState(appContext) } }
                 }
                 // The destructive action on its own line, well apart from Sign out.
@@ -225,6 +225,10 @@ private fun UploadControls(uploads: UploadSwitch) {
     if (status.held > 0) {
         Spacer(Modifier.height(4.dp))
         Text(pluralStringResource(R.plurals.upload_held, status.held, status.held), style = MaterialTheme.typography.bodyMedium)
+    }
+    if (status.storageFull > 0) {
+        Spacer(Modifier.height(4.dp))
+        Text(pluralStringResource(R.plurals.upload_storage_full, status.storageFull, status.storageFull), style = MaterialTheme.typography.bodyMedium)
     }
 }
 

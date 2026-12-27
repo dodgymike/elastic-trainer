@@ -47,4 +47,9 @@
         <item quantity="one">%d result couldn\'t be uploaded. It stays on this phone; there\'s nothing you need to do.</item>
         <item quantity="other">%d results couldn\'t be uploaded. They stay on this phone; there\'s nothing you need to do.</item>
     </plurals>
+    <!-- ET-67, D36: the server keeps at most 5,000 results per account. Wording awaits the owner's approval. -->
+    <plurals name="upload_storage_full">
+        <item quantity="one">Your online storage is full (5,000 results), so %d result wasn\'t uploaded. It stays on this phone.</item>
+        <item quantity="other">Your online storage is full (5,000 results), so %d results weren\'t uploaded. They stay on this phone.</item>
+    </plurals>
 </resources>

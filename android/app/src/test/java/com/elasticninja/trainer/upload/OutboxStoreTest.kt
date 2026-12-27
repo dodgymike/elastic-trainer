@@ -234,4 +234,31 @@ class OutboxStoreTest {
             assertFalse(File(filesDir, StorageLayout.USER_FILE).readText().contains("upload"))
         }
     }
+
+    @Test fun storageFullEntriesSurviveARestartAndAreClearedLikeOthers() = runTest {
+        val a = store()
+        a.enqueue("r1", "u1", UploadSettings("u1"))
+        a.enqueue("r2", "u2", UploadSettings("u2"))
+        a.onOutcome("u1", listOf("r1"), UploadOutcome.StorageFull)
+        a.onOutcome("u2", listOf("r2"), UploadOutcome.StorageFull)
+        val b = store()
+        assertTrue(b.pendingFor("u1").single().storageFull)
+        assertTrue(b.dueFor("u1", UploadSettings("u1")).isEmpty())
+        assertTrue(b.accountGone("u1"))
+        assertTrue(store().pendingFor("u1").isEmpty())
+        assertTrue(store().pendingFor("u2").single().storageFull)
+        assertTrue(store().clearAll())
+        assertTrue(store().state().entries.isEmpty())
+    }
+
+    @Test fun releaseStorageFullMakesThemDueAgain() = runTest {
+        val a = store()
+        a.enqueue("r1", "u1", UploadSettings("u1"))
+        a.onOutcome("u1", listOf("r1"), UploadOutcome.StorageFull)
+        assertTrue(a.releaseStorageFull())
+        assertEquals(listOf("r1"), store().dueFor("u1", UploadSettings("u1")).map { it.resultId })
+        a.onOutcome("u1", listOf("r1"), UploadOutcome.StorageFull)
+        assertTrue(a.signIn("u1"))
+        assertFalse(store().pendingFor("u1").single().storageFull)
+    }
 }
