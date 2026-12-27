@@ -71,6 +71,7 @@ import kotlinx.coroutines.CoroutineScope
  * [panels], so both stay in view on every tab. The panels' measured height plus 16dp reaches [content] as the
  * bottom room each tab leaves, so nothing ends up under an open timer. The bar shows once a plan is [ready].
  * [onChooseActivity], when given, adds a top row with "Do something else", the way back to the start chooser (ET-69).
+ * [backLeaves] skips the back-to-Progress step, so back leaves home (opened on Settings from the chooser, D39).
  */
 @Composable
 internal fun HomeScaffold(
@@ -80,9 +81,10 @@ internal fun HomeScaffold(
     snackbar: SnackbarHostState,
     panels: @Composable () -> Unit,
     onChooseActivity: (() -> Unit)? = null,
+    backLeaves: Boolean = false,
     content: @Composable BoxScope.(bottom: Dp) -> Unit,
 ) {
-    BackHandler(enabled = ready && HomeNav.back(tab) != null) { HomeNav.back(tab)?.let(onTab) }
+    BackHandler(enabled = ready && !backLeaves && HomeNav.back(tab) != null) { HomeNav.back(tab)?.let(onTab) }
     val config = LocalConfiguration.current
     val rail = config.screenWidthDp > config.screenHeightDp
     var panelPx by remember { mutableIntStateOf(0) }

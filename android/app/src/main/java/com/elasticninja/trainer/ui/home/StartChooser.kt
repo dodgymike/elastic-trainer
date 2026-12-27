@@ -29,11 +29,13 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.SelfImprovement
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -53,6 +55,7 @@ import com.elasticninja.trainer.ui.theme.TrainerColors
  * "What do you want to do?" (ET-69, D39): the first screen on a fresh open. One large card per choice; each card is
  * one TalkBack button reading its title and subtitle. Centred and scrolling in portrait; two columns in landscape.
  * [today] is the "Today's training" subtitle; [timerRunning] adds a first card back to the open timer.
+ * [onSettings] is the gear at the top end: fixed above the cards in portrait, level with the heading in landscape.
  */
 @Composable
 fun StartChooser(
@@ -65,36 +68,48 @@ fun StartChooser(
     showPostRun: Boolean = StartFeatures.POST_RUN,
     /** "About N min" for each post-run session (the whole run, D40); no subtitle while null. */
     postRunMinutes: (PostRunSession) -> Int? = { null },
+    onSettings: () -> Unit = {},
 ) {
     val config = LocalConfiguration.current
     val wide = config.screenWidthDp > config.screenHeightDp
-    BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing), contentAlignment = Alignment.TopCenter) {
-        Column(
-            Modifier.widthIn(max = if (wide) 1000.dp else 640.dp).fillMaxWidth().heightIn(min = maxHeight)
-                .verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
-        ) {
-            Text(
-                stringResource(R.string.start_title), Modifier.semantics { heading() }.padding(bottom = 8.dp),
-                style = MaterialTheme.typography.headlineLarge, color = TrainerColors.Text,
-            )
-            if (timerRunning) TimerRunningCard(onBackToTimer)
-            val todayCard: @Composable () -> Unit = { StartChoice(Icons.Filled.FitnessCenter, stringResource(R.string.start_today), todayText(today), onToday) }
-            val progressCard: @Composable () -> Unit = { StartChoice(Icons.Filled.Map, stringResource(R.string.start_progress), null, onProgress) }
-            if (wide) {
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        todayCard()
-                        if (showPostRun) progressCard()
-                    }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        if (showPostRun) PostRunChoices(onPostRun, postRunMinutes) else progressCard()
-                    }
+    val gear: @Composable () -> Unit = {
+        IconButton(onClick = onSettings, modifier = Modifier.size(48.dp)) {
+            Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.home_settings), tint = TrainerColors.Text)
+        }
+    }
+    Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+        if (!wide) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.End) { gear() }
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.TopCenter) {
+            Column(
+                Modifier.widthIn(max = if (wide) 1000.dp else 640.dp).fillMaxWidth().heightIn(min = maxHeight)
+                    .verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = if (wide) 16.dp else 8.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        stringResource(R.string.start_title), Modifier.weight(1f).semantics { heading() }.padding(bottom = 8.dp),
+                        style = MaterialTheme.typography.headlineLarge, color = TrainerColors.Text,
+                    )
+                    if (wide) gear()
                 }
-            } else {
-                todayCard()
-                if (showPostRun) PostRunChoices(onPostRun, postRunMinutes)
-                progressCard()
+                if (timerRunning) TimerRunningCard(onBackToTimer)
+                val todayCard: @Composable () -> Unit = { StartChoice(Icons.Filled.FitnessCenter, stringResource(R.string.start_today), todayText(today), onToday) }
+                val progressCard: @Composable () -> Unit = { StartChoice(Icons.Filled.Map, stringResource(R.string.start_progress), null, onProgress) }
+                if (wide) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                            todayCard()
+                            if (showPostRun) progressCard()
+                        }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                            if (showPostRun) PostRunChoices(onPostRun, postRunMinutes) else progressCard()
+                        }
+                    }
+                } else {
+                    todayCard()
+                    if (showPostRun) PostRunChoices(onPostRun, postRunMinutes)
+                    progressCard()
+                }
             }
         }
     }

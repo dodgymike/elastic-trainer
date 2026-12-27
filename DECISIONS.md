@@ -819,6 +819,10 @@ Numbered, dated, append-only.
     timers (D40): About 20 min and About 7 min.
   - Layout: one column centred vertically in portrait (scrolls at large font sizes); two columns when the screen is
     wider than tall (training and progress on the left, the post-run pair on the right).
+  - Settings (2026-12-27): a gear (48dp, "Settings") at the top end (above the heading, level with it in landscape)
+    opens home on its Settings tab on top of the chooser; back returns straight to the chooser until another tab is
+    picked. On the 5-week plan it opens that plan's screen, whose "More options" menu holds its settings (import,
+    change programme).
 
 - **D40 (2026-12-27) Post-run screen, its log and how it stays apart from programme progress (ET-70).**
   `PostRunScreen(session = "full" | "short", onClose)` ("After your run", with "Full stretch and strength" or "Quick
