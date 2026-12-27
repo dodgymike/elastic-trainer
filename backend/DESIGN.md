@@ -84,7 +84,8 @@ normal case.
   has not expired. If the condition fails, read again and apply the rule afresh.
 - Marking a pair as used is conditional on the same generation and on it not being marked already.
 - Every update to a user or family requires the item to exist, so nothing is recreated after an account is deleted.
-- Logout with a valid MAC revokes the family at any generation. Anything else also returns 204 and changes nothing.
+- Logout with a valid MAC revokes the family at any generation and returns 204. A bad token also returns 204 and
+  changes nothing. If the server can't confirm the logout, it returns 503 and the app tries again.
 
 ### MACs
 HMAC-SHA-256 through KMS (`GenerateMac`, `VerifyMac`), with the full 32-byte tag in base64url. The input starts with its
@@ -144,8 +145,10 @@ One table, keys `pk` and `sk`, encrypted at rest, with TTL on `expiresAt`.
 - Stored about a person: a random user id, a keyed hash of the Google account id, dates and the uploaded
   results. No name, email, IP
   address or device identifier.
-- **Logs** hold the request id, route, status, duration and error code; nothing
-  else. API Gateway logs only a fixed list: request id, route, status, response size, latency and error code, with no IP
+- **Logs** hold the request id, route, status, duration and error code. A 503 may add `cause`: fixed text, or an
+  operation name with the service's error code and request id. If the last-seen date can't be written, a warning holds
+  the request id and a cause. A failed start logs a fixed reason or the names of missing settings, never values.
+  Nothing else is logged. API Gateway logs only a fixed list: request id, route, status, response size, latency and error code, with no IP
   address or user agent. Terraform creates every log group, kept for 14 days. Tracing is off, and no user id is used in
   metrics. A test checks that tokens and request bodies never reach the logs, including after a crash.
 - **Deletion:** `DELETE /v1/me` marks the user as deleting, which blocks new writes, then removes results, families

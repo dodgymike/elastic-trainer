@@ -81,6 +81,17 @@ def scan_names(label, listing):
     return hits
 
 
+def scan_commit(c, names):
+    parents = git("rev-list", "--parents", "-1", c).split()[1:]
+    if not parents:
+        return (scan_diff(c[:9], git("diff-tree", "--root", "-r", "-p", "--no-commit-id", *PLAIN, c))
+                + scan_names(c[:9], git("diff-tree", "--root", "-r", "--no-commit-id", *names, c)))
+    # In a merge, keep only what no parent has: each parent is in the range itself, or already published.
+    found = [scan_diff(c[:9], git("diff-tree", "-r", "-p", *PLAIN, p, c))
+             + scan_names(c[:9], git("diff-tree", "-r", *names, p, c)) for p in parents]
+    return [hit for hit in found[0] if all(hit in other for other in found[1:])]
+
+
 def main():
     args = sys.argv[1:]
     if len(args) > 1 or (args and args[0].startswith("-")):
@@ -90,9 +101,7 @@ def main():
     if args:
         hits, commits = [], git("rev-list", args[0], "--").split()
         for c in commits:
-            # -m shows a merge against each parent, so a secret added while merging is seen.
-            hits += scan_diff(c[:9], git("diff-tree", "--root", "-r", "-m", "-p", "--no-commit-id", *PLAIN, c))
-            hits += scan_names(c[:9], git("diff-tree", "--root", "-r", "-m", "--no-commit-id", *names, c))
+            hits += scan_commit(c, names)
             hits += scan_text(c[:9], "(message)", enumerate(git("log", "-1", "--format=%B", c).split("\n"), 1))
         scope = f"{len(commits)} commits"
     else:
