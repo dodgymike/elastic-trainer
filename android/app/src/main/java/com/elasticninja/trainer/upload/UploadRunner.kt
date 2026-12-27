@@ -52,9 +52,8 @@ fun interface UploadPreparer {
 
 /**
  * Applies [change] to the saved outbox and returns the saved state, or null if it could not be saved. A change, not a
- * whole state, so results queued while a run is in flight are not overwritten. The app's adapter must read, apply and
- * write under OutboxStore's mutex in one step and return the state it saved (OutboxStore.update returns only a
- * Boolean today, so the wiring task adds that).
+ * whole state, so results queued while a run is in flight are not overwritten. The app's adapter (StoreOutboxSaver
+ * over OutboxStore.apply) reads, applies and writes under OutboxStore's mutex in one step and returns the saved state.
  */
 fun interface OutboxSaver {
     suspend fun save(change: (OutboxState) -> OutboxState): OutboxState?

@@ -52,6 +52,8 @@ sealed interface TokenResult {
  * token and user id go through [store]. One refresh at a time ([mutex]); a rotated refresh token is saved
  * durably before its access token is used. Once the server has replied, the local commit runs NonCancellable so a
  * cancelled caller cannot leave the phone and the server disagreeing. Time is injected; no Android imports.
+ * A logout the server could not confirm goes to [pendingLogouts] to retry in the background (kept through a new
+ * sign-in: each logout revokes only its own token family).
  */
 class AccountSession(
     private val api: AuthApi,
@@ -60,6 +62,7 @@ class AccountSession(
     private val nowMs: () -> Long,
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val log: (String) -> Unit = {},
+    private val pendingLogouts: PendingLogouts = NoPendingLogouts,
 ) {
     private val _state = MutableStateFlow<AccountState>(AccountState.Loading)
     val state: StateFlow<AccountState> = _state
@@ -126,6 +129,15 @@ class AccountSession(
     }
 
     /**
+     * The upload job got a 401 with [rejected]: refreshes once, unless another caller already replaced that token
+     * (single-flight). `account_gone` and a refused refresh end the session as in [accessToken].
+     */
+    suspend fun refreshAfter401(rejected: String?): TokenResult {
+        load()
+        return refresh(stale = rejected ?: access?.token, deleting = false)
+    }
+
+    /**
      * Calls [block] with an access token; on a bare 401 refreshes once and retries (section 2). `401 account_gone`
      * signs the phone out and fires [AccountEvents.accountGone]; a refresh the backend refuses signs out.
      */
@@ -151,11 +163,36 @@ class AccountSession(
         return retry
     }
 
-    /** Ends the session on the backend (best effort) and here. */
-    suspend fun signOut(): AccountOutcome = mutex.withLock {
-        val a = account ?: return@withLock AccountOutcome.Done
-        api.logout(a.refreshToken)
-        withContext(NonCancellable) { endLocally(a, events::signedOut) }
+    /**
+     * Ends the session here at once and on the backend. A 503, 429, other 5xx or no reply leaves the old refresh token
+     * with [pendingLogouts] to retry; any other answer needs nothing more.
+     */
+    suspend fun signOut(): AccountOutcome {
+        var unconfirmed: Pair<String, Long?>? = null
+        val done = mutex.withLock {
+            val a = account ?: return@withLock AccountOutcome.Done
+            val r = api.logout(a.refreshToken)
+            withContext(NonCancellable) {
+                unconfirmed = when {
+                    r is ApiResult.NoReply -> a.refreshToken to null
+                    r is ApiResult.RateLimited -> a.refreshToken to r.retryAfterMs
+                    r is ApiResult.Failed && r.status in 500..599 -> a.refreshToken to r.retryAfterMs
+                    else -> null
+                }
+                endLocally(a, events::signedOut)
+            }
+        }
+        // After the session lock is released, so a sign-out never holds it while waiting on the retry lock.
+        unconfirmed?.let { (token, retryAfter) -> withContext(NonCancellable) { guarded { pendingLogouts.pend(token, retryAfter) } } }
+        return done
+    }
+
+    private suspend fun guarded(block: suspend () -> Unit) = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        log("account: logout retry failed (${e.javaClass.simpleName})")
     }
 
     /**
@@ -176,6 +213,16 @@ class AccountSession(
                 }
             }
         }
+    }
+
+    /**
+     * The upload job got `401 account_gone` for [userId] from a call made outside this session: end the session as
+     * [authorized] would (tokens and file cleared, signed out, [AccountEvents.accountGone] fired once). Nothing
+     * happens if [userId] is no longer the signed-in account.
+     */
+    suspend fun accountGone(userId: String) = withContext(NonCancellable) {
+        mutex.withLock { account?.takeIf { it.userId == userId }?.let { endLocally(it, events::accountGone) } }
+        Unit
     }
 
     /** Single-flight: a caller that waited while another refreshed gets that token instead of refreshing again. */

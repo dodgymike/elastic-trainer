@@ -3,7 +3,7 @@
 <resources>
     <string name="account_title">Account</string>
     <string name="account_help">Optional. Signing in uses your Google account. It doesn\'t upload anything by itself; you can switch uploads on later.</string>
-    <string name="account_help_server">For your account, our server keeps only a scrambled code and when you created the account and last used it, not your email, name or photo. Servers are in Ireland. Accounts unused for 24 months are deleted.</string>
+    <string name="account_help_server">Your account on our server is just a scrambled code and the dates you created and last used it, not your email, name or photo. The server also keeps a short record of each sign-in for up to 60 days, a count of your requests in the last minute to stop abuse, and, after you delete your account, a random code and dates for up to 28 days. Results are stored there only if you switch on uploads. Servers are in Ireland. Accounts unused for 24 months are deleted.</string>
     <string name="account_sign_in">Sign in</string>
     <string name="account_signing_in">Signing in…</string>
     <string name="account_signed_in">Signed in with Google.</string>
@@ -19,6 +19,10 @@
     <string name="account_delete_no">Keep my account</string>
     <string name="account_done_sign_in">Signed in.</string>
     <string name="account_done_sign_out">Signed out.</string>
+    <plurals name="account_done_sign_out_waiting">
+        <item quantity="one">Signed out. %d result not uploaded stays on this phone for 30 days, then is deleted. To send it, sign in again with the same Google account and switch uploads on.</item>
+        <item quantity="other">Signed out. %d results not uploaded stay on this phone for 30 days, then are deleted. To send them, sign in again with the same Google account and switch uploads on.</item>
+    </plurals>
     <string name="account_done_delete">Online account deleted. You\'re signed out.</string>
     <string name="account_no_google">There\'s no Google account on this phone. Add one in your phone\'s Settings, then try again.</string>
     <string name="account_offline">Couldn\'t reach the server. Check your connection and try again.</string>
@@ -26,4 +30,21 @@
     <string name="account_busy">Too many tries. Wait a few minutes, then try again.</string>
     <string name="account_session_ended">You\'ve been signed out. Sign in again to manage your account.</string>
     <string name="account_failed">That didn\'t work. Try again later.</string>
+    <!-- "Upload my results" (ET-64, D34): what goes is ResultExport.UPLOAD_FIELDS and EXERCISE_UPLOAD_FIELDS. -->
+    <string name="upload_switch">Upload my results</string>
+    <string name="upload_help">Sends only results you save while this is on: when you trained, which plan and session, how long it took and whether you finished, and for each exercise which one it was, its sets, reps, time and whether you skipped it. Never your name, notes, pain scores, test scores or weights.</string>
+    <string name="upload_help_off">Switching it off stops uploads. Results not yet sent stay on this phone. On a new phone it starts off.</string>
+    <plurals name="upload_waiting">
+        <item quantity="one">%d result waiting to upload.</item>
+        <item quantity="other">%d results waiting to upload.</item>
+    </plurals>
+    <plurals name="upload_not_uploaded">
+        <item quantity="one">%d result not uploaded. It\'ll upload if you switch this back on.</item>
+        <item quantity="other">%d results not uploaded. They\'ll upload if you switch this back on.</item>
+    </plurals>
+    <string name="upload_nothing_waiting">Nothing waiting to upload.</string>
+    <plurals name="upload_held">
+        <item quantity="one">%d result couldn\'t be uploaded. It stays on this phone; there\'s nothing you need to do.</item>
+        <item quantity="other">%d results couldn\'t be uploaded. They stay on this phone; there\'s nothing you need to do.</item>
+    </plurals>
 </resources>

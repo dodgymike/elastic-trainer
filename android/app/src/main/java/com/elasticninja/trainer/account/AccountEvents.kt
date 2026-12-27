@@ -14,7 +14,7 @@ interface AccountEvents {
     fun accountGone(userId: String)
 }
 
-/** Used until the outbox is wired in. */
+/** Builds without a backend and debug previews; the app uses UploadCoordinator (D34). */
 object NoAccountEvents : AccountEvents {
     override fun signedIn(userId: String) = Unit
     override fun signedOut(userId: String) = Unit

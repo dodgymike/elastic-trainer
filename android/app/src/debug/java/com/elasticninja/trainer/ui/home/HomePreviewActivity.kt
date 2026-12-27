@@ -36,6 +36,8 @@ import com.elasticninja.trainer.model.v2.Programme
 import com.elasticninja.trainer.model.v2.ResultTest
 import com.elasticninja.trainer.model.v2.Week
 import com.elasticninja.trainer.ui.theme.TrainerTheme
+import com.elasticninja.trainer.upload.UploadStatus
+import com.elasticninja.trainer.upload.UploadSwitch
 import java.time.LocalDate
 import androidx.compose.runtime.LaunchedEffect
 import com.elasticninja.trainer.timer.TimerService
@@ -45,7 +47,7 @@ import kotlinx.coroutines.flow.first
 /**
  * Debug builds only: the home screen on an INVENTED demo plan held in memory, for committed screenshots
  * (D9: no real programme text in git). `adb shell am start -n com.elasticninja.trainer/.ui.home.HomePreviewActivity
- * [--es tab progress|exercises|went|settings] [--ez done true] [--ei timer N] [--ez dayrun true] [--ez notice true] [--ei longname 1|2] [--ei page N] [--es account signedin|signedout|slow]`; `page` opens that Exercises page (0 first, 6 the summary); `tab` opens that tab first; `dayrun` starts "Run whole day" on today; `longname` gives the first exercise a long (1) or a longer, wrapping (2) invented name; `notice` offers the lock-screen notice again (in memory); `done` shows weeks 1 and 2 done, with today on week 2's rest day; `timer` starts the
+ * [--es tab progress|exercises|went|settings] [--ez done true] [--ei timer N] [--ez dayrun true] [--ez notice true] [--ei longname 1|2] [--ei page N] [--es account signedin|signedout|slow] [--ez uploads true] [--ei waiting N] [--ei held N]`; `uploads`, `waiting` and `held` set the in-memory upload switch; `page` opens that Exercises page (0 first, 6 the summary); `tab` opens that tab first; `dayrun` starts "Run whole day" on today; `longname` gives the first exercise a long (1) or a longer, wrapping (2) invented name; `notice` offers the lock-screen notice again (in memory); `done` shows weeks 1 and 2 done, with today on week 2's rest day; `timer` starts the
  * timer for today's item N (0 timed, 1 reps, 3 sets, 5 a count-up test). Its runs and pace/rest edits are never stored.
  */
 class HomePreviewActivity : ComponentActivity() {
@@ -64,9 +66,10 @@ class HomePreviewActivity : ComponentActivity() {
         val tab = HomeTab.from(intent.getStringExtra("tab"))
         val page = intent.getIntExtra("page", -1)
         val demoAccount = intent.getStringExtra("account")?.let { demoAccountController(it != "signedout", slow = it == "slow") }
+        val demoUploads = demoAccount?.let { DemoUploadSwitch(intent.getBooleanExtra("uploads", false), intent.getIntExtra("waiting", 0), intent.getIntExtra("held", 0)) }
         setContent {
             TrainerTheme {
-                CompositionLocalProvider(LocalAccountController provides demoAccount) {
+                CompositionLocalProvider(LocalAccountController provides demoAccount, LocalUploadSwitch provides demoUploads) {
                     HomeScreen(vm, onSelectionChanged = {}, initialTab = tab, initialPage = page)
                 }
             }
@@ -97,6 +100,13 @@ private fun ComponentActivity.demoAccountController(signedIn: Boolean, slow: Boo
     val offline = HttpTransport { if (slow) kotlinx.coroutines.delay(60_000); throw java.io.IOException("demo: no network") }
     val session = AccountSession(AuthApi(offline, System::currentTimeMillis), store, NoAccountEvents, System::currentTimeMillis)
     return AccountController(session, lifecycleScope)
+}
+
+/** The upload switch over memory only: nothing is queued, stored or sent. */
+private class DemoUploadSwitch(on: Boolean, waiting: Int, held: Int) : UploadSwitch {
+    override val status = MutableStateFlow(UploadStatus(on, waiting.coerceAtLeast(0), held.coerceAtLeast(0)))
+    override fun setUploads(on: Boolean) { status.value = status.value.copy(enabled = on) }
+    override fun refresh() = Unit
 }
 
 /** Today is day 3 of week 1 with days 1 and 2 done; with [weeksDone], today is day 14 and days 1 to 14 are done. */

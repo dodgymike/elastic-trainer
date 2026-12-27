@@ -8,8 +8,8 @@ The Gradle project is `android/` (D33) with one module, `android/app/`, package 
 |---|---|
 | `model` | v1 serializable types: `Exercise`, `SessionItem`, `PlannedSession`, `Programme`, `ProgrammeBundle`, `SessionResult`, `UserState`. `model/v2` has the day-based programme (`ProgrammeV2`). |
 | `data` | Repositories and storage: `FileTrainerRepository` (v1 plan, user state, import), `ProgrammeStore` and `ProgrammeCatalog` (programmes and per-programme progress), `BundleValidator` (import limits), `ResultExport` (upload keep-list), `AtomicFiles`, `StorageLayout`, `V1Migration`, `TimerResults` (saves timer runs). `data/handover` loads the generated designer programme. |
-| `upload` | The on-device upload outbox (D29): `Outbox` (pure rules: who may queue, per-account batches, retry and backoff, 30-day purge after sign-out); `OutboxStore` (one atomic JSON file under `noBackupFilesDir`, cleared by "Clear all"); `UploadSettings`/`UploadSettingsStore` (the upload switch, tied to the account that turned it on, also under `noBackupFilesDir`). `UploadIds.kt` (D28): before any upload, `UploadPrep.prepare` swaps the ids of plans loaded from a file for stable random ids kept in `noBackupFilesDir/upload/`, then calls `ResultExport.toUploadBatches`; `ProgrammeOrigin.isBuiltIn` keeps codes only for built-in plans' known ids (`BuiltInIds`) and fails closed if the record of imports is lost. No network code yet. |
-| `account` | Optional Google sign-in (D30): `BackendConfig` (build-time URL and Web client id; blank hides it), `AuthApi` over an `HttpTransport` (`HttpURLConnection`), `AccountSession` (access token in memory, single-flight refresh, rotated refresh token saved first), `FileTokenStore` + `KeystoreCipher` (AES-GCM file in `noBackupFilesDir`), `GoogleIdTokens` (Credential Manager), `AccountEvents` for the outbox. |
+| `upload` | The on-device upload outbox (D29): `Outbox` (pure rules: who may queue, per-account batches, retry and backoff, 30-day purge after sign-out); `OutboxStore` (one atomic JSON file under `noBackupFilesDir`, cleared by "Clear all"); `UploadSettings`/`UploadSettingsStore` (the upload switch, tied to the account that turned it on, also under `noBackupFilesDir`). `UploadIds.kt` (D28): before any upload, `UploadPrep.prepare` swaps the ids of plans loaded from a file for stable random ids kept in `noBackupFilesDir/upload/`, then calls `ResultExport.toUploadBatches`; `ProgrammeOrigin.isBuiltIn` keeps codes only for built-in plans' known ids (`BuiltInIds`) and fails closed if the record of imports is lost. `UploadRunner` drains one account's queue (D31). `UploadCoordinator` (D34) queues saved results while the switch is on, reacts to account events, and schedules the job from the pure `UploadSchedule` rules; `UploadAdapters.kt` holds the outbox saver, session tokens and `POST /v1/results` sender; `UploadWork.kt` the WorkManager job (unique work `upload`, network required). |
+| `account` | Optional Google sign-in (D30): `BackendConfig` (build-time URL and Web client id; blank hides it), `AuthApi` over an `HttpTransport` (`HttpURLConnection`), `AccountSession` (access token in memory, single-flight refresh, rotated refresh token saved first), `FileTokenStore` + `KeystoreCipher` (AES-GCM file in `noBackupFilesDir`), `GoogleIdTokens` (Credential Manager), `AccountEvents` (implemented by `UploadCoordinator`). `LogoutRetry` + `LogoutWork.kt` (D34): a logout the server could not confirm is retried by WorkManager (unique work `logout`) with the old token sealed in `noBackupFilesDir`. |
 | `domain` | Pure rules for the v2 screens: `progress` (ticks, test scores, pain log, achievements, `ProgressState`) and `safety` (day advice and safety panel). |
 | `engine` | `SessionEngine`, a pure state machine with injected time (D4), plus `StepCompiler`, `SessionPlanner` and `DosePlanner`, which turn doses into steps. |
 | `timer` | The workout timer: `TimerService` (foreground service), `TimerCore` and its cores, `Beeper`, `FocusPlan`, notification text (D10, D12). |
@@ -73,7 +73,7 @@ Cloud backup and device transfer include `user.json`, `bundle.json` and `program
 `res/xml/backup_rules.xml` (API 30 and below) carry the rules and `BackupRulesTest` pins them. The upload
 keep-list is separate: only `ResultExport.UPLOAD_FIELDS` may ever leave the device (D5).
 The upload outbox and upload consent live in noBackupFilesDir and are never backed up or transferred (D29).
-So does the sign-in token file, `account.v1` (D30).
+So does the sign-in token file, `account.v1` (D30), and a logout waiting to be retried, `logout-pending.v1` (D34).
 
 ## Release build
 
@@ -87,7 +87,8 @@ app's data. See `docs/release.md` and D27.
 
 The repo holds `android/` (this app's Gradle project) and `backend/` (the service), with shared `docs/`,
 `design/` and `scripts/` at the root (ET-57, D33). Run Gradle as `(cd android && ./gradlew …)`. The app has the INTERNET permission
-since ET-59 (D30) but sends nothing unless the user signs in; the contract is `docs/backend-api.md`.
+since ET-59 (D30), and WorkManager's ACCESS_NETWORK_STATE and RECEIVE_BOOT_COMPLETED since ET-64 (D34), but sends
+nothing unless the user signs in; the contract is `docs/backend-api.md`.
 
 ## Decision index
 
@@ -95,7 +96,7 @@ since ET-59 (D30) but sends nothing unless the user signs in; the contract is `d
 |---|---|
 | Stack, storage, engine | D1, D2, D4 |
 | Spec Server, commits, repo format | D3, D6, D8 |
-| Upload keep-list, backup, privacy | D5, D11, D16, D28, D29, D30 |
+| Upload keep-list, backup, privacy | D5, D11, D16, D28, D29, D30, D34 |
 | Rep pace and rest precedence | D7 |
 | Designer handover and programmes | D9, D14, D21 |
 | Timer service and cores | D10, D12, D13, D20, D22 |

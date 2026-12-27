@@ -52,7 +52,7 @@ class UploadSettingsStore(
 
     /**
      * The account is gone or was deleted: turns the switch off if it was given for [userId], else leaves it. The
-     * outbox purge path calls this (part two). True once durable, or when nothing needed changing.
+     * outbox purge path calls this (UploadCoordinator, D34). True once durable, or when nothing needed changing.
      */
     suspend fun onAccountRemoved(userId: String): Boolean = locked {
         if (userId.isBlank() || current().enabledForUserId != userId) true else save(UploadSettings.OFF)

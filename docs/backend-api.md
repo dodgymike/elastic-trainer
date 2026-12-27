@@ -62,7 +62,11 @@ means "signed out".
 ## 3. What the backend stores about a person
 
 - A backend user id, a keyed hash of the Google account id (`sub`), and created and last-seen times.
-  Nothing else: no name, email, photo, locale, device identifier or stored IP address. Google's ID token
+- A record of each sign-in: a random id, dates and state, kept after logout until it would have expired, at most
+  60 days after its last use.
+- A request count for the last active minute, to limit abuse.
+- After a deletion, the random user id and dates for 14 days, or up to 28 days if a backup is restored.
+- Nothing else: no name, email, photo, locale, device identifier or stored IP address. Google's ID token
   also carries the email, name and picture; the backend and the app drop them at once (D28).
 - Logs never contain tokens or request bodies.
 - Accounts unused for 24 months are deleted. Deleted data can remain in backups for up to 7 days.

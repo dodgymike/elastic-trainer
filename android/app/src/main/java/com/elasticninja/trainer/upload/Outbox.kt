@@ -73,13 +73,13 @@ object Outbox {
 
     /**
      * Queues [resultId] for [userId] only when [consent] says uploads are on for that signed-in account. A result
-     * is queued at most once; queuing also means [userId] is signed in, so its sign-out mark is dropped.
+     * is queued at most once. An account with a sign-out mark is signed out, so nothing is queued for it; only
+     * [signIn] clears the mark (D34: a save racing a sign-out must never erase the 30-day clock).
      */
     fun enqueue(state: OutboxState, resultId: String, userId: String?, consent: UploadSettings, nowMs: Long): OutboxState {
         if (userId.isNullOrBlank() || !consent.uploadEnabledFor(userId) || resultId.isBlank()) return state
-        val signedIn = state.copy(signedOutAtEpochMs = state.signedOutAtEpochMs - userId)
-        if (state.entries.any { it.resultId == resultId }) return signedIn
-        return signedIn.copy(entries = state.entries + OutboxEntry(resultId, userId, nowMs))
+        if (userId in state.signedOutAtEpochMs || state.entries.any { it.resultId == resultId }) return state
+        return state.copy(entries = state.entries + OutboxEntry(resultId, userId, nowMs))
     }
 
     /** Every entry queued for [userId]; never another account's. */

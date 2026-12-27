@@ -76,10 +76,12 @@ Settings, then **Load a plan from a file**. The format and limits are in
 ## Backend (in progress)
 
 A results backend is being specified in [docs/backend-api.md](docs/backend-api.md): sign in with Google,
-and upload only the fields on the keep-list. **Nothing is uploaded yet.** The repo holds the app in `android/`
+and upload only the fields on the keep-list. Results upload only when you're signed in and have switched on "Upload my results"; builds without `backend.url` never connect. The repo holds the app in `android/`
 and the service in `backend/` (ET-57, D33).
 
-Signing in is optional. The app now has the INTERNET permission for it, but the Settings "Account" section
+Signing in is optional. The app now has the INTERNET permission for it, plus `ACCESS_NETWORK_STATE` and
+`RECEIVE_BOOT_COMPLETED`, which WorkManager adds so background uploads wait for a network and survive a restart
+(normal permissions: no prompt; present in every build, unused without a backend; D34). The Settings "Account" section
 only appears in a build given both `backend.url` and `google.webClientId` (as `-P` options or in a gitignored
 `android/backend.properties`; D30); without them the app never connects. Release builds refuse
 a backend URL that is not https.
@@ -91,16 +93,23 @@ a backend URL that is not https.
   keeps only the server's account number and a sign-in token, encrypted with a key that stays on the phone, and
   they are never backed up (D30).
 - What the server will keep (the planned design, D28): a scrambled code for your Google account (a keyed hash, never
-  the account id itself) and when the account was created and last used, plus any results you choose to upload. It
+  the account id itself) and when the account was created and last used, plus any results you choose to upload. It also keeps a record of
+  each sign-in (a random id, dates and state) for at most 60 days after its last use, a request count for the last
+  active minute to limit abuse, and, after a deletion, the random user id and dates for 14 days (up to 28 if a
+  backup is restored). It
   runs on AWS in Ireland. Accounts unused for 24 months are deleted; deleted data can remain in backups for up to
   7 days. It does not store your IP address.
 - Your progress, pain scores and notes stay on the phone, in the app's private storage.
 - Android cloud backup and device transfer include that data (a choice recorded in D11), so it can
   follow you to a new phone through your Google account. Details are in [docs/architecture.md](docs/architecture.md).
-- When the results backend arrives, only the fields in `ResultExport.UPLOAD_FIELDS` may leave the device,
-  and a test asserts that list: a random `resultId`, the session and programme ids, start and finish times,
+- Uploading results is possible but opt-in per account: signing in uploads nothing, and the "Upload my results"
+  switch in Settings is off by default, off for any other account and off again on a new phone. Only results saved
+  while it is on are uploaded, in the background when there is a network. Switching it off stops uploads; results
+  waiting to upload stay on the phone. Signed-out results are kept 30 days, then wiped; a deleted account's are
+  wiped at once (D28, D34).
+- Only the fields in `ResultExport.UPLOAD_FIELDS` may leave the device, and a test asserts that list: a random `resultId`, the session and programme ids, start and finish times,
   active seconds, whether it was completed, and per exercise its id, sets, reps, work seconds and whether it was
-  skipped. No names, emails, location, device identifiers, notes or pain data are uploaded.
+  skipped. No names, emails, location, device identifiers, notes, pain scores, test scores or weights are uploaded.
   For plans loaded from a file, the programme, session and exercise ids are replaced with random codes kept on the
   phone before any upload.
 

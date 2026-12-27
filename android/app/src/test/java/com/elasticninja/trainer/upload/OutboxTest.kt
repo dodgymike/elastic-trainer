@@ -159,8 +159,9 @@ class OutboxTest {
         var s = Outbox.signOut(queued("r1" to "u1"), "u1", t0)
         s = Outbox.signIn(s, "u1")
         assertEquals(1, Outbox.purgeExpired(s, t0 + 365 * day).entries.size)
-        val again = Outbox.enqueue(Outbox.signOut(s, "u1", t0), "r2", "u1", on("u1"), t0)
-        assertTrue("queuing means signed in", again.signedOutAtEpochMs.isEmpty())
+        val out = Outbox.signOut(s, "u1", t0)
+        val again = Outbox.enqueue(out, "r2", "u1", on("u1"), t0)
+        assertEquals("a signed-out account queues nothing and keeps its clock (D34)", out, again)
     }
 
     @Test fun accountGoneAndDeletedPurgeAtOnce() {
