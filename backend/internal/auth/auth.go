@@ -32,7 +32,7 @@ var (
 	ErrUnavailable = errors.New("could not check")
 	// ErrNonceUsed is returned by Store.UseNonce for a repeated nonce.
 	ErrNonceUsed = errors.New("nonce already used")
-	// ErrAccountUnavailable is returned by a Store for an account being deleted.
+	// ErrAccountUnavailable is returned by a Store for an account that was deleted meanwhile.
 	ErrAccountUnavailable = errors.New("account unavailable")
 )
 

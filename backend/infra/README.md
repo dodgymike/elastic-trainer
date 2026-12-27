@@ -1,7 +1,8 @@
 # Infrastructure
 
 - `modules/db_secrets/`: the two database logins in Secrets Manager.
-- `modules/service/`: everything else one environment needs.
+- `modules/service/`: everything else one environment needs, except its own domain.
+- `modules/domain/`: certificate, custom domain and DNS. No environment uses it yet.
 - `envs/dev-secrets/`: the secrets of `dev`, with their own state, so that no plan for the service can touch them.
 - `envs/dev/`: the `dev` environment.
 
@@ -17,21 +18,18 @@ downloads the provider from the public registry; set `TF_PLUGIN_CACHE_DIR` to ke
 
 ## Build the functions
 
-From `backend/`. Both builds write `dist/bootstrap`, so zip each one before building the next. `bootstrap` must be at
-the root of the zip.
+From `backend/`, on a clean commit. It writes `dist/api.zip` and `dist/sweep.zip` and prints their hashes; the same
+commit always gives the same zips.
 
-    CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -tags lambda.norpc -o dist/bootstrap ./cmd/api
-    zip -j dist/api.zip dist/bootstrap
-    CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -tags lambda.norpc -o dist/bootstrap ./cmd/sweep
-    zip -j dist/sweep.zip dist/bootstrap
+    scripts/build.sh
 
 ## Plan and apply
 
 For both `envs/` directories: save the plan, show it to the owner, and apply only that saved plan after the owner's
 yes (section 10 of `../DESIGN.md`). Stop if it replaces or destroys a key or a secret, or touches anything without
 the `elastic-trainer-<env>-` prefix. The exceptions are the secret versions named in "Rotating a password" and "If
-applying the secrets fails, or the state is lost". Another exception is the domain module (`modules/domain`, added
-later): its certificate, certificate validation, API Gateway domain name and mapping, and its two DNS records (the
+applying the secrets fails, or the state is lost". Another exception is the domain module (`modules/domain`):
+its certificate, certificate validation, API Gateway domain name and mapping, and its two DNS records (the
 certificate's validation record and the API's CNAME) don't carry the prefix. Afterwards a second plan must show no
 changes.
 
@@ -57,6 +55,11 @@ Both files and the saved plan are ignored by git. Access logs stay off until the
 Delete `dev.tfplan` after applying, and also once a plan is rejected: it holds the account id, and in `envs/dev/`
 the alarm email and the cluster ARN.
 Never save `terraform show -json` output of any plan inside the repository.
+
+`../scripts/check-plan.py` looks for these problems, but doesn't replace reading the plan. From `envs/dev/`:
+
+    terraform show -json dev.tfplan | python3 ../../../scripts/check-plan.py --project elastic-trainer --environment dev
+
 Keep the zips of every deployed build, because a restore needs them (a rebuild changes `source_code_hash`).
 
 ## First deployment

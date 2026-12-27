@@ -15,7 +15,7 @@ The Go service that the Android app signs in to and uploads results to. It is no
 | `POST /v1/results` | built |
 | `DELETE /v1/me` | built |
 
-Storage is PostgreSQL (Aurora). Not yet: the daily sweep and the Terraform.
+Storage is PostgreSQL (Aurora). Not yet: the daily sweep. The Terraform is in [infra](infra/README.md).
 
 You need Go 1.27.5 or later. Run the commands below from `backend/` unless noted.
 
@@ -149,16 +149,22 @@ fail without it. A test fails if the server logged an error, or one of the test'
 ran, so only one test run at a time may use a server: another run's errors would fail it. Each test makes
 its own database and logins there, and removes them. Use a throwaway server.
 
-The tests of `internal/store`, which nothing uses any more, are skipped unless `STORE_TEST_DYNAMODB_ENDPOINT`
-holds the loopback URL of a DynamoDB Local.
-
-## Build the Lambda binary
+## Build the Lambda zips
 
 ```
-CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -tags lambda.norpc -o dist/bootstrap ./cmd/api
+scripts/build.sh
 ```
 
-Build into `bin/` or `dist/`. Other build output is mostly not ignored, and this repo is public.
+It needs a clean commit and writes `dist/api.zip` (and `dist/sweep.zip` once `cmd/sweep` exists). Put any other build
+output in `bin/` or `dist/`: elsewhere it is mostly not ignored, and this repo is public.
+
+## Check a deployed API
+
+```
+go run ./cmd/smoke https://API_ADDRESS
+```
+
+It sends no real credential. A pass says nothing about the database: sign in with the app to test that.
 
 ## Before committing
 
@@ -180,7 +186,8 @@ python3 backend/scripts/check-no-secrets.py
 - `internal/pgstore`: the PostgreSQL storage, its schema and its two drivers.
 - `internal/session`: refresh and logout.
 - `cmd/dbsetup`: applies and checks the schema, run by a person.
-- `internal/store`: the earlier DynamoDB storage, no longer used.
+- `cmd/smoke`: checks a deployed API from outside.
+- `scripts`: the Lambda build, the Terraform plan checker and the secrets check.
 
 ## Adding a route
 

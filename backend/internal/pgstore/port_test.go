@@ -1,4 +1,4 @@
-// The behaviour of package store's tests, here.
+// The behaviour of each operation.
 package pgstore_test
 
 import (

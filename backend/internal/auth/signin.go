@@ -18,7 +18,7 @@ type Family struct {
 	ExpiresAt  time.Time
 }
 
-// Store is what sign-in needs from storage. It returns ErrAccountUnavailable for a user being deleted.
+// Store is what sign-in needs from storage. It returns ErrAccountUnavailable for a user deleted meanwhile.
 type Store interface {
 	// UseNonce records a nonce once, returning ErrNonceUsed for a repeat.
 	UseNonce(ctx context.Context, nonceHash string, expiresAt time.Time) error

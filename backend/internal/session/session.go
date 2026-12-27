@@ -6,7 +6,7 @@
 // old token is now the previous one and gets the same refresh token again while the new pair is unused.
 // Advancing resets "used" and makes the generation before last "older", which covers the refresh half of
 // rule e. Revoking after a read is safe because generation and used only move forward; if the revoke's
-// reply is lost, the next attempt finds no family and is refused.
+// reply is lost, the next attempt finds no live family and is refused.
 //
 // Repeating the refresh token does not look up the account: deleting one writes its deletion record and
 // removes the user and every family in one transaction, so a family just read had a live account. Only

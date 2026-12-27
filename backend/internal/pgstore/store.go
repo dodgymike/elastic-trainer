@@ -1,4 +1,4 @@
-// Package pgstore is the PostgreSQL (Aurora) form of package store: users, token families, results, used
+// Package pgstore stores the service's data in PostgreSQL (Aurora): users, token families, results, used
 // nonces, rate counters and deletion records. It only provides conditional operations; callers own the rules.
 // Every operation is one statement. It does not log, and its errors never carry SQL, values or database text.
 package pgstore

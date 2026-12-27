@@ -6,14 +6,12 @@ security-review notes are kept outside the repo. Covers ET-20 (results upload) a
 itself is in the app). The app-facing contract is `docs/backend-api.md` (v0.2); section 4 explains the choices behind
 it.
 
-**Nothing is deployed.** On feature branches so far:
-- Built and joined into one service: health, nonce, Google sign-in and results upload. This service still uses the
-  earlier DynamoDB store.
-- Built but not joined yet: the PostgreSQL store, the schema command, and the rules for refresh and logout.
-- Not built: the refresh, logout and `DELETE /v1/me` routes, the daily sweep and the restore tool.
-- Written but never applied: the Terraform for `dev`. It has no custom domain, certificate or DNS yet.
-
-The rest of this document describes the design with PostgreSQL.
+**The API is not deployed.** So far:
+- Built and joined into one service on PostgreSQL: every route in the contract.
+- In place for `dev`: the two database logins' secrets, the database and its tables.
+- Not joined yet: the daily sweep and the restore tool.
+- Written but never applied: the Terraform for the `dev` service, and a separate module for the custom domain,
+  certificate and DNS.
 
 ## 1. Summary
 
@@ -143,7 +141,7 @@ The tables are in the schema `trainer`. The full definition is `internal/pgstore
 | Table | Key | Holds | Removed |
 |---|---|---|---|
 | `users` | `id`; `google_key` is unique | `created_at`, `last_seen_on` (a date) | On deletion, or after 24 months unused |
-| `families` | `user_id`, `id` | `generation`, `used`, `created_at`, `expires_at` | On logout or revocation, or once expired |
+| `families` | `user_id`, `id` | `generation`, `used`, `revoked`, `created_at`, `expires_at` | Once expired |
 | `results` | `user_id`, `id` (the `resultId`) | The upload fields, with `exercises` as `jsonb`, and `received_at` | With the user |
 | `rate_counters` | `user_id` | `minute`, `count`: one row per user, reused each minute | Once over an hour old |
 | `nonces` | `hash` (SHA-256 of the nonce's random part) | `expires_at`, an hour after the nonce itself expires | Once expired |
@@ -152,6 +150,8 @@ The tables are in the schema `trainer`. The full definition is `internal/pgstore
 `families`, `results` and `rate_counters` have a foreign key to `users` with `ON DELETE CASCADE`. `deletion_records` has
 none, because it outlives the user. `schema_migrations` records which schema files were applied.
 
+- **Ended sessions:** logout or revocation marks the family as revoked, and it is refused from then on. The row stays
+  until it would have expired, at most 60 days after its last use, so that a delayed request can't start it again.
 - **Expiry:** the daily sweep removes expired rows. Until then the code treats them as missing.
 - **Races:** every store operation is one SQL statement with its conditions inside it, so there is no gap between a
   check and a write. Creating a family, storing results and counting a request first lock the user's row. They wait for
@@ -236,13 +236,15 @@ backend/
   cmd/api/  cmd/sweep/                 the two functions (sweep: not built yet)
   cmd/dbsetup/                         applies and checks the schema; run by a person
   cmd/local/                           local server; never ships
+  cmd/smoke/                           checks a deployed API from outside
   internal/httpapi/  app/              routes, and the joining of the parts
   internal/auth/  session/  results/   tokens and sign-in, refresh and logout, uploads
   internal/pgstore/                    the PostgreSQL store, its schema and the Data API driver
-  internal/store/                      the earlier DynamoDB store; goes once pgstore is joined
   infra/modules/db_secrets/            the two database logins
   infra/modules/service/               the rest of what Terraform creates
+  infra/modules/domain/                certificate, custom domain and DNS; not used yet
   infra/envs/dev-secrets/  dev/        separate state for each; prod comes later
+  scripts/                             Lambda build, plan checker, secrets check
 ```
 
 Environment-specific values go in gitignored `*.tfvars` and `*.tfbackend` files, with `.example` versions in git. The
@@ -255,14 +257,14 @@ Environment-specific values go in gitignored `*.tfvars` and `*.tfbackend` files,
 - **Refresh rule:** a table test for each numbered rule, plus two refreshes at once.
 - **Storage:** against a real PostgreSQL server on the same machine, signed in as the app login. Cases include repeat
   and overlapping uploads, writes and sign-ins during a deletion, lost replies, every constraint, and the app login's
-  rights. The Data API driver is tested with a fake client. Nothing has run against Aurora yet.
+  rights. The Data API driver is tested with a fake client; only `dbsetup` has run against Aurora so far.
 - **Contract:** a synthetic export, made by an app test from an example plan, is used as a fixture on both sides, so
   the field lists cannot drift apart.
-- **Local runs:** `cmd/local` serves plain HTTP with keys made in memory at start-up and a fake Google issuer. The app
-  uses `-Pbackend.url`; from the emulator that is `http://10.0.2.2:<port>`. It needs DynamoDB Local until the
-  PostgreSQL store is joined.
-- **After each deploy:** a smoke test of health, a refused sign-in and a refused upload. One real sign-in, upload and
-  deletion on the owner's phone comes before any release.
+- **Local runs:** `cmd/local` serves plain HTTP with keys made in memory at start-up and a fake Google issuer. It needs
+  a PostgreSQL server on the same machine. The app uses `-Pbackend.url`; from the emulator that is
+  `http://10.0.2.2:<port>`.
+- **After each deploy:** `cmd/smoke` checks health and refused calls. It does not reach the
+  database, so one real sign-in, upload and deletion on the owner's phone comes before any release.
 - Every suite runs under `memcap` with a timeout.
 
 ## 10. Deploying
@@ -311,8 +313,7 @@ uploading once a day.
 Task state is on the Spec Server; the status at the top says what is built.
 
 1. Skeleton: Go module, health route, strict JSON, error format, log rules, `cmd/local`, ignore rules.
-2. Store: PostgreSQL schema, users, conditional writes, `dbsetup`, tests against a local server. Then join it to the
-   service and remove the DynamoDB store.
+2. Store: PostgreSQL schema, users, conditional writes, `dbsetup`, tests against a local server.
 3. Auth: nonce, Google verification, access tokens.
 4. Refresh and logout, with the rotation rule.
 5. Results upload.
