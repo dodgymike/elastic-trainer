@@ -24,8 +24,11 @@ fun interface HttpTransport {
     suspend fun send(request: HttpRequest): HttpResponse
 }
 
-/** HttpURLConnection against [baseUrl] (D30: no extra HTTP library). No caching, no redirects, bodies capped. */
-class UrlConnectionTransport(private val baseUrl: String) : HttpTransport {
+/**
+ * HttpURLConnection against [baseUrl] (D30: no extra HTTP library). No caching, no redirects, bodies capped.
+ * [userAgent] replaces the platform default, which names the device model and build.
+ */
+class UrlConnectionTransport(private val baseUrl: String, private val userAgent: String) : HttpTransport {
     override suspend fun send(request: HttpRequest): HttpResponse = withContext(Dispatchers.IO) {
         val conn = URL(baseUrl + request.path).openConnection() as HttpURLConnection
         try {
@@ -34,6 +37,7 @@ class UrlConnectionTransport(private val baseUrl: String) : HttpTransport {
             conn.useCaches = false
             conn.connectTimeout = TIMEOUT_MS
             conn.readTimeout = TIMEOUT_MS
+            conn.setRequestProperty("User-Agent", userAgent)
             conn.setRequestProperty("Accept", "application/json")
             request.bearer?.let { conn.setRequestProperty("Authorization", "Bearer $it") }
             if (request.body != null) {
@@ -54,6 +58,9 @@ class UrlConnectionTransport(private val baseUrl: String) : HttpTransport {
     companion object {
         const val TIMEOUT_MS = 20_000
         const val MAX_BODY = 64 * 1024
+
+        /** The only client description the server sees. */
+        fun userAgent(versionName: String?) = "elastic-trainer/" + (versionName?.filter { it.isLetterOrDigit() || it in ".-_" }?.take(32) ?: "0")
 
         fun readCapped(input: InputStream): String {
             val out = ByteArrayOutputStream()

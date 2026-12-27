@@ -5,6 +5,9 @@ import java.util.Base64
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runCurrent
@@ -74,10 +77,18 @@ class AccountSessionTest {
     @Test fun cancelledPickerSendsNothingToTheBackend() = runTest {
         http.reply("POST", "/v1/auth/nonce", 200, NONCE_JSON)
         val s = session(MemoryStore(log))
-        assertEquals(AccountOutcome.Cancelled, s.signIn { throw IdTokenException(cancelled = true) })
+        assertEquals(AccountOutcome.Cancelled, s.signIn { throw IdTokenException(IdTokenException.Kind.CANCELLED) })
         assertEquals(0, http.count("/v1/auth/google"))
         assertEquals(AccountState.SignedOut, s.state.value)
         assertEquals(emptyList<String>(), events.seen)
+    }
+
+    @Test fun noGoogleAccountAndSetupProblemsAreTold() = runTest {
+        repeat(2) { http.reply("POST", "/v1/auth/nonce", 200, NONCE_JSON) }
+        val s = session(MemoryStore(log))
+        assertEquals(AccountOutcome.NoGoogleAccount, s.signIn { throw IdTokenException(IdTokenException.Kind.NO_ACCOUNT) })
+        assertEquals(AccountOutcome.GoogleUnavailable, s.signIn { throw IdTokenException(IdTokenException.Kind.UNAVAILABLE) })
+        assertEquals(0, http.count("/v1/auth/google"))
     }
 
     @Test fun lostSignInReplyRetriesWithANewNonce() = runTest {
@@ -239,12 +250,137 @@ class AccountSessionTest {
         assertEquals(listOf("signedIn u1", "accountDeleted u1"), events.seen)
     }
 
-    @Test fun deleteOfAnAccountAlreadyGoneIsAccountGone() = runTest {
+    @Test fun delete404IsAFailureNeverGone() = runTest {
         val (s, store) = signedIn()
+        http.reply("DELETE", "/v1/me", 404, "")
         http.reply("DELETE", "/v1/me", 404, "{\"error\":\"not_found\",\"message\":\"x\"}")
+        assertEquals(AccountOutcome.Failed(404), s.deleteAccount())
+        assertEquals(AccountOutcome.Failed(404), s.deleteAccount())
+        assertEquals(StoredAccount("u1", "r1"), store.saved)
+        assertEquals(listOf("signedIn u1"), events.seen)
+    }
+
+    @Test fun refresh404DuringDeleteIsAFailureAndDeletesNothing() = runTest {
+        val (s, store) = signedIn()
+        now += 900_000
+        http.reply("POST", "/v1/auth/refresh", 404, "")
+        assertEquals(AccountOutcome.Failed(404), s.deleteAccount())
+        assertEquals(0, http.count("/v1/me"))
+        assertEquals(StoredAccount("u1", "r1"), store.saved)
+        assertEquals(listOf("signedIn u1"), events.seen)
+    }
+
+    @Test fun delete401AccountGoneMeansAnEarlierDeleteGotThrough() = runTest {
+        val (s, store) = signedIn()
+        http.reply("DELETE", "/v1/me", 401, "{\"error\":\"account_gone\",\"message\":\"x\"}")
         assertEquals(AccountOutcome.Done, s.deleteAccount())
         assertNull(store.saved)
+        assertEquals(listOf("signedIn u1", "accountDeleted u1"), events.seen)
+        assertEquals(0, http.count("/v1/auth/refresh"))
+    }
+
+    @Test fun refreshAccountGoneDuringDeleteIsDeleted() = runTest {
+        val (s, store) = signedIn()
+        now += 900_000
+        http.reply("POST", "/v1/auth/refresh", 401, "{\"error\":\"account_gone\"}")
+        assertEquals(AccountOutcome.Done, s.deleteAccount())
+        assertNull(store.saved)
+        assertEquals(listOf("signedIn u1", "accountDeleted u1"), events.seen)
+    }
+
+    @Test fun refreshAccountGoneIsAccountGone() = runTest {
+        val (s, store) = signedIn()
+        now += 900_000
+        http.reply("POST", "/v1/auth/refresh", 401, "{\"error\":\"account_gone\",\"message\":\"x\"}")
+        assertEquals(TokenResult.AccountGone, s.accessToken())
+        assertNull(store.saved)
+        assertEquals(AccountState.SignedOut, s.state.value)
         assertEquals(listOf("signedIn u1", "accountGone u1"), events.seen)
+    }
+
+    @Test fun callAccountGoneSignsOutWithoutRefreshing() = runTest {
+        val (s, store) = signedIn()
+        val r = s.authorized<Unit> { ApiResult.Failed(401, "account_gone") }
+        assertEquals(ApiResult.Failed(401, "account_gone"), r)
+        assertEquals(0, http.count("/v1/auth/refresh"))
+        assertNull(store.saved)
+        assertEquals(listOf("signedIn u1", "accountGone u1"), events.seen)
+    }
+
+    @Test fun otherErrorCodesOn401AreNotGone() = runTest {
+        val (s, _) = signedIn()
+        now += 900_000
+        http.reply("POST", "/v1/auth/refresh", 401, "{\"error\":\"Account_Gone\"}")
+        assertEquals(TokenResult.SignedOut, s.accessToken())
+        assertEquals(listOf("signedIn u1", "signedOut u1"), events.seen)
+    }
+
+    @Test fun signInSurvivesCancellationAfterTheServerReplied() = runTest {
+        val store = MemoryStore(log)
+        http.reply("POST", "/v1/auth/nonce", 200, NONCE_JSON)
+        http.on("POST", "/v1/auth/google") {
+            currentCoroutineContext().cancel() // the caller goes away just as the reply arrives
+            HttpResponse(200, pairJson("a1", "r1"))
+        }
+        val s = session(store)
+        val job = launch { s.signIn { "t" } }
+        job.join()
+        assertTrue(job.isCancelled)
+        assertEquals(StoredAccount("u1", "r1"), store.saved)
+        assertEquals(AccountState.SignedIn("u1"), s.state.value)
+        assertEquals(listOf("signedIn u1"), events.seen)
+    }
+
+    @Test fun deleteSurvivesCancellationAfterTheServerReplied() = runTest {
+        val (s, store) = signedIn()
+        http.on("DELETE", "/v1/me") {
+            currentCoroutineContext().cancel()
+            HttpResponse(204, "")
+        }
+        val job = launch { s.deleteAccount() }
+        job.join()
+        assertNull(store.saved)
+        assertEquals(AccountState.SignedOut, s.state.value)
+        assertEquals(listOf("signedIn u1", "accountDeleted u1"), events.seen)
+    }
+
+    @Test fun keystoreErrorsOnSaveFailSignInAndRevokeTheNewSession() = runTest {
+        listOf<() -> Exception>({ java.security.GeneralSecurityException("ks") }, { java.security.ProviderException("ks") },
+            { IllegalArgumentException("ks") }).forEach { failure ->
+            val dir = Files.createTempDirectory("acct").toFile()
+            try {
+                val cipher = FakeCipher().apply { failEncrypt = failure }
+                http.reply("POST", "/v1/auth/nonce", 200, NONCE_JSON)
+                http.reply("POST", "/v1/auth/google", 200, pairJson("a1", "r1"))
+                http.reply("POST", "/v1/auth/logout", 204)
+                val s = session(FileTokenStore(dir, cipher))
+                assertEquals(AccountOutcome.Failed(null), s.signIn { "t" })
+                assertEquals("/v1/auth/logout", http.requests.last().path)
+                assertEquals(AccountState.SignedOut, s.state.value)
+            } finally {
+                dir.deleteRecursively()
+            }
+        }
+        assertEquals(emptyList<String>(), events.seen)
+    }
+
+    @Test fun keystoreErrorOnRefreshSaveKeepsTheOldToken() = runTest {
+        val dir = Files.createTempDirectory("acct").toFile()
+        try {
+            val cipher = FakeCipher()
+            val store = FileTokenStore(dir, cipher)
+            store.save(StoredAccount("u1", "r1"))
+            val s = session(store)
+            s.load()
+            cipher.failEncrypt = { java.security.ProviderException("ks") }
+            http.reply("POST", "/v1/auth/refresh", 200, pairJson("a2", "r2"))
+            var used = false
+            assertTrue(s.authorized<Unit> { used = true; ApiResult.Ok(Unit) } is ApiResult.Failed)
+            assertFalse(used)
+            assertEquals(StoredAccount("u1", "r1"), store.load())
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 
     @Test fun failedDeleteKeepsTheSession() = runTest {
@@ -288,5 +424,6 @@ class AccountSessionTest {
     private object IdentityCipher : TokenCipher {
         override fun encrypt(plain: ByteArray) = plain
         override fun decrypt(sealed: ByteArray) = sealed
+        override fun destroyKey() = Unit
     }
 }

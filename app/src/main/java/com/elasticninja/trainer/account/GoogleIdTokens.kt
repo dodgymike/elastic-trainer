@@ -8,7 +8,8 @@ import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
-import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import androidx.credentials.exceptions.NoCredentialException
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import kotlinx.coroutines.CancellationException
 
@@ -19,29 +20,28 @@ import kotlinx.coroutines.CancellationException
 class GoogleIdTokens(private val webClientId: String) {
     /** [activity] must be an Activity context (the account picker is shown over it). */
     suspend fun idToken(activity: Context, nonce: String): String {
-        val option = GetGoogleIdOption.Builder()
-            .setServerClientId(webClientId)
-            .setNonce(nonce)
-            .setFilterByAuthorizedAccounts(false)
-            .setAutoSelectEnabled(false)
-            .build()
+        // The button flow: Google pairs a user-tapped "Sign in with Google" with this option. It always shows the
+        // account chooser (no auto-select, all accounts on the phone) and binds the ID token to the server's nonce.
+        val option = GetSignInWithGoogleOption.Builder(webClientId).setNonce(nonce).build()
         val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
         val credential = try {
             CredentialManager.create(activity).getCredential(activity, request).credential
         } catch (e: GetCredentialCancellationException) {
-            throw IdTokenException(cancelled = true)
+            throw IdTokenException(IdTokenException.Kind.CANCELLED)
+        } catch (e: NoCredentialException) {
+            throw IdTokenException(IdTokenException.Kind.NO_ACCOUNT)
         } catch (e: GetCredentialException) {
             Log.w(TAG, "getCredential failed: ${e.javaClass.simpleName}")
-            throw IdTokenException(cancelled = false)
+            throw IdTokenException(IdTokenException.Kind.UNAVAILABLE)
         }
         if (credential !is CustomCredential || credential.type != GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-            throw IdTokenException(cancelled = false)
+            throw IdTokenException(IdTokenException.Kind.UNAVAILABLE)
         }
         return try {
             GoogleIdTokenCredential.createFrom(credential.data).idToken
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            throw IdTokenException(cancelled = false)
+            throw IdTokenException(IdTokenException.Kind.UNAVAILABLE)
         }
     }
 

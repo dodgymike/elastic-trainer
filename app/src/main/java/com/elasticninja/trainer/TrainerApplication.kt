@@ -3,6 +3,7 @@ package com.elasticninja.trainer
 import android.app.Application
 import android.content.Context
 import android.util.Log
+import com.elasticninja.trainer.account.AccountController
 import com.elasticninja.trainer.account.AccountEvents
 import com.elasticninja.trainer.account.AccountSession
 import com.elasticninja.trainer.account.AuthApi
@@ -140,13 +141,19 @@ class AppContainer(context: Context) {
     /** The Google sign-in session, or null when the backend is not configured. Tokens live in noBackupFilesDir. */
     val account: AccountSession? by lazy {
         if (!backendConfig.enabled) null else AccountSession(
-            api = AuthApi(UrlConnectionTransport(backendConfig.baseUrl), System::currentTimeMillis),
+            api = AuthApi(UrlConnectionTransport(backendConfig.baseUrl, UrlConnectionTransport.userAgent(versionName())), System::currentTimeMillis),
             store = FileTokenStore(app.noBackupFilesDir, KeystoreCipher()),
             events = accountEvents,
             nowMs = System::currentTimeMillis,
             log = { Log.w("Account", it) },
         )
     }
+
+    /** Settings account actions, on the application scope so rotation or leaving Settings never cancels one. */
+    val accountController: AccountController? by lazy { account?.let { AccountController(it, scope) { m -> Log.w("Account", m) } } }
+
+    @Suppress("DEPRECATION") // getPackageInfo(String, PackageInfoFlags) needs API 33
+    private fun versionName(): String? = runCatching { app.packageManager.getPackageInfo(app.packageName, 0).versionName }.getOrNull()
 
     fun ensureLoaded() {
         if (collecting.compareAndSet(false, true)) {

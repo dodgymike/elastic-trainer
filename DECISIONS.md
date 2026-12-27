@@ -575,32 +575,51 @@ Numbered, dated, append-only.
     only https, or `http://10.0.2.2:<port>` in a debug build (whose debug-only network config permits cleartext to
     that host alone). Real values are never committed.
   - Permission: `android.permission.INTERNET`, added for this. It is a normal permission (no prompt). The app makes
-    no network call unless the build has both values and the user taps "Sign in with Google".
+    no network call unless the build has both values and the user taps "Sign in". Every request carries a fixed
+    `User-Agent: elastic-trainer/<versionName>` in place of the platform default, which names the device model and
+    build. The server necessarily sees the phone's IP address; per the backend design it does not store it.
   - Dependencies: `androidx.credentials:credentials` and `credentials-play-services-auth` 1.3.0 plus
     `com.google.android.libraries.identity.googleid:googleid` 1.1.1, the libraries Google documents for "Sign in
     with Google" through Credential Manager (the older Play services sign-in API is deprecated). An R8 keep rule
     from the Credential Manager guide keeps its reflectively loaded provider. HTTP uses the platform
     `HttpURLConnection` (no OkHttp): five small JSON calls do not justify another library, and tests use a fake
     `HttpTransport` instead of MockWebServer.
-  - Sign-in: `POST /v1/auth/nonce`, then Credential Manager with `GetGoogleIdOption` (`serverClientId` = the Web
-    client id, `setNonce`, `filterByAuthorizedAccounts(false)`, auto-select off), then `POST /v1/auth/google
-    { idToken }`. Leaves the phone at sign-in: the Google ID token and (inside it, and earlier from the server) the
+  - Sign-in: `POST /v1/auth/nonce`, then Credential Manager with `GetSignInWithGoogleOption` (the option Google pairs
+    with a user-tapped button: it always shows the account chooser; `serverClientId` = the Web client id, `setNonce`),
+    then `POST /v1/auth/google { idToken }`. No account on the phone and a setup problem get different messages.
+    The button is outlined and labelled "Sign in" without Google's "G" mark (its official asset was not added); the
+    help text says it uses your Google account. Leaves the phone at sign-in: the Google ID token and (inside it, and earlier from the server) the
     nonce; nothing else. The credential's email, display name and photo are never read, stored or logged; only
     `idToken` is taken from it. Replies are parsed into the token fields and `userId`; any other field is dropped.
   - Tokens: the access token stays in memory only. The refresh token and `userId` are one AES-256-GCM sealed file,
     `noBackupFilesDir/account.v1`, with a non-exportable Android Keystore key (`et_account_v1`), written by
     temp + fsync + rename. `noBackupFilesDir` is outside every backup rule (`BackupRulesTest` checks no rule
-    could reach it). A file that will not decrypt (new phone, key lost, tampering) counts as signed out and is deleted.
+    could reach it). A file that definitely will not decrypt or parse (new phone, key lost, tampering) counts as signed
+    out and is deleted; a transient read or Keystore error leaves it for the next start. Any failure to save
+    (IO, `GeneralSecurityException`, `ProviderException`, ...) counts as not saved: sign-in then fails and revokes
+    the new session with logout. An encrypt that hits an invalid key (`KeyPermanentlyInvalidatedException`) deletes
+    the key and makes a new one, once. If sign-out or deletion cannot delete the file, the key is destroyed so the
+    leftover can never be read, and the next start removes it.
     Tokens and bodies are never logged (`toString` of requests, replies and stored state leaves them out).
   - Refresh: one at a time (a `Mutex`); a caller that waited gets the token the other just fetched. The new refresh
     token is saved durably before the new access token is used; if the save fails the new access token is dropped
     and the old refresh token is kept (it still works under rule c). A lost reply keeps the old token and the retry
-    gets the same new one (rule c). A 401 from refresh signs out (`AccountEvents.signedOut`); 429 (Retry-After as
+    gets the same new one (rule c). A bare 401 from refresh signs out (`AccountEvents.signedOut`); 429 (Retry-After as
     seconds or a date, capped at 24 h, optional) and 5xx keep the session. A 401 on a normal call refreshes once and
     retries. Errors are decided by status; the JSON error body is optional (API Gateway errors have none).
+  - Account gone (contract section 6): only status 401 with error exactly `account_gone`, on any call or on refresh,
+    signs out and fires `accountGone`; on `DELETE /v1/me` (or its refresh) it means an earlier delete got through and
+    fires `accountDeleted`. A 404 is never "gone", including one from refresh during a delete: it is a failure.
+  - Cancellation: the Settings actions run on the application scope (`AccountController`), so rotating or leaving
+    Settings does not cancel them, and their result is shown when the screen is back. Once the server has replied,
+    the local commit (save, state, event) runs `NonCancellable`. Sign-in may hold the Activity context for the
+    length of the account chooser. Connect and read timeouts are 20 s each; there is no overall coroutine timeout,
+    since it cannot interrupt a blocking `HttpURLConnection` read.
   - Account events: `AccountEvents { signedIn, signedOut, accountDeleted, accountGone }` with `NoAccountEvents` as
     the default in `AppContainer`; the outbox task wires it. Sign out calls `POST /v1/auth/logout` (best effort) and
-    clears local state. "Delete my account and data" (confirmed) calls `DELETE /v1/me`: 204 fires `accountDeleted`,
-    404 is treated as "already gone" (`accountGone`) since the contract has no other "gone" signal yet.
-  - Settings: an "Account" section, only when both values are set: "Sign in with Google", or "Signed in" (no email
-    or name shown) with "Sign out" and "Delete my account and data". No upload switch here (another task).
+    clears local state. "Delete my online account" (confirmed) calls `DELETE /v1/me`: 204 fires `accountDeleted`.
+  - Settings: an "Account" section, only when both values are set: "Sign in", or "Signed in with Google" (which
+    account is not kept or shown) with "Sign out" and, on its own line, "Delete my online account". Buttons show
+    "Signing in…" etc. with a spinner while working; the status text is a polite live region. No upload switch here
+    (another task). Debug builds can show the section over an invented in-memory account
+    (`HomePreviewActivity --es account signedin`) for screenshots.

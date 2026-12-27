@@ -47,12 +47,25 @@ class RecordingEvents : AccountEvents {
     override fun accountGone(userId: String) { seen += "accountGone $userId" }
 }
 
-/** Not encryption: flips bytes and adds a marker, so tests can tell sealed from plain and detect tampering. */
+/**
+ * Not encryption: flips bytes and adds a key-generation marker, so tests can tell sealed from plain, detect
+ * tampering, and see that destroying the key makes old files unreadable. [failEncrypt] simulates Keystore errors.
+ */
 class FakeCipher : TokenCipher {
-    override fun encrypt(plain: ByteArray) = byteArrayOf(0x7F) + plain.map { (it.toInt() xor 0x5A).toByte() }
+    var key: Byte = 0x7F
+    var failEncrypt: (() -> Exception)? = null
+    var destroyed = 0
+    override fun encrypt(plain: ByteArray): ByteArray {
+        failEncrypt?.let { throw it() }
+        return byteArrayOf(key) + plain.map { (it.toInt() xor 0x5A).toByte() }
+    }
     override fun decrypt(sealed: ByteArray): ByteArray {
-        if (sealed.isEmpty() || sealed[0] != 0x7F.toByte()) throw java.security.GeneralSecurityException("bad")
+        if (sealed.isEmpty() || sealed[0] != key) throw java.security.GeneralSecurityException("bad")
         return sealed.drop(1).map { (it.toInt() xor 0x5A).toByte() }.toByteArray()
+    }
+    override fun destroyKey() {
+        destroyed++
+        key = (key - 1).toByte()
     }
 }
 

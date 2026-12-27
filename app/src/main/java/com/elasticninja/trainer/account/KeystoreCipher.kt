@@ -3,6 +3,7 @@ package com.elasticninja.trainer.account
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import java.security.GeneralSecurityException
+import java.security.InvalidKeyException
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -13,7 +14,13 @@ import javax.crypto.spec.GCMParameterSpec
 class KeystoreCipher(private val alias: String = ALIAS) : TokenCipher {
     override fun encrypt(plain: ByteArray): ByteArray {
         val c = Cipher.getInstance(TRANSFORM)
-        c.init(Cipher.ENCRYPT_MODE, key(create = true))
+        try {
+            c.init(Cipher.ENCRYPT_MODE, key(create = true))
+        } catch (e: InvalidKeyException) {
+            // A broken or permanently invalidated key (KeyPermanentlyInvalidatedException is one): replace it once.
+            destroyKey()
+            c.init(Cipher.ENCRYPT_MODE, key(create = true))
+        }
         c.updateAAD(AAD)
         val iv = c.iv
         require(iv.size == IV_BYTES)
@@ -26,6 +33,10 @@ class KeystoreCipher(private val alias: String = ALIAS) : TokenCipher {
         c.init(Cipher.DECRYPT_MODE, key(create = false), GCMParameterSpec(128, sealed, 1, IV_BYTES))
         c.updateAAD(AAD)
         return c.doFinal(sealed, 1 + IV_BYTES, sealed.size - 1 - IV_BYTES)
+    }
+
+    override fun destroyKey() {
+        KeyStore.getInstance(KEYSTORE).apply { load(null) }.deleteEntry(alias)
     }
 
     private fun key(create: Boolean): SecretKey {
