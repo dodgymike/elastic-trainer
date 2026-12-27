@@ -67,7 +67,7 @@
 - [x] ET-57 · Repo: move the Android project into android/ for a monorepo with backend/ — build, P1
   Owner request 2026-12-26: the backend is built by the elastic-trainer-melk session in backend/. Move the Gradle project (app/, gradle/, gradlew*, settings/build.gradle.kts, gradle.properties, keystore.properties.example) into android/ in one atomic commit; update scripts/, CLAUDE.md, README, docs and the handover path logic; tests, release build and the content guard still pass.
   _Proof: (cd android && ./gradlew testDebugUnitTest lintVitalRelease)_
-- [ ] BE-6 · Backend: account deletion and the daily clean-up — P1
+- [~] BE-6 · Backend: account deletion and the daily clean-up — P1, in progress
   DELETE /v1/me, finishing interrupted deletions, and deleting accounts unused for 24 months. Depends on BE-5.
 - [ ] BE-9 · Backend: certificate, custom domain and DNS for dev — P2
   api.trainer-dev.elasticninja.com through Terraform, after the owner's yes. Depends on BE-8.
@@ -180,6 +180,9 @@
 - [x] ET-23 · Engine: turn a dose into timer steps — engine, P1
   Acceptance: engine/DosePlanner.kt is a port of the page's plan(); a unit test for every distinct timed dose in the programme; rest and pack give no timer; tests count up.
   _Proof: ./gradlew testDebugUnitTest --tests '*DosePlannerTest*'_
+- [x] ET-65 · Data: plain wording when a plan file isn't valid — app, P3
+  The "Not a valid programme file: ..." message echoes the first line of the JSON parser error (internal class names, "at path: $"); replace it with plain sentences ("Not a valid plan file." plus, where available, a line number), keep content-validation messages. Follow-up from the ET-63 review.
+  _Proof: (cd android && ./gradlew testDebugUnitTest lintVitalRelease)_
 - [x] ET-37 · UI: app shell, home screen, view model and component stubs — ui, P1
   Depends on: ET-26, ET-31, ET-33, ET-34, ET-35.
   _Proof: ./gradlew testDebugUnitTest lintVitalRelease -Phandover.page=<local page>_
@@ -213,6 +216,8 @@
 - [x] ET-55 · UI: animate the exercise figure while exercising — ui, P2
   Owner request 2026-12-26: "I want the figures to be animated while I exercise". Show the current exercise's figure in the timer and whole-day panels and animate it from the timer state: in time with the rep pace for rep sets, a steady loop for timed movements, steady for holds, still during get-ready/rest, frozen when paused. Smooth joint interpolation between the two pose frames; respects Remove animations. Depends on: ET-53.
   _Proof: ./gradlew testDebugUnitTest lintVitalRelease -Phandover.page=<local page>_
+- [~] ET-66 · UI: paused chip keeps long exercise names to their own width in landscape — ui, P3, in progress
+  In the day-run panel in landscape, the PAUSED chip now sits in the header row and narrows the title column, so a long name can wrap one more line when paused and push the time left under the fade at font 2.0; put the chip beside the "Timed N of M" line only. Follow-up from the ET-60 review.
 - [x] ET-31 · Domain: day progress rules — domain, P1
   Ticks/done, mark day done, firstOpen, openStart, week tap, 28-day count, weekDone days 1-6, Ready to ride from, Last time. Depends on: ET-28.
   _Proof: ./gradlew testDebugUnitTest --tests '*DayProgressTest*'_
