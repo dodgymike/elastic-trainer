@@ -813,9 +813,53 @@ Numbered, dated, append-only.
     what that is: "Day N · about M min", "Rest day" or "Done for today" for a dated today, "Next: Day N" without a
     start date or outside the plan (`StartGate.today`). The 5-week plan shows its next session ("Next: week W, day D",
     or "All sessions done") and opens its own screen. "See my progress" opens the Progress tab.
-  - Post-run: an "After a run" heading above "Full stretch and strength" (About 18 min) and "Quick stretch" (About 5
-    min). Both call one hook, `onPostRun(PostRunSession.FULL | SHORT)`, and stay hidden behind `StartFeatures.POST_RUN`
-    (off) until ET-70 adds the routine screen, so no choice leads to an empty screen. ET-70 computes the times from
-    the routine's timer total.
+  - Post-run: an "After a run" heading above "Full stretch and strength" and "Quick stretch". Both call one hook,
+    `onPostRun(PostRunSession.FULL | SHORT)`, which opens the routine screen on top of the chooser (ET-70, D40), so
+    back returns to the chooser. `StartFeatures.POST_RUN` is on. The subtitles are worked out from the routine's
+    timers (D40): About 20 min and About 7 min.
   - Layout: one column centred vertically in portrait (scrolls at large font sizes); two columns when the screen is
     wider than tall (training and progress on the left, the post-run pair on the right).
+
+- **D40 (2026-12-27) Post-run screen, its log and how it stays apart from programme progress (ET-70).**
+  `PostRunScreen(session = "full" | "short", onClose)` ("After your run", with "Full stretch and strength" or "Quick
+  stretch") opens from the start chooser, on top of it. It shows the routine's approved safety text with the
+  wrist-guard tip always in view, "Run the whole routine", then the Exercises tab's pager: indicator, one card per move
+  (figure moving while its timer runs, cue, Start timer / Count reps, How to sheet with the easier option, equipment
+  and why) and a summary.
+  - Safety text: open on the first visit only. It folds once a timer starts, Run is tapped or an item is ticked, and
+    a local marker file (`post-run-safety-seen`, not backed up, never uploaded) keeps it folded on later visits. A
+    tap on its header opens it again.
+  - Stop advice: when today's pain log says stop (the same advice the day cards use, for the calendar's today of the
+    selected programme), the stop banner shows at the top, "Run the whole routine" is replaced by "Whole-routine run
+    is off today. See the advice above." (as the day's run button is) and the cards' Start buttons are drawn outlined,
+    as on the day cards. Nothing else is blocked.
+  - Timers: timed doses run on StepClock from `RoutineItem.timerPlan(restSeconds)`, rep doses on EngineCore from
+    `RoutineItem.planItems`, so the 10 s rests and the 3 s / 5 s rep paces hold; the day-card path would use its 20 s
+    rest and default pace. The run panel's pace and rest steppers work within the run; edits are not saved as
+    overrides. The run panel says "Routine finished", "Start again" and "Stop the routine?" through `LocalRunWords`,
+    only for this screen's own run.
+  - Time shown: the chooser's "About N min" is the whole run, get-ready before each exercise included, to the nearest
+    minute (a half rounds up): 1206 s gives About 20 min (full), 390 s About 7 min (short). The run button and the
+    pager's minutes left round the same way, so the figures agree. The sum of the cards' own timers is 1101 s and
+    335 s: ET-68's 1086 s and 330 s plus a 5 s get-ready per rep card. The approved 14 and 5 minute labels (exercise
+    time) stay in the routine file and are not shown. The run buttons here and on the day ("Run whole day") have two
+    lines: the action, then "N exercises · about M min" ("timed exercises" on the day, which can have untimed items).
+  - The optional walk can be skipped (a "Skip this one" button on its card); a skipped walk leaves the whole run and
+    still counts as complete.
+  - Logging: post-run timers start with `record = false`, so `TimerResults` never files them under the selected
+    programme and nothing is queued for upload. Each change (an item done, skipped or unticked, a timer closed) saves
+    the session as it is under one id (`SessionResult`: programmeId `post-run-v1`, sessionId `full`/`short`, one log
+    per move with sets, reps, work time and skipped; `completed` only when every move is done; `activeSeconds` is
+    timer time, Restart and Again included), so process death still leaves an "ended early" record. The id and the
+    statuses are kept in the screen's saved state, so a restored screen continues the same record. A session with
+    nothing done is not kept. The log is `programmes/routine-log.json` (`RoutineLog`: atomic write, replace by id,
+    newest 1,000 kept, a corrupt or over-4 MB file set aside, an unreadable one never overwritten). It is backed up
+    like progress and removed with its leftovers by "Delete all progress". It never ticks a programme day, so the
+    trail map and "N of 28 days done" do not change. Whether and how post-run sessions upload, with an activity
+    field, is ET-71's decision; the upload keep-list is unchanged.
+  - How it went gets an "After-run sessions" card (newest 20: the session's name, date and time with the year only
+    when it is not this year, Done or Ended early, minutes of timer time) under the achievements, read from the log
+    only. Progress shows the routine's riding tip under the safety notes.
+  - Leaving (X or Back) asks first while a timer runs or when some but not all moves are done; the dialog says what is
+    already saved. A failed save offers Try again or Leave anyway; the last saved-as-you-go record stays, and the
+    dialog says so.

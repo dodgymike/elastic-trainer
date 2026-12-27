@@ -28,12 +28,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.elasticninja.trainer.R
+import com.elasticninja.trainer.ui.postrun.RidingTips
 import com.elasticninja.trainer.ui.theme.TrainerColors
 import java.time.LocalDate
 
 /**
  * Progress (D24): the title (with the name if set), the caution banner, the set-aside notice, the count line, a
- * button to today's exercises ([onOpenToday]), the trail map and the safety notes. A map tap goes to [onOpenDay],
+ * button to today's exercises ([onOpenToday]), the trail map, the safety notes and the riding tip. A map tap goes to [onOpenDay],
  * which selects the day and opens Exercises. [bottom] is the room left for an open timer.
  */
 @Composable
@@ -72,6 +73,7 @@ internal fun ProgressTab(
         }
         TrailMapSlot(ui.programme, ui.state.done, ui.selectedDay.index, onSelectDay = onOpenDay)
         SafetySlot(ui.safety.panel, Modifier.padding(top = 12.dp))
+        RidingTips()
         Spacer(Modifier.height(bottom))
     }
 }

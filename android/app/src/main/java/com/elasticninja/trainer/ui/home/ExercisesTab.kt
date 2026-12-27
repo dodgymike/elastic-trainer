@@ -1,5 +1,6 @@
 package com.elasticninja.trainer.ui.home
 
+import androidx.annotation.StringRes
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.BorderStroke
@@ -293,6 +294,13 @@ private val PageMapSaver = listSaver<SnapshotStateMap<String, Int>, Any>(
     restore = { l -> mutableStateMapOf<String, Int>().apply { l.chunked(2).forEach { (k, v) -> put(k as String, v as Int) } } },
 )
 
+/** The summary page's name in the indicator; the post-run routine says "Routine summary" (D40). */
+internal data class PagerWords(
+    @StringRes val summary: Int = R.string.pager_summary,
+    @StringRes val announceSummary: Int = R.string.pager_announce_summary,
+    @StringRes val toSummary: Int = R.string.pager_to_summary,
+)
+
 /**
  * "Exercise 3 of 6", "2 done · 4 left", "About 12 min to go" between 56dp previous and next buttons, then one segment
  * per exercise (filled once ticked, taller and outlined for the one shown; a tap jumps there while each is 48dp wide
@@ -301,17 +309,17 @@ private val PageMapSaver = listSaver<SnapshotStateMap<String, Int>, Any>(
  * [showMinutes] is off during a day run, whose panel owns the time.
  */
 @Composable
-private fun PagerIndicator(
+internal fun PagerIndicator(
     names: List<String>, ticked: List<Boolean>, counts: PagerCounts, page: Int, settled: Int, live: Boolean, showMinutes: Boolean,
-    compact: Boolean, onGo: (Int) -> Unit, modifier: Modifier,
+    compact: Boolean, onGo: (Int) -> Unit, modifier: Modifier, words: PagerWords = PagerWords(),
 ) {
     val n = names.size
     val summary = page >= n
-    val place = if (summary) stringResource(R.string.pager_summary) else stringResource(R.string.pager_place, page + 1, n)
+    val place = if (summary) stringResource(words.summary) else stringResource(R.string.pager_place, page + 1, n)
     val left = if (counts.left == 0 && n > 0) stringResource(R.string.pager_all_done, n) else stringResource(R.string.pager_counts, counts.done, counts.left)
     val mins = counts.minutesLeft.takeIf { showMinutes && it > 0 }
     val minutes = mins?.let { stringResource(R.string.pager_minutes_left, it) }
-    val announce = (if (settled >= n) stringResource(R.string.pager_announce_summary)
+    val announce = (if (settled >= n) stringResource(words.announceSummary)
         else stringResource(R.string.pager_announce_place, settled + 1, n, names[settled])) + " " +
         stringResource(R.string.pager_announce_counts, counts.done, counts.left) +
         (mins?.let { pluralStringResource(R.plurals.pager_announce_minutes, it, it) } ?: "")
@@ -352,7 +360,7 @@ private fun PagerIndicator(
                     minutes?.let { Text(it, style = MaterialTheme.typography.titleLarge, color = TrainerColors.Text, textAlign = TextAlign.Center) }
                 }
             }
-            val nextLabel = stringResource(if (page == n - 1) R.string.pager_to_summary else R.string.pager_next)
+            val nextLabel = stringResource(if (page == n - 1) words.toSummary else R.string.pager_next)
             IconButton(onClick = { onGo(page + 1) }, enabled = page < n, modifier = Modifier.size(56.dp)) {
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = nextLabel, Modifier.size(36.dp))
             }

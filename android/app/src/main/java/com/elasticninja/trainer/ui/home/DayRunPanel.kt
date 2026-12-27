@@ -1,5 +1,6 @@
 package com.elasticninja.trainer.ui.home
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -38,6 +39,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -65,6 +67,18 @@ import com.elasticninja.trainer.timer.TimerState
 import com.elasticninja.trainer.ui.theme.TrainerColors
 import com.elasticninja.trainer.ui.theme.TrainerType
 
+/** The run panel's words that name a day; the post-run routine provides its own (D40). */
+data class RunWords(
+    @StringRes val over: Int = R.string.dayrun_over,
+    @StringRes val endTitle: Int = R.string.dayrun_end_title,
+    @StringRes val restart: Int = R.string.dayrun_restart,
+    @StringRes val restartTitle: Int = R.string.dayrun_restart_title,
+    @StringRes val someDone: Int = R.string.dayrun_some_done,
+    @StringRes val noneDone: Int = R.string.dayrun_none_done,
+)
+
+val LocalRunWords = staticCompositionLocalOf { RunWords() }
+
 /** The day's one secondary action (D22): outlined, so it never competes with a card's filled Start. */
 @Composable
 fun DayRunButton(count: Int, minutes: Int, onClick: () -> Unit, modifier: Modifier = Modifier, again: Boolean = false) {
@@ -76,7 +90,17 @@ fun DayRunButton(count: Int, minutes: Int, onClick: () -> Unit, modifier: Modifi
         Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = TrainerColors.Text, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(8.dp))
         // [again]: some of the run is ticked, and the run still starts from its first exercise (D25).
-        Text(pluralStringResource(if (again) R.plurals.pager_dayrun_again else R.plurals.dayrun_button, count, count, minutes), color = TrainerColors.Text, fontWeight = FontWeight.Bold)
+        RunButtonText(stringResource(if (again) R.string.pager_dayrun_again else R.string.dayrun_button),
+            pluralStringResource(R.plurals.dayrun_button_sub, count, count, minutes))
+    }
+}
+
+/** A run button's two lines: the bold action, then what it takes (shared with the post-run screen, D40). */
+@Composable
+fun RunButtonText(title: String, sub: String) {
+    Column {
+        Text(title, color = TrainerColors.Text, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+        Text(sub, color = TrainerColors.Text, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
@@ -89,7 +113,7 @@ fun DayRunOffNote(modifier: Modifier = Modifier) {
 /** The spoken text of the day run's one live region, from [DayRunAnnounce] only: it changes once per exercise and at the end. */
 @Composable
 fun dayRunAnnouncement(a: DayRunAnnounce): String =
-    if (a.phase == DayRunPhase.DONE) stringResource(R.string.dayrun_over) + ". " + endingText(DayRunPanelModel.ending(a.count, a.ticked), a.count, a.ticked)
+    if (a.phase == DayRunPhase.DONE) stringResource(LocalRunWords.current.over) + ". " + endingText(DayRunPanelModel.ending(a.count, a.ticked), a.count, a.ticked)
     else stringResource(R.string.dayrun_announce, a.number, a.count, a.name)
 
 private enum class Ask { NONE, END, RESTART }
@@ -134,7 +158,7 @@ fun DayRunPanel(timer: TimerState, keepScreenOn: Boolean, modifier: Modifier = M
                 ) {
                     if (position) Text(countText, color = OnInk, style = MaterialTheme.typography.titleMedium)
                     Text(
-                        if (position) ui.name else stringResource(R.string.dayrun_over),
+                        if (position) ui.name else stringResource(LocalRunWords.current.over),
                         color = OnInk, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold,
                         maxLines = if (!landscape) Int.MAX_VALUE else if (LocalDensity.current.fontScale > 1.15f) 1 else 2, overflow = TextOverflow.Ellipsis,
                     )
@@ -181,7 +205,7 @@ fun DayRunPanel(timer: TimerState, keepScreenOn: Boolean, modifier: Modifier = M
     when (asking) {
         Ask.END -> AlertDialog(
             onDismissRequest = { asking = Ask.NONE },
-            title = { Text(stringResource(R.string.dayrun_end_title)) },
+            title = { Text(stringResource(LocalRunWords.current.endTitle)) },
             text = { Text(stringResource(R.string.dayrun_end_text)) },
             confirmButton = { Button(onClick = { asking = Ask.NONE }) { Text(stringResource(R.string.home_timer_keep_going)) } },
             dismissButton = {
@@ -190,7 +214,7 @@ fun DayRunPanel(timer: TimerState, keepScreenOn: Boolean, modifier: Modifier = M
         )
         Ask.RESTART -> AlertDialog(
             onDismissRequest = { asking = Ask.NONE },
-            title = { Text(stringResource(R.string.dayrun_restart_title)) },
+            title = { Text(stringResource(LocalRunWords.current.restartTitle)) },
             text = { Text(stringResource(R.string.dayrun_restart_text)) },
             confirmButton = { Button(onClick = { asking = Ask.NONE }) { Text(stringResource(R.string.dayrun_restart_cancel)) } },
             dismissButton = {
@@ -325,7 +349,7 @@ private fun Actions(ui: DayRunUi, onRestart: () -> Unit) {
     }
     if (ui.showRestart || ui.showSkip) {
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (ui.showRestart) InkButton(stringResource(R.string.dayrun_restart), onRestart)
+            if (ui.showRestart) InkButton(stringResource(LocalRunWords.current.restart), onRestart)
             if (ui.showSkip) InkButton(stringResource(R.string.dayrun_skip)) { TimerService.skip(context) }
         }
     }
@@ -334,6 +358,6 @@ private fun Actions(ui: DayRunUi, onRestart: () -> Unit) {
 @Composable
 private fun endingText(ending: DayRunEnding?, count: Int, ticked: Int): String = when (ending) {
     DayRunEnding.ALL -> pluralStringResource(R.plurals.dayrun_all_done, count, count)
-    DayRunEnding.SOME -> stringResource(R.string.dayrun_some_done, ticked, count)
-    DayRunEnding.NONE, null -> stringResource(R.string.dayrun_none_done)
+    DayRunEnding.SOME -> stringResource(LocalRunWords.current.someDone, ticked, count)
+    DayRunEnding.NONE, null -> stringResource(LocalRunWords.current.noneDone)
 }

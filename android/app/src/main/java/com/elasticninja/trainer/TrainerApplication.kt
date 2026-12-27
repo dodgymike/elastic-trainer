@@ -28,6 +28,10 @@ import com.elasticninja.trainer.data.TrainerRepository
 import com.elasticninja.trainer.data.clearAllProgress
 import com.elasticninja.trainer.data.handover.AssetProgrammeSource
 import com.elasticninja.trainer.data.handover.LoadedProgramme
+import com.elasticninja.trainer.data.routine.LoadedRoutine
+import com.elasticninja.trainer.data.routine.RoutineLoader
+import com.elasticninja.trainer.data.routine.RoutineLog
+import com.elasticninja.trainer.data.routine.SeenFlag
 import com.elasticninja.trainer.model.ProgrammeBundle
 import com.elasticninja.trainer.model.SessionResult
 import com.elasticninja.trainer.timer.TimerHub
@@ -100,6 +104,15 @@ class AppContainer(context: Context) {
     /** Selection and per-programme v2 progress (D14). */
     val programmeStore = ProgrammeStore(File(app.filesDir, StorageLayout.PROGRAMMES_DIR), root = app.filesDir)
 
+    /** Post-run sessions, logged apart from programme progress and never queued for upload (D40). */
+    val routineLog = RoutineLog(File(app.filesDir, StorageLayout.PROGRAMMES_DIR), root = app.filesDir)
+
+    /** Set once the post-run safety text has been shown, so later visits open with it folded (D40). Local only. */
+    val postRunSafetySeen = SeenFlag(File(app.filesDir, SeenFlag.POST_RUN_SAFETY_FILE))
+
+    /** The built-in post-run routine (D38), or null if its asset is missing or invalid. */
+    val postRun: LoadedRoutine? by lazy { RoutineLoader.fromAssets { app.assets.open(it) } }
+
     /** Results waiting to upload, under noBackupFilesDir: they hold account ids (D29). */
     val outbox = OutboxStore(OutboxStore.location(app.noBackupFilesDir, app.filesDir))
 
@@ -139,7 +152,7 @@ class AppContainer(context: Context) {
 
     /**
      * "Clear all" like the page's "clear everything" (D11, D14 amended by ET-52): removes every tick, score, note
-     * and saved result plus old copies (quarantined, temp, a leftover import journal), resets the start date to
+     * and saved result (post-run sessions too) plus old copies (quarantined, temp, a leftover import journal), resets the start date to
      * today, keeps the event date and the pace/rest overrides. Timer runs that finished before the clear are
      * acknowledged unsaved. The upload outbox and upload id table are emptied too; a logout waiting to be retried is kept (D34). Nothing unless
      * [confirm].
@@ -147,7 +160,9 @@ class AppContainer(context: Context) {
     suspend fun clearAllProgress(confirm: Boolean): Boolean {
         if (!confirm) return false
         val cleared = timerResults.clearing(System.currentTimeMillis()) {
-            clearAllProgress(programmeStore, repository, confirm = true, outbox = outbox, uploadIds = uploadIds)
+            val programmes = clearAllProgress(programmeStore, repository, confirm = true, outbox = outbox, uploadIds = uploadIds)
+            // Post-run sessions go too (D40), even if a part above failed.
+            routineLog.clear() && programmes
         }
         uploads?.refresh()
         return cleared

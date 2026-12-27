@@ -34,6 +34,8 @@ files/
   programmes/
     selection.json   which programme is selected (only when chosen)
     progress-<id>.json   one per programme: ticks, scores, pain log, weights, start date
+    routine-log.json     after-run sessions (post-run-v1, full/short), apart from programme progress (D40)
+  post-run-safety-seen   empty marker: the post-run safety text has been shown once (not backed up, D40)
   tmp/               temp files before their rename
   quarantine/        corrupt files set aside as <name>.corrupt-<millis>, at most 3 per name
 ```
@@ -55,7 +57,8 @@ drives a `TimerCore` (D12), so there is one timing model:
 - `TimerHub` is the process-wide holder between the service and the UI: the current state, plus finished runs
   and pace/rest edits that wait until the UI has saved them durably and acknowledged them (D13, D14).
 - `RecordGate` decides whether a run's result and edits are reported at all; the debug preview runs with
-  `record = false`, so nothing it does reaches storage (D20).
+  `record = false`, so nothing it does reaches storage (D20). Post-run timers also run with `record = false`: the
+  post-run screen saves its own session to `routine-log.json`, so they never file under a programme or upload (D40).
 
 ## Build-time handover generation
 

@@ -55,10 +55,29 @@ import kotlinx.coroutines.flow.first
  * (D9: no real programme text in git). `adb shell am start -n com.elasticninja.trainer/.ui.home.HomePreviewActivity
  * [--es tab progress|exercises|went|settings] [--ez done true] [--ei timer N] [--ez dayrun true] [--ez notice true] [--ei longname 1|2] [--ei page N] [--es account signedin|signedout|slow] [--ez uploads true] [--ei waiting N] [--ei held N] [--ei storagefull N]`; `uploads`, `waiting`, `held` and `storagefull` set the in-memory upload switch; `page` opens that Exercises page (0 first, 6 the summary); `tab` opens that tab first; `dayrun` starts "Run whole day" on today; `longname` gives the first exercise a long (1) or a longer, wrapping (2) invented name; `notice` offers the lock-screen notice again (in memory); `done` shows weeks 1 and 2 done, with today on week 2's rest day; `timer` starts the
  * timer for today's item N (0 timed, 1 reps, 3 sets, 5 a count-up test). Its runs and pace/rest edits are never stored.
- * `--ez chooser true [--ez postrun true]` opens on the start chooser first (ET-69); `postrun` shows the two post-run
- * choices that StartFeatures.POST_RUN still hides (tapping them does nothing here); with `timer` it shows the timer card.
+ * `--ez afterrun true` puts three invented sessions in How it went's after-run list.
+ * `--ez chooser true [--ez postrun false]` opens on the start chooser first (ET-69); `postrun false` hides the two post-run
+ * choices (tapping them does nothing here; PostRunPreviewActivity shows the routine); with `timer` it shows the timer card.
  */
 class HomePreviewActivity : ComponentActivity() {
+    /** An after-run log in cacheDir: empty, or with three invented sessions over the last few days. */
+    private fun demoAfterRunLog(fill: Boolean): com.elasticninja.trainer.data.routine.RoutineLog {
+        val root = java.io.File(cacheDir, "home-preview-after-run")
+        val log = com.elasticninja.trainer.data.routine.RoutineLog(java.io.File(root, "programmes"), root = root)
+        kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+            log.clear()
+            if (fill) {
+                val day = 86_400_000L
+                val now = System.currentTimeMillis()
+                listOf(Triple("full", true, 19), Triple("short", true, 6), Triple("full", false, 8)).forEachIndexed { i, (key, done, mins) ->
+                    val at = now - (i * 2 + 1) * day / 2
+                    log.record(com.elasticninja.trainer.model.SessionResult("demo-$i", "post-run-v1", key, at - mins * 60_000L, at, mins * 60, done, emptyList()))
+                }
+            }
+        }
+        return log
+    }
+
     private val vm: HomeViewModel by viewModels {
         viewModelFactory { initializer { HomeViewModel(DemoSource(intent.getBooleanExtra("done", false), SafetyPanel.fallback(resources), intent.getBooleanExtra("notice", false), intent.getIntExtra("longname", 0))) } }
     }
@@ -75,11 +94,14 @@ class HomePreviewActivity : ComponentActivity() {
         val page = intent.getIntExtra("page", -1)
         val demoAccount = intent.getStringExtra("account")?.let { demoAccountController(it != "signedout", slow = it == "slow") }
         val chooserFirst = intent.getBooleanExtra("chooser", false)
-        val postRun = intent.getBooleanExtra("postrun", false)
+        val postRun = intent.getBooleanExtra("postrun", StartFeatures.POST_RUN)
+        // How it went's after-run list reads an invented log in cacheDir, never the app's; `--ez afterrun true` fills it.
+        val afterRunLog = demoAfterRunLog(intent.getBooleanExtra("afterrun", false))
         val demoUploads = demoAccount?.let { DemoUploadSwitch(intent.getBooleanExtra("uploads", false), intent.getIntExtra("waiting", 0), intent.getIntExtra("held", 0), intent.getIntExtra("storagefull", 0)) }
         setContent {
             TrainerTheme {
-                CompositionLocalProvider(LocalAccountController provides demoAccount, LocalUploadSwitch provides demoUploads) {
+                CompositionLocalProvider(LocalAccountController provides demoAccount, LocalUploadSwitch provides demoUploads,
+                    com.elasticninja.trainer.ui.postrun.LocalRoutineLog provides afterRunLog) {
                     // "" the chooser, "today" or "progress" the home it opened; saved so rotation keeps it.
                     var picked by rememberSaveable { mutableStateOf(if (chooserFirst) "" else "home") }
                     when (picked) {
@@ -88,7 +110,9 @@ class HomePreviewActivity : ComponentActivity() {
                             val timer by TimerHub.state.collectAsState()
                             StartChooser(onToday = { picked = "today" }, onPostRun = {}, onProgress = { picked = "progress" },
                                 today = ready?.let { StartGate.today(it.programme, it.state, it.today) },
-                                timerRunning = timer != null, onBackToTimer = { picked = "progress" }, showPostRun = postRun)
+                                timerRunning = timer != null, onBackToTimer = { picked = "progress" }, showPostRun = postRun,
+                                postRunMinutes = { s -> com.elasticninja.trainer.ui.postrun.postRunAboutMinutes(
+                                    (application as com.elasticninja.trainer.TrainerApplication).container.postRun, s.key) })
                         }
                         else -> HomeScreen(vm, onSelectionChanged = {}, initialTab = tab, initialPage = page, openToday = picked == "today",
                             onChooseActivity = if (chooserFirst) { { picked = "" } } else null)

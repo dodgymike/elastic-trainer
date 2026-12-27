@@ -100,6 +100,8 @@ a backend URL that is not https.
   It runs on AWS in Ireland. Accounts unused for 24 months are deleted; deleted data can remain in backups for up to
   7 days. It does not store your IP address.
 - Your progress, pain scores and notes stay on the phone, in the app's private storage.
+- After-run sessions (the post-run stretches) are kept on the phone, included in backup like progress, removed by
+  "Delete all progress", and not uploaded (D40).
 - Android cloud backup and device transfer include that data (a choice recorded in D11), so it can
   follow you to a new phone through your Google account. Details are in [docs/architecture.md](docs/architecture.md).
 - Uploading results is possible but opt-in per account: signing in uploads nothing, and the "Upload my results"

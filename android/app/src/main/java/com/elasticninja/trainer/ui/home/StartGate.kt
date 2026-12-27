@@ -9,9 +9,9 @@ import java.time.LocalDate
 /** The two post-run routines a start choice can open (ET-69); [key] is the value handed to the post-run screen. */
 enum class PostRunSession(val key: String) { FULL("full"), SHORT("short") }
 
-/** Start-screen switches. [POST_RUN] hides the two post-run choices until ET-70's routine screen turns it on. */
+/** Start-screen switches. [POST_RUN] shows the two post-run choices (on since ET-70's routine screen). */
 object StartFeatures {
-    val POST_RUN: Boolean = false
+    val POST_RUN: Boolean = true
 }
 
 /** What "Today's training" holds, for its subtitle on the start chooser. Day numbers count from 1 across the plan. */

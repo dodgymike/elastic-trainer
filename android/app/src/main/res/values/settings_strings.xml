@@ -35,7 +35,7 @@
     <string name="settings_import_unreadable">Couldn\'t read that file. Check it\'s a plan file and try again.</string>
     <string name="settings_clear">Delete all progress</string>
     <string name="settings_clear_title">Delete all progress?</string>
-    <string name="settings_clear_body">Deletes every tick, score, note and saved result on every programme, and resets start dates. Kept: your name, your settings and any programme file you imported. You can\'t undo this.</string>
+    <string name="settings_clear_body">Deletes every tick, score, note and saved result on every programme and your after-run sessions, and resets start dates. Kept: your name, your settings and any programme file you imported. You can\'t undo this.</string>
     <string name="settings_clear_yes">Delete all</string>
     <string name="settings_clear_no">Keep my progress</string>
     <string name="settings_clear_done">All progress deleted.</string>

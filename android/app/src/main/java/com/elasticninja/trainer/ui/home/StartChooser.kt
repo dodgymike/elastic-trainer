@@ -63,6 +63,8 @@ fun StartChooser(
     timerRunning: Boolean = false,
     onBackToTimer: () -> Unit = {},
     showPostRun: Boolean = StartFeatures.POST_RUN,
+    /** "About N min" for each post-run session (the whole run, D40); no subtitle while null. */
+    postRunMinutes: (PostRunSession) -> Int? = { null },
 ) {
     val config = LocalConfiguration.current
     val wide = config.screenWidthDp > config.screenHeightDp
@@ -86,12 +88,12 @@ fun StartChooser(
                         if (showPostRun) progressCard()
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        if (showPostRun) PostRunChoices(onPostRun) else progressCard()
+                        if (showPostRun) PostRunChoices(onPostRun, postRunMinutes) else progressCard()
                     }
                 }
             } else {
                 todayCard()
-                if (showPostRun) PostRunChoices(onPostRun)
+                if (showPostRun) PostRunChoices(onPostRun, postRunMinutes)
                 progressCard()
             }
         }
@@ -100,15 +102,16 @@ fun StartChooser(
 
 /** The "After a run" heading and its two cards. */
 @Composable
-private fun ColumnScope.PostRunChoices(onPostRun: (PostRunSession) -> Unit) {
+private fun ColumnScope.PostRunChoices(onPostRun: (PostRunSession) -> Unit, minutes: (PostRunSession) -> Int?) {
+    @Composable fun time(s: PostRunSession) = minutes(s)?.let { stringResource(R.string.start_post_run_time, it) }
     Text(
         stringResource(R.string.start_after_run), Modifier.semantics { heading() }.padding(top = 4.dp),
         style = MaterialTheme.typography.titleMedium, color = TrainerColors.TextMuted,
     )
-    StartChoice(Icons.AutoMirrored.Filled.DirectionsRun, stringResource(R.string.start_post_run_full), stringResource(R.string.start_post_run_full_time)) {
+    StartChoice(Icons.AutoMirrored.Filled.DirectionsRun, stringResource(R.string.start_post_run_full), time(PostRunSession.FULL)) {
         onPostRun(PostRunSession.FULL)
     }
-    StartChoice(Icons.Filled.SelfImprovement, stringResource(R.string.start_post_run_short), stringResource(R.string.start_post_run_short_time)) {
+    StartChoice(Icons.Filled.SelfImprovement, stringResource(R.string.start_post_run_short), time(PostRunSession.SHORT)) {
         onPostRun(PostRunSession.SHORT)
     }
 }

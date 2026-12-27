@@ -39,6 +39,8 @@ import com.elasticninja.trainer.ui.home.HomeViewModel
 import com.elasticninja.trainer.ui.home.ProgrammeChoice
 import com.elasticninja.trainer.ui.home.ProgrammeSwitch
 import com.elasticninja.trainer.ui.home.PostRunSession
+import com.elasticninja.trainer.ui.postrun.PostRunScreen
+import com.elasticninja.trainer.ui.postrun.postRunAboutMinutes
 import com.elasticninja.trainer.ui.home.StartChooser
 import com.elasticninja.trainer.ui.home.StartGate
 import com.elasticninja.trainer.ui.home.TodaySummary
@@ -63,6 +65,9 @@ object Routes {
     fun home(openToday: Boolean = false) = if (openToday) "home?open=today" else "home"
     const val PROGRESS = "progress"
     const val SESSION = "session/{sessionId}"
+    /** The post-run routine (ET-70): `full` or `short`. */
+    const val POST_RUN = "postrun/{session}"
+    fun postRun(session: PostRunSession) = "postrun/${session.key}"
     fun session(id: String) = "session/${android.net.Uri.encode(id)}"
 }
 
@@ -134,10 +139,12 @@ private fun AppNavHost(container: AppContainer, startDestination: String) {
             // Read again when progress or the plan changes; no subtitle when it can't be read.
             val appData by container.repository.data.collectAsStateWithLifecycle()
             val today by produceState<TodaySummary?>(null, appData) { value = todaySummary(container, context) }
+            val postRunMinutes = remember { PostRunSession.entries.associateWith { postRunAboutMinutes(container.postRun, it.key) } }
             StartChooser(
                 onToday = { open(true) },
-                // ET-70 routes this to the post-run routine; until then StartFeatures.POST_RUN hides both choices.
-                onPostRun = { _: PostRunSession -> },
+                // On top of the chooser, so back (or leaving the routine) returns to it (D39, D40).
+                onPostRun = { s -> nav.navigate(Routes.postRun(s)) { launchSingleTop = true } },
+                postRunMinutes = { s -> postRunMinutes[s] },
                 onProgress = { open(false) },
                 today = today,
                 // Home shows the open timer's panel on every tab, so the way back to it is the plain home.
@@ -175,6 +182,13 @@ private fun AppNavHost(container: AppContainer, startDestination: String) {
                 },
                 onChooseActivity = chooseActivity.takeIf { timer == null },
             )
+        }
+        composable(Routes.POST_RUN, arguments = listOf(navArgument("session") { type = NavType.StringType })) { entry ->
+            val session = entry.arguments?.getString("session").orEmpty()
+            PostRunScreen(session, onClose = {
+                // Guard against a double close popping twice; with nothing under it, go to the chooser.
+                if (nav.currentDestination?.route == Routes.POST_RUN && !nav.popBackStack()) chooseActivity()
+            })
         }
         composable(Routes.SESSION, arguments = listOf(navArgument("sessionId") { type = NavType.StringType })) { entry ->
             val sessionId = entry.arguments?.getString("sessionId").orEmpty()
