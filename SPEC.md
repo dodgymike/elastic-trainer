@@ -52,6 +52,8 @@
 
 - [~] ET-20 · Upload results to the backend, sending only the keep-list fields — backend, P3, in progress
 - [~] ET-21 · Backend auth and an offline retry queue for unsent sessions — backend, P3, in progress
+- [~] ET-62 · Upload: runner that drains the outbox through the results API — app, P1, in progress
+  Pure Kotlin UploadRunner plus results-reply parsing for POST /v1/results per docs/backend-api.md; takes an injected send function and token source; applies Outbox.onOutcome; handles accepted/duplicate/rejected per result, 401 refresh-once, 401 account_gone, 429 Retry-After, 413 split, 5xx backoff; no WorkManager or UI yet. Acceptance: JVM tests for every reply path; nothing sent without consent and a signed-in user. Depends on ET-20, ET-21.
 - [~] BE-3 · Backend: Google sign-in and access tokens — P1, in progress
   POST /v1/auth/nonce and POST /v1/auth/google as in docs/backend-api.md, tested with generated keys and a fake key server, no real Google accounts. Depends on BE-2.
 - [x] ET-58 · Docs: agree and commit the backend API contract (docs/backend-api.md) — docs, P1
@@ -59,11 +61,11 @@
   _Proof: docs/backend-api.md_
 - [~] BE-5 · Backend: results upload — P1, in progress
   POST /v1/results, idempotent on (user, resultId), keep-list fields only, with the limits and error rules in docs/backend-api.md. Uses the app's real export JSON as a fixture. Server side of ET-20. Depends on BE-4.
-- [ ] BE-4 · Backend: refresh and logout — P1
+- [~] BE-4 · Backend: refresh and logout — P1, in progress
   POST /v1/auth/refresh and /v1/auth/logout with the rotation rule in docs/backend-api.md, one table test per rule plus concurrent refreshes. Depends on BE-3.
 - [ ] ET-57 · Repo: move the Android project into android/ for a monorepo with backend/ — build, P1
   Owner request 2026-12-26: the backend is built by the elastic-trainer-melk session in backend/. Move the Gradle project (app/, gradle/, gradlew*, settings/build.gradle.kts, gradle.properties, keystore.properties.example) into android/ in one atomic commit; update scripts/, CLAUDE.md, README, docs and the handover path logic; tests, release build and the content guard still pass.
-- [ ] BE-6 · Backend: account deletion and the daily clean-up — P1
+- [~] BE-6 · Backend: account deletion and the daily clean-up — P1, in progress
   DELETE /v1/me, finishing interrupted deletions, and deleting accounts unused for 24 months. Depends on BE-5.
 - [ ] BE-9 · Backend: certificate, custom domain and DNS for dev — P2
   api.trainer-dev.elasticninja.com through Terraform, after the owner's yes. Depends on BE-8.
@@ -104,6 +106,8 @@
 - [x] ET-28 · Model: programme model v2 and loader — model, P1
   A parity test against the generated programme for all 28 days; gym falls back to home; doses parsed via DosePlanner. Depends on: ET-22, ET-23.
   _Proof: ./gradlew testDebugUnitTest --tests '*HandoverProgrammeLoaderTest*'_
+- [~] ET-63 · Data: plain message when an import or save fails — app, P3, in progress
+  Refused imports and failed saves show a fixed plain sentence instead of exception text (which can contain a storage path); detail goes to a log line with the exception class only. Found in the ET-61 review.
 - [x] ET-52 · Data: clear-all scope and storage hardening from the ET-34 reviews — data, P2
   - Clear all follows the page: removes ticks, scores, notes and results and resets the start date to today; keeps the event date and pace/rest preferences. It also deletes the v1 quarantine copies (user.json.corrupt-*, import.journal.corrupt-*), a leftover import.journal and tmp/user.json*; pending timer runs finished before the clear are dropped.
   - The TimerResults collector catches non-cancellation exceptions per pass (and a test drives a throwing pass).
@@ -157,7 +161,7 @@
 - [x] ET-53 · UI: four screens with bottom navigation: Progress, Today, How it went, Settings — ui, P1
   Owner request 2026-12-26. Split the single home into four bottom-nav screens. 1 Progress: title, days done / ready-from line, trail map (tapping a day opens it on Today), safety notes. 2 Today: week tabs, day strip, day head, Home/Gym, Run whole day, day cards with timers, stop advice banner, mark day done. 3 How it went: the pain log for the selected day plus its advice, test scores, achievements. 4 Settings: the current settings panel as a full screen (programme choice, start date, keep screen on, name, load a plan, delete all). The v1 5-week screens are unchanged. Depends on: ET-45 (partial).
   _Proof: ./gradlew testDebugUnitTest lintVitalRelease -Phandover.page=<local page>_
-- [ ] ET-60 · UI: day-run time left visible in compact landscape — ui, P3
+- [~] ET-60 · UI: day-run time left visible in compact landscape — ui, P3, in progress
   At landscape font 2.0 the day-run panel's time left sits below the fold. Put the time-left line above the tip in the left column, time-left number first and larger: 'About 14:10 left · 0:03 done'. From the ET-45 part three ui review.
 - [ ] ET-47 · Verify: handover done-means checklist on emulator and Pixel 9 Pro — verify, P1
   Needs the owner. Depends on: ET-46.
