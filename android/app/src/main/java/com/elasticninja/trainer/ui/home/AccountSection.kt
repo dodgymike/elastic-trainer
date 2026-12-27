@@ -152,7 +152,7 @@ private fun AccountSectionBody(host: SettingsHost, controller: AccountController
                     busy = working == AccountAction.SIGN_OUT,
                     enabled = working == null,
                 ) {
-                    signOutWaiting = uploads?.status?.value?.waiting ?: 0
+                    signOutWaiting = uploads?.status?.value?.let { it.waiting + it.held } ?: 0 // held ones stay 30 days too
                     controller.run(AccountAction.SIGN_OUT) { s -> s.signOut().also { google.clearState(appContext) } }
                 }
                 // The destructive action on its own line, well apart from Sign out.

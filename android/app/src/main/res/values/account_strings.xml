@@ -44,7 +44,7 @@
     </plurals>
     <string name="upload_nothing_waiting">Nothing waiting to upload.</string>
     <plurals name="upload_held">
-        <item quantity="one">%d result couldn\'t be uploaded.</item>
-        <item quantity="other">%d results couldn\'t be uploaded.</item>
+        <item quantity="one">%d result couldn\'t be uploaded. It stays on this phone; there\'s nothing you need to do.</item>
+        <item quantity="other">%d results couldn\'t be uploaded. They stay on this phone; there\'s nothing you need to do.</item>
     </plurals>
 </resources>

@@ -150,12 +150,16 @@ class LogoutRetry(
         }
     }
 
-    /** The saved entries without those older than [MAX_AGE_MS] (removed from the file too). Call under the lock. */
+    /**
+     * The saved entries without those older than [MAX_AGE_MS] (removed from the file too). A time later than now (the
+     * clock went back) becomes now, as in Outbox.purgeExpired, so the 60 days count from here. Call under the lock.
+     */
     private suspend fun current(): List<PendingLogout> {
         val all = withContext(io) { runCatching { store.load() }.getOrDefault(emptyList()) }
         val now = nowMs()
-        val fresh = all.filter { now - it.sinceEpochMs < MAX_AGE_MS }
-        if (fresh.size != all.size) disk { store.save(fresh) }
+        val fresh = all.map { if (it.sinceEpochMs > now) it.copy(sinceEpochMs = now) else it }
+            .filter { now - it.sinceEpochMs < MAX_AGE_MS }
+        if (fresh != all) disk { store.save(fresh) }
         return fresh
     }
 

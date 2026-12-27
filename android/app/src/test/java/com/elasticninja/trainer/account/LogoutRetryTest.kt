@@ -172,6 +172,16 @@ class LogoutRetryTest {
         assertEquals(emptyList<PendingLogout>(), pending.saved)
     }
 
+    @Test fun aTimeInTheFutureCountsFromNow() = runTest {
+        // The clock went back: the entry is not kept forever; its 60 days start now.
+        pending.saved = listOf(PendingLogout("r-ahead", T + 10 * LogoutRetry.MAX_AGE_MS))
+        retry().resume()
+        assertEquals(listOf(PendingLogout("r-ahead", T)), pending.saved)
+        now = T + LogoutRetry.MAX_AGE_MS
+        retry().resume()
+        assertEquals(emptyList<PendingLogout>(), pending.saved)
+    }
+
     @Test fun anOversizeFileIsDiscardedUnread() {
         val dir = Files.createTempDirectory("logout-big").toFile()
         try {
