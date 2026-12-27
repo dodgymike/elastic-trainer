@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
@@ -22,6 +23,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -38,7 +40,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -54,11 +58,15 @@ import com.elasticninja.trainer.account.AccountState
 import com.elasticninja.trainer.account.GoogleIdTokens
 import com.elasticninja.trainer.account.IdTokenException
 import com.elasticninja.trainer.ui.theme.TrainerColors
+import com.elasticninja.trainer.upload.UploadSwitch
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 
 /** Debug previews provide a controller over a fake session here; the app uses AppContainer's. */
 val LocalAccountController = staticCompositionLocalOf<AccountController?> { null }
+
+/** Debug previews provide an in-memory upload switch here; the app uses AppContainer's. */
+val LocalUploadSwitch = staticCompositionLocalOf<UploadSwitch?> { null }
 
 /** The Settings "Account" section (D30); draws nothing unless the build has a backend and a Google client id. */
 @Composable
@@ -66,11 +74,12 @@ internal fun AccountSection(host: SettingsHost) {
     val container = (LocalContext.current.applicationContext as? TrainerApplication)?.container
     val controller = LocalAccountController.current ?: container?.accountController ?: return
     val clientId = container?.backendConfig?.webClientId.orEmpty()
-    AccountSectionBody(host, controller, remember(clientId) { GoogleIdTokens(clientId) })
+    val uploads = LocalUploadSwitch.current ?: container?.uploads
+    AccountSectionBody(host, controller, remember(clientId) { GoogleIdTokens(clientId) }, uploads)
 }
 
 @Composable
-private fun AccountSectionBody(host: SettingsHost, controller: AccountController, google: GoogleIdTokens) {
+private fun AccountSectionBody(host: SettingsHost, controller: AccountController, google: GoogleIdTokens, uploads: UploadSwitch?) {
     val context = LocalContext.current
     val appContext = context.applicationContext
     val session = controller.session
@@ -131,6 +140,7 @@ private fun AccountSectionBody(host: SettingsHost, controller: AccountController
                 // No email or name: the app never keeps them (D28).
                 Status(stringResource(R.string.account_signed_in))
                 Text(stringResource(R.string.account_signed_in_help), color = TrainerColors.TextMuted, style = MaterialTheme.typography.bodyMedium)
+                uploads?.let { Spacer(Modifier.height(8.dp)); UploadControls(it) }
                 Spacer(Modifier.height(8.dp))
                 ProgressButton(
                     label = R.string.account_sign_out,
@@ -173,6 +183,34 @@ private fun AccountSectionBody(host: SettingsHost, controller: AccountController
                     Text(stringResource(R.string.account_delete_no))
                 }
             },
+        )
+    }
+}
+
+/** The "Upload my results" switch (D34), its help, and how many results are waiting. */
+@Composable
+private fun UploadControls(uploads: UploadSwitch) {
+    val status by uploads.status.collectAsStateWithLifecycle()
+    LaunchedEffect(uploads) { uploads.refresh() }
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .toggleable(value = status.enabled, role = Role.Switch, onValueChange = uploads::setUploads),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(stringResource(R.string.upload_switch), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        Spacer(Modifier.width(12.dp))
+        Switch(checked = status.enabled, onCheckedChange = null)
+    }
+    Text(stringResource(R.string.upload_help), color = TrainerColors.TextMuted, style = MaterialTheme.typography.bodyMedium)
+    Spacer(Modifier.height(4.dp))
+    Text(stringResource(R.string.upload_help_off), color = TrainerColors.TextMuted, style = MaterialTheme.typography.bodyMedium)
+    // Off with nothing waiting says nothing: "All uploaded" would suggest something was sent.
+    if (status.enabled || status.waiting > 0) {
+        Spacer(Modifier.height(4.dp))
+        Text(
+            if (status.waiting > 0) pluralStringResource(R.plurals.upload_waiting, status.waiting, status.waiting)
+            else stringResource(R.string.upload_all_done),
+            style = MaterialTheme.typography.bodyMedium,
         )
     }
 }
