@@ -30,6 +30,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -86,9 +87,12 @@ private fun AccountSectionBody(host: SettingsHost, controller: AccountController
     val state by session.state.collectAsStateWithLifecycle()
     val working by controller.working.collectAsStateWithLifecycle()
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
+    // Results waiting when Sign out was pressed: they stay 30 days, which the message says (D34).
+    var signOutWaiting by rememberSaveable { mutableIntStateOf(0) }
     val messages = AccountMessages(
         signedIn = stringResource(R.string.account_done_sign_in),
-        signedOut = stringResource(R.string.account_done_sign_out),
+        signedOut = if (signOutWaiting > 0) pluralStringResource(R.plurals.account_done_sign_out_waiting, signOutWaiting, signOutWaiting)
+        else stringResource(R.string.account_done_sign_out),
         deleted = stringResource(R.string.account_done_delete),
         noGoogle = stringResource(R.string.account_no_google),
         offline = stringResource(R.string.account_offline),
@@ -147,7 +151,10 @@ private fun AccountSectionBody(host: SettingsHost, controller: AccountController
                     busyLabel = R.string.account_signing_out,
                     busy = working == AccountAction.SIGN_OUT,
                     enabled = working == null,
-                ) { controller.run(AccountAction.SIGN_OUT) { s -> s.signOut().also { google.clearState(appContext) } } }
+                ) {
+                    signOutWaiting = uploads?.status?.value?.waiting ?: 0
+                    controller.run(AccountAction.SIGN_OUT) { s -> s.signOut().also { google.clearState(appContext) } }
+                }
                 // The destructive action on its own line, well apart from Sign out.
                 Spacer(Modifier.height(16.dp))
                 ProgressButton(
@@ -204,14 +211,16 @@ private fun UploadControls(uploads: UploadSwitch) {
     Text(stringResource(R.string.upload_help), color = TrainerColors.TextMuted, style = MaterialTheme.typography.bodyMedium)
     Spacer(Modifier.height(4.dp))
     Text(stringResource(R.string.upload_help_off), color = TrainerColors.TextMuted, style = MaterialTheme.typography.bodyMedium)
-    // Off with nothing waiting says nothing: "All uploaded" would suggest something was sent.
-    if (status.enabled || status.waiting > 0) {
+    // Off with nothing waiting says nothing.
+    val line = when {
+        status.enabled && status.waiting > 0 -> pluralStringResource(R.plurals.upload_waiting, status.waiting, status.waiting)
+        status.enabled -> stringResource(R.string.upload_nothing_waiting)
+        status.waiting > 0 -> pluralStringResource(R.plurals.upload_not_uploaded, status.waiting, status.waiting)
+        else -> null
+    }
+    line?.let {
         Spacer(Modifier.height(4.dp))
-        Text(
-            if (status.waiting > 0) pluralStringResource(R.plurals.upload_waiting, status.waiting, status.waiting)
-            else stringResource(R.string.upload_all_done),
-            style = MaterialTheme.typography.bodyMedium,
-        )
+        Text(it, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
