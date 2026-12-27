@@ -133,7 +133,8 @@ class AppContainer(context: Context) {
             try {
                 repository.load()
             } catch (t: Throwable) {
-                _loadError.value = t.message ?: t.javaClass.simpleName
+                Log.w("TrainerData", "load failed: ${t.javaClass.simpleName}")
+                _loadError.value = "Close the app and open it again."
                 loadStarted.set(false)
             }
         }

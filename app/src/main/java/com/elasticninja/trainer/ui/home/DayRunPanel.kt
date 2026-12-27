@@ -107,7 +107,8 @@ fun DayRunPanel(timer: TimerState, keepScreenOn: Boolean, modifier: Modifier = M
 
     val config = LocalConfiguration.current
     val landscape = config.screenWidthDp > config.screenHeightDp
-    val compact = landscape || LocalDensity.current.fontScale >= 1.5f
+    val largeFont = LocalDensity.current.fontScale >= 1.5f
+    val compact = landscape || largeFont
     val region = stringResource(R.string.home_timer_region)
     val announcement = dayRunAnnouncement(ui.announce)
     Column(
@@ -116,7 +117,7 @@ fun DayRunPanel(timer: TimerState, keepScreenOn: Boolean, modifier: Modifier = M
             .then(if (ui.paused) Modifier.border(3.dp, BarFill, RoundedCornerShape(12.dp)) else Modifier)
             .semantics { paneTitle = region }
             .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(if (landscape) 4.dp else 8.dp),
     ) {
         Row(verticalAlignment = Alignment.Top) {
             // The run's one live region: the place and name, announced once per exercise (never per second).
@@ -133,6 +134,8 @@ fun DayRunPanel(timer: TimerState, keepScreenOn: Boolean, modifier: Modifier = M
                     color = OnInk, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold,
                 )
             }
+            // In landscape the chip sits here, so it never pushes the time left below the fold (ET-60).
+            if (ui.paused && landscape) PausedChip(Modifier.padding(top = 8.dp))
             // The done screen has one way out, its Close button.
             if (ui.phase != DayRunPhase.DONE) {
                 IconButton(onClick = { if (ui.closeAsk == CloseAsk.NONE) TimerService.close(context) else asking = Ask.END }, Modifier.size(48.dp)) {
@@ -143,7 +146,9 @@ fun DayRunPanel(timer: TimerState, keepScreenOn: Boolean, modifier: Modifier = M
         if (landscape) {
             Row(Modifier.weight(1f, fill = false).padding(end = 12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 HintedScrollColumn(Modifier.weight(1f)) {
-                    Figures(ui, compact) { PanelFigure(frames, timer, it) }
+                    // 4dp, not the hint column's 8dp (and 4dp under the header): the time left then clears the fade at
+                    // font 2.0 on a 360dp-tall screen (ET-60).
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) { Figures(ui, compact, largeFont, chip = false) { PanelFigure(frames, timer, it) } }
                 }
                 HintedScrollColumn(Modifier.weight(1f)) {
                     if (ui.phase == DayRunPhase.EXERCISE) key(ui.number) { Adjusters(item) }
@@ -154,7 +159,7 @@ fun DayRunPanel(timer: TimerState, keepScreenOn: Boolean, modifier: Modifier = M
             Column(
                 Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(end = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) { Figures(ui, compact) { PanelFigure(frames, timer, it) } }
+            ) { Figures(ui, compact, largeFont, chip = true) { PanelFigure(frames, timer, it) } }
             Column(Modifier.padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 // Keyed per exercise, so a new exercise's values never speak as if a stepper was pressed.
                 if (ui.phase == DayRunPhase.EXERCISE) key(ui.number) { Adjusters(item) }
@@ -189,13 +194,9 @@ fun DayRunPanel(timer: TimerState, keepScreenOn: Boolean, modifier: Modifier = M
 }
 
 @Composable
-private fun ColumnScope.Figures(ui: DayRunUi, compact: Boolean, figure: @Composable (Modifier) -> Unit) {
+private fun ColumnScope.Figures(ui: DayRunUi, compact: Boolean, largeFont: Boolean, chip: Boolean, figure: @Composable (Modifier) -> Unit) {
     val color = if (ui.paused) OnInkMuted else OnInk
-    if (ui.paused) Text(
-        stringResource(R.string.home_timer_paused).uppercase(),
-        Modifier.background(BarFill, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 2.dp),
-        color = Ink, fontWeight = FontWeight.Black, style = MaterialTheme.typography.labelLarge,
-    )
+    if (ui.paused && chip) PausedChip()
     when (ui.phase) {
         DayRunPhase.DONE -> {
             val total = TimerPanelModel.clock(ui.bigSeconds)
@@ -218,8 +219,20 @@ private fun ColumnScope.Figures(ui: DayRunUi, compact: Boolean, figure: @Composa
         DayRunPhase.EXERCISE -> ExerciseFigure(ui, color)
     }
     Bar(ui.progress)
+    // Time left above the tip, so it shows without scrolling in compact landscape (ET-60); the tip may scroll.
+    // The totals keep their width (the figure shrinks) unless the font is large, so "About 16:57 left" stays on one line.
+    TotalsWithFigure(largeFont, { Session(ui, largeFont) }, figure)
     ui.tip?.let { Text(it, color = OnInk, style = MaterialTheme.typography.bodyLarge) }
-    TotalsWithFigure(compact, { Session(ui, compact) }, figure)
+}
+
+/** "PAUSED" on the timer colour; read by TalkBack as it is. */
+@Composable
+private fun PausedChip(modifier: Modifier = Modifier) {
+    Text(
+        stringResource(R.string.home_timer_paused).uppercase(),
+        modifier.background(BarFill, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 2.dp),
+        color = Ink, fontWeight = FontWeight.Black, style = MaterialTheme.typography.labelLarge,
+    )
 }
 
 /** The big figure (rep or seconds left) and the step line, without a live region of its own. */
@@ -246,30 +259,36 @@ private fun ExerciseFigure(ui: DayRunUi, color: androidx.compose.ui.graphics.Col
     }
 }
 
-/** The whole session's time: two figures, or one line with large fonts and in landscape. Read as one sentence. */
+/** The whole session's time: "About 14:10 left" leads, "0:03 done" under it, smaller and muted. Read as one phrase. */
 @Composable
-private fun Session(ui: DayRunUi, compact: Boolean) {
+private fun Session(ui: DayRunUi, largeFont: Boolean) {
     val (done, left) = DayRunPanelModel.sessionClocks(ui)
-    val spoken = stringResource(R.string.dayrun_session_spoken, ui.number, ui.count, done, left)
-    if (compact) {
+    val spoken = stringResource(R.string.dayrun_time_spoken, spokenSpan(DayRunPanelModel.spokenLeftParts(ui.leftSeconds)),
+        spokenSpan(DayRunPanelModel.spokenParts(ui.sessionSeconds)))
+    // Not a live region: the description is read when focused, never as the clock ticks.
+    Column(Modifier.clearAndSetSemantics { contentDescription = spoken }) {
         Text(
-            stringResource(R.string.dayrun_session_line, done, left), Modifier.clearAndSetSemantics { contentDescription = spoken },
-            color = OnInk, style = MaterialTheme.typography.titleMedium,
+            stringResource(R.string.dayrun_left, left), color = OnInk,
+            // Large fonts scale big sizes less, so a step down there keeps it on one line beside the figure.
+            style = if (largeFont) MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold) else TrainerType.Stat,
         )
-        return
-    }
-    // Like the single panel's totals: short labels and bare clocks on one line each, so they fit beside the figure.
-    Row(Modifier.clearAndSetSemantics { contentDescription = spoken }, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-        Column {
-            Text(stringResource(R.string.dayrun_session), color = OnInkMuted, style = MaterialTheme.typography.labelLarge)
-            Text(done, color = OnInk, style = TrainerType.Stat, maxLines = 1, softWrap = false)
-        }
-        Column {
-            Text(stringResource(R.string.dayrun_about), color = OnInkMuted, style = MaterialTheme.typography.labelLarge)
-            Text(left, color = OnInk, style = TrainerType.Stat, maxLines = 1, softWrap = false)
-        }
+        Text(
+            stringResource(R.string.dayrun_done, done), color = OnInkMuted, style = MaterialTheme.typography.bodyLarge,
+        )
     }
 }
+
+/** "14 minutes 10 seconds" for TalkBack, from [DayRunPanelModel.spokenParts] or its sibling. */
+@Composable
+private fun spokenSpan(parts: List<Pair<SpanUnit, Int>>): String =
+    parts.map { (unit, n) ->
+        val id = when (unit) {
+            SpanUnit.HOURS -> R.plurals.dayrun_span_hours
+            SpanUnit.MINUTES -> R.plurals.dayrun_span_minutes
+            SpanUnit.SECONDS -> R.plurals.dayrun_span_seconds
+        }
+        pluralStringResource(id, n, n)
+    }.joinToString(" ")
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

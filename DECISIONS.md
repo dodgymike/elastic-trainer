@@ -287,7 +287,15 @@ Numbered, dated, append-only.
   - The day run has its own panel (`DayRunPanel`; it reuses the timer panel's bar, steppers and buttons): the place
     ("Exercise 2 of 5") and the name come first, a get-ready shows "Get ready · 0:07" without the per-item figures, and
     the end shows "Day run over", the total session time, how many were ticked and Close. Its one TalkBack live region
-    changes once per exercise ("Exercise 2 of 5: <name>") and at the end. Large fonts and landscape use one session line.
+    changes once per exercise ("Exercise 2 of 5: <name>") and at the end.
+    The session's time sits above the tip and leads with what is left: "About 14:10 left" (larger), then
+    "0:03 done" (smaller, muted), in every layout; one TalkBack phrase, "About 15 minutes left, 3 seconds done"
+    (whole minutes rounded up, seconds only under a minute), read on focus and never live. Landscape uses 4dp gaps,
+    and puts PAUSED in the header row beside Close, so the time left clears the scroll fade at font 2.0 on a
+    360dp-tall screen; only the time left must show there: "done" and the tip may sit under the fade by design.
+    In that compact layout the get-ready countdown (titleMedium) is briefly outranked by the time left (titleLarge).
+    A day over an hour fits one line at font 1.3 on 360dp (the figure gives way); a longer line wraps after
+    "About" (ET-60).
   - Only exercises that ran to their end are listed in `finishedPositions`; the home ticks those (same run tag and
     programme checks as a card) and nothing for skipped ones. Rep results are queued one per exercise with their own
     start time (`RunResult.startedAtClockMs`) and drained through `RecordGate`, so the preview (record = false) still
