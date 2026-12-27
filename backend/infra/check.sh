@@ -23,9 +23,18 @@ tf() {
 dir=.
 tf -chdir="$root" fmt -check -recursive
 
-for dir in modules/service envs/dev; do
+for dir in modules/db_secrets modules/service envs/dev-secrets envs/dev; do
   echo "== $dir"
   tf -chdir="$root/$dir" init -backend=false -input=false -lockfile=readonly
   tf -chdir="$root/$dir" validate
-  tf -chdir="$root/$dir" test
+  compgen -G "$root/$dir/tests/*.tftest.hcl" >/dev/null || {
+    echo "NO TESTS in $dir" >&2
+    exit 1
+  }
+  tf -chdir="$root/$dir" test -no-color | tee "$work/test.log"
+  # A test file without runs succeeds.
+  if grep -q '^Success! 0 passed' "$work/test.log"; then
+    echo "NO TESTS RAN in $dir" >&2
+    exit 1
+  fi
 done
