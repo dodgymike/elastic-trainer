@@ -76,8 +76,9 @@
   internal/store: table access, find-or-create user in one transaction, conditional writes, expiry checked in code. Tested against DynamoDB Local. Depends on BE-1.
 - [~] BE-7 · Backend: Terraform service module and dev environment, plan only — P1, in progress
   infra/modules/service and infra/envs/dev, validated and planned. Nothing is applied. No environment-specific values in git. Depends on BE-6.
-- [~] ET-59 · App: Google sign-in with Credential Manager and secure token storage — app, P1, in progress
+- [x] ET-59 · App: Google sign-in with Credential Manager and secure token storage — app, P1
   Sign in with Google (serverClientId = the backend Web client ID), exchange the ID token at POST /v1/auth/google, store backend tokens encrypted with an Android Keystore key, excluded from backup; refresh on 401; sign out; delete account. Adds the INTERNET permission (DECISIONS entry). Depends on: ET-58 (the contract task).
+  _Proof: ./gradlew testDebugUnitTest lintVitalRelease_
 - [ ] BE-8 · Backend: first dev deploy and smoke test — P1
   Apply the saved dev plan after the owner's yes, then run the smoke test. Depends on BE-7.
 - [~] BE-11 · Backend: move storage to PostgreSQL — P1, in progress
