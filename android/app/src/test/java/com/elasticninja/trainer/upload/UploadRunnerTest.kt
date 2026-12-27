@@ -460,4 +460,73 @@ class UploadRunnerTest {
         assertNull(ResultsReply.errorCode("""{"error":1}"""))
         assertNull(ResultsReply.errorCode("<html>"))
     }
+
+    private fun reply200(accepted: List<String> = emptyList(), duplicate: List<String> = emptyList(), full: List<String> = emptyList()) =
+        UploadHttpReply(200, """{"accepted":[${accepted.joinToString(",") { "\"$it\"" }}],"duplicate":[${duplicate.joinToString(",") { "\"$it\"" }}],""" +
+            """"rejected":[${full.joinToString(",") { "{\"resultId\":\"$it\",\"reason\":\"storage_full\"}" }}]}""")
+
+    @Test fun aPartialStorageFullIn200KeepsTheRestAsStorageFullAndSendsNoMore() = runTest {
+        val store = Store(queue(*Array(60) { result("r$it") }))
+        val r = run(store) { s -> reply200(accepted = s.ids.take(2), full = s.ids.drop(2)) }
+        assertEquals(UploadStop.StorageFull, r.stop)
+        assertEquals("the second batch is never sent", 1, sent.size)
+        assertNull(r.nextRunAtEpochMs)
+        assertEquals(58, r.state.entries.size)
+        val full = r.state.entries.filter { it.storageFull }
+        assertEquals(48, full.size)
+        assertTrue(full.all { !it.held && it.lastError == OutboxError.STORAGE_FULL })
+        assertTrue(r.state.entries.filterNot { it.storageFull }.all { it.lastError == null && it.attempts == 0 })
+        now += Outbox.MAX_RETRY_AFTER_MS
+        val again = run(store) { error("must not send while storage is full") }
+        assertEquals(UploadStop.NothingDue, again.stop)
+        assertNull(again.nextRunAtEpochMs)
+    }
+
+    @Test fun aWhole403StorageFullKeepsTheBatchAsStorageFull() = runTest {
+        val store = Store(queue(*Array(60) { result("r$it") }))
+        val r = run(store) { UploadHttpReply(403, """{"error":"storage_full","message":"m"}""") }
+        assertEquals(UploadStop.StorageFull, r.stop)
+        assertEquals(1, sent.size)
+        assertNull(r.nextRunAtEpochMs)
+        assertEquals(50, r.state.entries.count { it.storageFull && !it.held && it.attempts == 0 }) // a cap, not a failed try
+        assertEquals(10, r.state.entries.count { !it.storageFull && it.attempts == 0 })
+        assertEquals(UploadStop.NothingDue, run(store) { error("no") }.stop)
+    }
+
+    @Test fun a403WithoutTheStorageFullCodeIsUnchanged() = runTest {
+        for (body in listOf(null, "", """{"error":"forbidden"}""", """{"error":"storage_full_x"}""", """{"message":"storage_full"}""")) {
+            sent.clear()
+            val q = queue(result("r1"))
+            val r = run(Store(q)) { UploadHttpReply(403, body) }
+            assertEquals(UploadStop.ClientError, r.stop)
+            assertEquals(q, r.state)
+            assertEquals(t0 + UploadRunner.CLIENT_ERROR_WAIT_MS, r.nextRunAtEpochMs)
+        }
+    }
+
+    @Test fun anAllDuplicates200AtTheCapDrainsNormally() = runTest {
+        val r = run(Store(queue(result("a"), result("b")))) { s -> reply200(duplicate = s.ids) }
+        assertEquals(UploadStop.Drained, r.stop)
+        assertTrue(r.state.entries.isEmpty())
+    }
+
+    @Test fun aDailyCap429WithA24HourRetryAfterWaitsTheFullDay() = runTest {
+        val r = run(Store(queue(result("r1")))) { UploadHttpReply(429, retryAfterSeconds = 24L * 60 * 60) }
+        assertEquals(UploadStop.Waiting, r.stop)
+        assertEquals(t0 + Outbox.MAX_RETRY_AFTER_MS, entry(r.state, "r1").nextAttemptAtEpochMs)
+        assertEquals(t0 + Outbox.MAX_RETRY_AFTER_MS, r.nextRunAtEpochMs)
+        assertTrue(Outbox.dueFor(r.state, user, on, t0 + Outbox.MAX_RETRY_AFTER_MS - 1).isEmpty())
+        assertEquals(1, Outbox.dueFor(r.state, user, on, t0 + Outbox.MAX_RETRY_AFTER_MS).size)
+    }
+
+    @Test fun releasedStorageFullResultsAreSentOnceMore() = runTest {
+        val store = Store(queue(result("a"), result("b")))
+        run(store) { UploadHttpReply(403, """{"error":"storage_full"}""") }
+        store.state = Outbox.releaseStorageFull(store.state)
+        assertTrue(store.state.entries.none { it.storageFull })
+        val r = run(store) { s -> reply200(accepted = s.ids) }
+        assertEquals(UploadStop.Drained, r.stop)
+        assertTrue(r.state.entries.isEmpty())
+        assertEquals(2, sent.size)
+    }
 }

@@ -17,6 +17,8 @@ data class OutboxEntry(
     val lastError: String? = null,
     /** Rejected or stopped by a 4xx: kept, but never retried automatically. */
     val held: Boolean = false,
+    /** The server's storage for this account is full: kept, and the account sends nothing until [Outbox.releaseStorageFull]. */
+    val storageFull: Boolean = false,
 )
 
 /** The whole outbox: entries plus when each signed-out account signed out (for the 30-day purge). */
@@ -34,6 +36,7 @@ object OutboxError {
     const val SERVER = "server"
     const val NETWORK = "network"
     const val CLIENT = "client"
+    const val STORAGE_FULL = "storage_full"
 }
 
 /** What the server (or the network) said about a batch of results. */
@@ -47,6 +50,8 @@ sealed interface UploadOutcome {
     data class ServerError(val status: Int) : UploadOutcome
     data object NetworkError : UploadOutcome
     data class ClientError(val status: Int) : UploadOutcome
+    /** The account is at the server's stored-results cap (`storage_full`). */
+    data object StorageFull : UploadOutcome
 }
 
 /** What the uploader should do next. */
@@ -86,12 +91,13 @@ object Outbox {
     fun pendingFor(state: OutboxState, userId: String): List<OutboxEntry> = state.entries.filter { it.userId == userId }
 
     /**
-     * The next batch to send for [userId]: nothing unless [consent] is on for it (switched off, entries wait unsent);
+     * The next batch to send for [userId]: nothing unless [consent] is on for it (switched off, entries wait unsent)
+     * and its server storage is not full ([storageFullFor]);
      * else not held, due by [nowMs], oldest first, at most [BATCH_LIMIT]. A wait longer than any rule sets
      * ([MAX_RETRY_AFTER_MS]) means the clock went back, so that entry is due now.
      */
     fun dueFor(state: OutboxState, userId: String, consent: UploadSettings, nowMs: Long): List<OutboxEntry> {
-        if (!consent.uploadEnabledFor(userId)) return emptyList()
+        if (!consent.uploadEnabledFor(userId) || storageFullFor(state, userId)) return emptyList()
         return pendingFor(state, userId)
             .filter { !it.held && (it.nextAttemptAtEpochMs <= nowMs || it.nextAttemptAtEpochMs - nowMs > MAX_RETRY_AFTER_MS) }
             .sortedBy { it.queuedAtEpochMs }.take(BATCH_LIMIT)
@@ -142,6 +148,9 @@ object Outbox {
                 later(code) { backoff(it.attempts, random) }.let { OutboxStep(it.first, UploadSignal.WaitUntil(it.second)) }
             }
             is UploadOutcome.ClientError -> OutboxStep(hold(OutboxError.CLIENT), UploadSignal.Stop)
+            UploadOutcome.StorageFull -> OutboxStep(
+                map { it.copy(lastError = OutboxError.STORAGE_FULL, storageFull = true) }, UploadSignal.Stop,
+            )
         }
     }
 
@@ -162,9 +171,23 @@ object Outbox {
         return state.copy(signedOutAtEpochMs = state.signedOutAtEpochMs + (userId to nowMs))
     }
 
-    /** [userId] signed in again: its entries are no longer counting down. */
+    /** [userId] signed in again: its entries are no longer counting down, and storage-full ones may be tried again. */
     fun signIn(state: OutboxState, userId: String): OutboxState =
-        state.copy(signedOutAtEpochMs = state.signedOutAtEpochMs - userId)
+        releaseStorageFull(state.copy(signedOutAtEpochMs = state.signedOutAtEpochMs - userId), userId)
+
+    /** True while any of [userId]'s entries is held as storage full: nothing more is sent for that account. */
+    fun storageFullFor(state: OutboxState, userId: String): Boolean = state.entries.any { it.userId == userId && it.storageFull }
+
+    /**
+     * Lets storage-full entries ([userId]'s, or every account's when null) be sent again, once, when the app is opened
+     * or on sign-in (D36): a still-full server marks them again, so there is never a tight retry.
+     */
+    fun releaseStorageFull(state: OutboxState, userId: String? = null): OutboxState {
+        if (state.entries.none { it.storageFull && (userId == null || it.userId == userId) }) return state
+        return state.copy(entries = state.entries.map {
+            if (it.storageFull && (userId == null || it.userId == userId)) it.copy(storageFull = false) else it
+        })
+    }
 
     /** The server says the account no longer exists: purge its entries at once. */
     fun accountGone(state: OutboxState, userId: String): OutboxState = purge(state, userId)

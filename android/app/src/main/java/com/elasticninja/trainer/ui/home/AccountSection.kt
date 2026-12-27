@@ -59,6 +59,7 @@ import com.elasticninja.trainer.account.AccountState
 import com.elasticninja.trainer.account.GoogleIdTokens
 import com.elasticninja.trainer.account.IdTokenException
 import com.elasticninja.trainer.ui.theme.TrainerColors
+import com.elasticninja.trainer.upload.UploadStatus
 import com.elasticninja.trainer.upload.UploadSwitch
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
@@ -87,11 +88,12 @@ private fun AccountSectionBody(host: SettingsHost, controller: AccountController
     val state by session.state.collectAsStateWithLifecycle()
     val working by controller.working.collectAsStateWithLifecycle()
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
-    // Results waiting when Sign out was pressed: they stay 30 days, which the message says (D34).
+    // Results left when Sign out was pressed: they stay 30 days, which the message says (D34, D36).
     var signOutWaiting by rememberSaveable { mutableIntStateOf(0) }
+    var signOutPlural by rememberSaveable { mutableIntStateOf(0) }
     val messages = AccountMessages(
         signedIn = stringResource(R.string.account_done_sign_in),
-        signedOut = if (signOutWaiting > 0) pluralStringResource(R.plurals.account_done_sign_out_waiting, signOutWaiting, signOutWaiting)
+        signedOut = if (signOutWaiting > 0 && signOutPlural != 0) pluralStringResource(signOutPlural, signOutWaiting, signOutWaiting)
         else stringResource(R.string.account_done_sign_out),
         deleted = stringResource(R.string.account_done_delete),
         noGoogle = stringResource(R.string.account_no_google),
@@ -152,7 +154,9 @@ private fun AccountSectionBody(host: SettingsHost, controller: AccountController
                     busy = working == AccountAction.SIGN_OUT,
                     enabled = working == null,
                 ) {
-                    signOutWaiting = uploads?.status?.value?.let { it.waiting + it.held } ?: 0 // held ones stay 30 days too
+                    val notice = signOutNotice(uploads?.status?.value)
+                    signOutPlural = notice?.first ?: 0
+                    signOutWaiting = notice?.second ?: 0
                     controller.run(AccountAction.SIGN_OUT) { s -> s.signOut().also { google.clearState(appContext) } }
                 }
                 // The destructive action on its own line, well apart from Sign out.
@@ -194,6 +198,18 @@ private fun AccountSectionBody(host: SettingsHost, controller: AccountController
     }
 }
 
+/**
+ * The sign-out notice's plural and count, or null with nothing left on the phone. Held ones stay 30 days too. With
+ * storage-full results (D36) signing in again would not send them, so the notice drops "To send them, sign in again".
+ */
+internal fun signOutNotice(status: UploadStatus?): Pair<Int, Int>? {
+    if (status == null) return null
+    val count = status.waiting + status.held + status.storageFull
+    if (count == 0) return null
+    val plural = if (status.storageFull > 0) R.plurals.account_done_sign_out_kept else R.plurals.account_done_sign_out_waiting
+    return plural to count
+}
+
 /** The "Upload my results" switch (D34), its help, and how many results are waiting. */
 @Composable
 private fun UploadControls(uploads: UploadSwitch) {
@@ -211,8 +227,9 @@ private fun UploadControls(uploads: UploadSwitch) {
     Text(stringResource(R.string.upload_help), color = TrainerColors.TextMuted, style = MaterialTheme.typography.bodyMedium)
     Spacer(Modifier.height(4.dp))
     Text(stringResource(R.string.upload_help_off), color = TrainerColors.TextMuted, style = MaterialTheme.typography.bodyMedium)
-    // Off with nothing waiting says nothing.
+    // Off with nothing waiting says nothing. While storage is full nothing more uploads, so one line counts it all.
     val line = when {
+        status.storageFull > 0 -> (status.storageFull + status.waiting).let { pluralStringResource(R.plurals.upload_storage_full, it, it) }
         status.enabled && status.waiting > 0 -> pluralStringResource(R.plurals.upload_waiting, status.waiting, status.waiting)
         status.enabled -> stringResource(R.string.upload_nothing_waiting)
         status.waiting > 0 -> pluralStringResource(R.plurals.upload_not_uploaded, status.waiting, status.waiting)
