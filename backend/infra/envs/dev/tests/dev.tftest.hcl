@@ -255,3 +255,73 @@ run "google_client_id_placeholder" {
 
   expect_failures = [var.google_client_id]
 }
+
+run "concurrency_defaults" {
+  command = plan
+
+  assert {
+    condition     = var.api_reserved_concurrency == 10 && var.sweep_reserved_concurrency == 1
+    error_message = "Reserved concurrency must be 10 and 1 by default."
+  }
+}
+
+run "concurrency_stopped" {
+  command = plan
+
+  variables {
+    api_reserved_concurrency   = 0
+    sweep_reserved_concurrency = 0
+  }
+
+  assert {
+    condition     = var.api_reserved_concurrency == 0 && var.sweep_reserved_concurrency == 0
+    error_message = "0 must be accepted."
+  }
+}
+
+run "concurrency_null" {
+  command = plan
+
+  variables {
+    api_reserved_concurrency   = null
+    sweep_reserved_concurrency = null
+  }
+
+  assert {
+    condition     = var.api_reserved_concurrency == 10 && var.sweep_reserved_concurrency == 1
+    error_message = "A null must mean the default, not no limit."
+  }
+}
+
+run "concurrency_too_low" {
+  command = plan
+
+  variables {
+    api_reserved_concurrency   = -1
+    sweep_reserved_concurrency = -1
+  }
+
+  expect_failures = [var.api_reserved_concurrency, var.sweep_reserved_concurrency]
+}
+
+run "concurrency_too_high" {
+  command = plan
+
+  variables {
+    api_reserved_concurrency   = 101
+    sweep_reserved_concurrency = 6
+  }
+
+  expect_failures = [var.api_reserved_concurrency, var.sweep_reserved_concurrency]
+}
+
+run "concurrency_not_whole" {
+  command = plan
+
+  variables {
+    api_reserved_concurrency   = 1.5
+    sweep_reserved_concurrency = 1.5
+  }
+
+  expect_failures = [var.api_reserved_concurrency, var.sweep_reserved_concurrency]
+}

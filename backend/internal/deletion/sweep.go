@@ -6,6 +6,7 @@ package deletion
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/dodgymike/elastic-trainer/backend/internal/pgstore"
@@ -21,33 +22,36 @@ const (
 	DefaultBudget = 4 * time.Minute
 
 	inactiveMonths = 24
-	inactiveBatch  = 25
-	expiredBatch   = 500
-	maxSkew        = time.Hour
+	// accountTime bounds the deletion of one inactive account, repeats included, so that the few that use it
+	// up leave time for the others.
+	accountTime  = 25 * time.Second
+	expiredBatch = 500
+	maxSkew      = time.Hour
 )
 
 const (
 	sqlNow = `SELECT CAST(extract(epoch FROM pg_catalog.now()) AS bigint)`
-	// The same condition as pgstore's DeleteInactive.
+	// The same condition as pgstore's ListInactive.
 	sqlCountInactive = `SELECT CAST(pg_catalog.count(*) AS bigint) FROM trainer.users
 WHERE last_seen_on < CAST(CAST(:before AS text) AS date)`
 )
 
 // Store is what the sweep deletes with. *pgstore.Store implements it; give it the same clock.
 type Store interface {
-	DeleteInactive(ctx context.Context, before time.Time, limit int) (int64, error)
+	ListInactive(ctx context.Context, before time.Time, limit int) ([]string, error)
+	DeleteInactive(ctx context.Context, userID string, before time.Time) (bool, error)
 	DeleteExpired(ctx context.Context, limit int) (pgstore.Expired, error)
 }
 
 // Config makes a Sweeper. Store and DB are needed; a zero value elsewhere means the default.
 type Config struct {
-	Store         Store
-	DB            db.Querier
-	Now           func() time.Time
-	Wait          Wait
-	MaxInactive   int
-	InactiveBatch int
-	ExpiredBatch  int
+	Store        Store
+	DB           db.Querier
+	Now          func() time.Time
+	Wait         Wait
+	MaxInactive  int
+	AccountTime  time.Duration
+	ExpiredBatch int
 }
 
 // Sweeper runs the daily clean-up. Every step is safe to repeat.
@@ -64,8 +68,8 @@ func NewSweeper(c Config) *Sweeper {
 	if c.MaxInactive <= 0 {
 		c.MaxInactive = MaxInactive
 	}
-	if c.InactiveBatch <= 0 {
-		c.InactiveBatch = inactiveBatch
+	if c.AccountTime <= 0 {
+		c.AccountTime = accountTime
 	}
 	if c.ExpiredBatch <= 0 {
 		c.ExpiredBatch = expiredBatch
@@ -75,13 +79,14 @@ func NewSweeper(c Config) *Sweeper {
 
 // Report says what a run did. Every count is "at least": the work of a lost reply is not counted.
 type Report struct {
-	Found           int64 // users who looked inactive
-	Inactive        int64 // users deleted for it
-	Expired         pgstore.Expired
-	InactiveBatches int
-	ExpiredBatches  int
-	InactiveTime    time.Duration
-	ExpiredTime     time.Duration
+	Found            int64 // users who looked inactive
+	Inactive         int64 // users deleted for it
+	InactiveFailed   int64 // users whose deletion failed
+	InactiveNotTried int64 // users the run did not get to
+	Expired          pgstore.Expired
+	ExpiredBatches   int
+	InactiveTime     time.Duration
+	ExpiredTime      time.Duration
 }
 
 // Cutoff is the same UTC calendar day 24 months before today's, clamped to the month's last day.
@@ -181,29 +186,67 @@ func (s *Sweeper) inactive(ctx context.Context, today time.Time, r *Report) erro
 	if err != nil {
 		return err
 	}
-	r.Found = found
+	r.Found, r.InactiveNotTried = found, found
 	if found > int64(s.c.MaxInactive) {
 		return &Error{Part: part, Code: "TooManyInactive", kind: ErrTooMany}
 	}
-	// After a lost reply the deleted users are not counted here, but the candidates only get fewer (last
-	// seen never moves back), so no more than were found above can go.
-	for r.Inactive < int64(s.c.MaxInactive) {
-		limit := min(s.c.InactiveBatch, s.c.MaxInactive-int(r.Inactive))
-		var n int64
-		err, ended := retry(ctx, s.c.Wait, 0, func() (err error) {
-			n, err = s.c.Store.DeleteInactive(ctx, before, limit)
-			return err
-		})
-		if err != nil {
-			return fail(part, err, ended)
+	if found == 0 {
+		return nil
+	}
+	var ids []string
+	err, ended := retry(ctx, s.c.Wait, 0, func() (err error) {
+		ids, err = s.c.Store.ListInactive(ctx, before, s.c.MaxInactive)
+		return err
+	})
+	if err != nil {
+		return fail(part, err, ended)
+	}
+	// One account at a time, starting one place further on each day, so that accounts which use up the time do
+	// not hold back the same others every day. The first failure is the run's. After a lost reply the deleted
+	// user is not counted.
+	first := place(today, len(ids))
+	r.InactiveNotTried = int64(len(ids))
+	var failed error
+	for _, id := range slices.Concat(ids[first:], ids[:first]) {
+		if ctx.Err() != nil {
+			return once(failed, fail(part, nil, ctx.Err()))
 		}
-		r.Inactive += n
-		r.InactiveBatches++
-		if n < int64(limit) {
-			break
+		r.InactiveNotTried--
+		deleted, err := s.account(ctx, part, id, before)
+		if err != nil {
+			r.InactiveFailed++
+			if failed == nil {
+				failed = err
+			}
+			continue
+		}
+		if deleted {
+			r.Inactive++
 		}
 	}
-	return nil
+	return failed
+}
+
+// place is where in a list of n the run of this UTC day begins.
+func place(today time.Time, n int) int {
+	if n == 0 {
+		return 0
+	}
+	return int(today.Unix() / (24 * 60 * 60) % int64(n))
+}
+
+// account deletes one inactive account, within AccountTime.
+func (s *Sweeper) account(ctx context.Context, part, id string, before time.Time) (deleted bool, _ error) {
+	ctx, cancel := context.WithTimeout(ctx, s.c.AccountTime)
+	defer cancel()
+	err, ended := retry(ctx, s.c.Wait, 0, func() (err error) {
+		deleted, err = s.c.Store.DeleteInactive(ctx, id, before)
+		return err
+	})
+	if err != nil {
+		return false, fail(part, err, ended)
+	}
+	return deleted, nil
 }
 
 func (s *Sweeper) expired(ctx context.Context, r *Report) error {

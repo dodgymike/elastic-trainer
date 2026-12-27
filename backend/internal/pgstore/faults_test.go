@@ -61,7 +61,7 @@ var writeOps = []operation{
 	}},
 	{"DeleteUser", func(c context.Context, s *pgstore.Store) error { return s.DeleteUser(c, markerUser) }},
 	{"DeleteInactive", func(c context.Context, s *pgstore.Store) error {
-		n, err := s.DeleteInactive(c, testNow, 10)
+		n, err := s.DeleteInactive(c, markerUser, testNow)
 		return zeroOnError(n, err)
 	}},
 	{"DeleteExpired", func(c context.Context, s *pgstore.Store) error {
@@ -82,6 +82,13 @@ var allOps = append([]operation{
 	{"IsDeleted", func(c context.Context, s *pgstore.Store) error {
 		d, err := s.IsDeleted(c, markerUser)
 		return zeroOnError(d, err)
+	}},
+	{"ListInactive", func(c context.Context, s *pgstore.Store) error {
+		ids, err := s.ListInactive(c, testNow, 10)
+		if err != nil && ids != nil {
+			return errors.New("ids returned with an error")
+		}
+		return err
 	}},
 	{"ListDeletionRecords", func(c context.Context, s *pgstore.Store) error {
 		r, err := s.ListDeletionRecords(c, "", 10)
@@ -182,7 +189,7 @@ func TestAppliedButBusy(t *testing.T) {
 		},
 		"TouchLastSeen": func() error { return lost.TouchLastSeen(e.ctx, pgstore.User{ID: u.ID}) },
 		"DeleteInactive": func() error {
-			n, err := lost.DeleteInactive(e.ctx, e.now.Add(-48*time.Hour), 10)
+			n, err := lost.DeleteInactive(e.ctx, u.ID, e.now.Add(-48*time.Hour))
 			return zeroOnError(n, err)
 		},
 		"DeleteExpired": func() error {
@@ -320,9 +327,9 @@ func TestLostReplyThenRetry(t *testing.T) {
 		"DeleteInactive": {
 			run: func(l *pgstore.Store, s *subject) error {
 				e.now = e.now.Add(48 * time.Hour)
-				n, err := l.DeleteInactive(ctx, e.now, 1000)
-				if n != 0 {
-					e.t.Errorf("the repeat counted %d", n)
+				deleted, err := l.DeleteInactive(ctx, s.u.ID, e.now)
+				if deleted {
+					e.t.Error("the repeat says it deleted")
 				}
 				return err
 			},
@@ -408,6 +415,7 @@ func TestInvalidArgumentsSendNothing(t *testing.T) {
 			func() error { _, err := s.GetUser(ctx, bad); return err }(),
 			s.TouchLastSeen(ctx, pgstore.User{ID: bad}),
 			s.DeleteUser(ctx, bad),
+			func() error { _, err := s.DeleteInactive(ctx, bad, testNow); return err }(),
 			func() error { _, err := s.IsDeleted(ctx, bad); return err }(),
 			func() error { _, err := s.CreateFamily(ctx, bad, markerFamily, hourAhead); return err }(),
 			func() error { _, err := s.CreateFamily(ctx, markerUser, bad, hourAhead); return err }(),
@@ -433,7 +441,7 @@ func TestInvalidArgumentsSendNothing(t *testing.T) {
 	}
 	for _, limit := range []int{0, -1, 1001} {
 		calls = append(calls,
-			func() error { _, err := s.DeleteInactive(ctx, testNow, limit); return err }(),
+			func() error { _, err := s.ListInactive(ctx, testNow, limit); return err }(),
 			func() error { _, err := s.DeleteExpired(ctx, limit); return err }(),
 			func() error { _, err := s.ListDeletionRecords(ctx, "", limit); return err }())
 	}
@@ -442,13 +450,14 @@ func TestInvalidArgumentsSendNothing(t *testing.T) {
 			func() error { _, err := s.CreateFamily(ctx, markerUser, markerFamily, at); return err }(),
 			s.AdvanceFamily(ctx, markerUser, markerFamily, 1, at),
 			s.ConsumeNonce(ctx, pgstore.NonceHash{}, at),
-			func() error { _, err := s.DeleteInactive(ctx, at, 1); return err }(),
+			func() error { _, err := s.ListInactive(ctx, at, 1); return err }(),
+			func() error { _, err := s.DeleteInactive(ctx, markerUser, at); return err }(),
 			func() error { _, err := s.PutNew(ctx, markerUser, at, batch("a")); return err }())
 		// A broken clock sends nothing either. These take no time from it, or bring their own.
 		broken := pgstore.New(f, pgstore.WithClock(func() time.Time { return at }))
 		for _, op := range allOps {
 			switch op.name {
-			case "GetUser", "RevokeFamily", "PutNew":
+			case "GetUser", "RevokeFamily", "PutNew", "ListInactive":
 			default:
 				calls = append(calls, op.run(ctx, broken))
 			}
@@ -479,18 +488,22 @@ func TestMalformedReplies(t *testing.T) {
 	cases := map[string][][]db.Row{
 		"FindOrCreateUser": {nil, {{}}, one(int64(1), int64(1), "2030-01-01"), one("bad", int64(1), "2030-01-01"),
 			one(markerUser, "1", "2030-01-01"), one(markerUser, int64(1), "yesterday"), one(markerUser, int64(1)), {user, user}},
-		"GetUser":             {one(markerUser, nil, "2030-01-01"), {{}}, {user, user}},
-		"TouchLastSeen":       {nil, one(int64(0)), one("0", int64(0))},
-		"CreateFamily":        {nil, one(int64(1)), one("1", int64(1)), one(int64(1), "x")},
-		"GetFamily":           {one(int64(1), "false", int64(1), int64(2)), one(nil, false, int64(1), int64(2)), one(int64(1), false, int64(1))},
-		"AdvanceFamily":       {nil, one(int64(1))},
-		"MarkFamilyUsed":      {nil, one(nil, int64(1))},
-		"RevokeFamily":        {{{}}},
-		"ConsumeNonce":        {{{}}},
-		"IncrementRate":       {one("1"), one(nil)},
-		"PutNew":              {nil, one(int64(1)), one(int64(1), "{"), one("1", "[]"), one(int64(1), `["other"]`), one(int64(1), `[1]`)},
+		"GetUser":        {one(markerUser, nil, "2030-01-01"), {{}}, {user, user}},
+		"TouchLastSeen":  {nil, one(int64(0)), one("0", int64(0))},
+		"CreateFamily":   {nil, one(int64(1)), one("1", int64(1)), one(int64(1), "x")},
+		"GetFamily":      {one(int64(1), "false", int64(1), int64(2)), one(nil, false, int64(1), int64(2)), one(int64(1), false, int64(1))},
+		"AdvanceFamily":  {nil, one(int64(1))},
+		"MarkFamilyUsed": {nil, one(nil, int64(1))},
+		"RevokeFamily":   {{{}}},
+		"ConsumeNonce":   {{{}}},
+		"IncrementRate":  {one("1"), one(nil)},
+		"PutNew": {nil, one(int64(1)), one(int64(1), "{", "[]", false, nil), one("1", "[]", "[]", false, nil),
+			one(int64(1), `["other"]`, "[]", false, nil), one(int64(1), `[1]`, "[]", false, nil), one(int64(1), "[]", "[]", false),
+			one(int64(1), "[]", `["other"]`, false, nil), one(int64(1), "[]", nil, false, nil), one(int64(1), "[]", "[]", nil, nil),
+			one(int64(1), "[]", "[]", true, "1")},
 		"DeleteUser":          {{{}}},
 		"DeleteInactive":      {nil, one("1")},
+		"ListInactive":        {{{}}, one(int64(1)), one("bad"), one(nil)},
 		"DeleteExpired":       {nil, one(int64(1), int64(1), int64(1))},
 		"IsDeleted":           {nil, one(true)},
 		"ListDeletionRecords": {one(markerUser, int64(1)), one(int64(1), int64(1), int64(2))},

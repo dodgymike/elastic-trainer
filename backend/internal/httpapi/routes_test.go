@@ -53,11 +53,11 @@ func TestDeleteIsGuarded(t *testing.T) {
 		status int
 		calls  []string
 	}{
-		{"unused pair is marked first", func(f *fakes) { f.families = unused }, 204, calls(family, mark, user, rate, del)},
-		{"previous generation", func(f *fakes) { f.claims.Generation, f.families = 4, unused }, 204, calls(family, user, rate, del)},
+		{"unused pair is marked first", func(f *fakes) { f.families = unused }, 204, calls(family, mark, rate, user, del)},
+		{"previous generation", func(f *fakes) { f.claims.Generation, f.families = 4, unused }, 204, calls(family, rate, user, del)},
 		{"two generations old", func(f *fakes) { f.claims.Generation = 3 }, 401, calls(family, record)},
 		{"mark fails", func(f *fakes) { f.families, f.markErr = unused, pgstore.ErrBusy }, 503, calls(family, mark)},
-		{"over the rate limit", func(f *fakes) { f.count = 61 }, 429, calls(family, user, rate)},
+		{"over the rate limit", func(f *fakes) { f.count = 61 }, 429, calls(family, rate)},
 		{"bad token", func(f *fakes) { f.verifyErr = errMarker }, 401, nil},
 	} {
 		f := newFakes()

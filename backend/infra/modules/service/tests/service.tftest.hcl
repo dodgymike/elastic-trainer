@@ -477,8 +477,8 @@ run "defaults" {
   }
 
   assert {
-    condition     = aws_lambda_function.api.reserved_concurrent_executions == null && aws_lambda_function.sweep.reserved_concurrent_executions == null
-    error_message = "Reserved concurrency must be unset by default."
+    condition     = aws_lambda_function.api.reserved_concurrent_executions == 10 && aws_lambda_function.sweep.reserved_concurrent_executions == 1
+    error_message = "Reserved concurrency must be 10 and 1 by default."
   }
 
   assert {
@@ -706,6 +706,67 @@ run "options_set" {
     )
     error_message = "Throttle limits at the upper bound were not applied."
   }
+}
+
+run "concurrency_highest" {
+  command = plan
+
+  variables {
+    api_reserved_concurrency   = 100
+    sweep_reserved_concurrency = 5
+  }
+
+  assert {
+    condition     = aws_lambda_function.api.reserved_concurrent_executions == 100 && aws_lambda_function.sweep.reserved_concurrent_executions == 5
+    error_message = "Reserved concurrency at the upper bound was not applied."
+  }
+}
+
+run "concurrency_null" {
+  command = plan
+
+  variables {
+    api_reserved_concurrency   = null
+    sweep_reserved_concurrency = null
+  }
+
+  assert {
+    condition     = aws_lambda_function.api.reserved_concurrent_executions == 10 && aws_lambda_function.sweep.reserved_concurrent_executions == 1
+    error_message = "A null must mean the default, not no limit."
+  }
+}
+
+run "concurrency_too_low" {
+  command = plan
+
+  variables {
+    api_reserved_concurrency   = -1
+    sweep_reserved_concurrency = -1
+  }
+
+  expect_failures = [var.api_reserved_concurrency, var.sweep_reserved_concurrency]
+}
+
+run "concurrency_too_high" {
+  command = plan
+
+  variables {
+    api_reserved_concurrency   = 101
+    sweep_reserved_concurrency = 6
+  }
+
+  expect_failures = [var.api_reserved_concurrency, var.sweep_reserved_concurrency]
+}
+
+run "concurrency_not_whole" {
+  command = plan
+
+  variables {
+    api_reserved_concurrency   = 1.5
+    sweep_reserved_concurrency = 1.5
+  }
+
+  expect_failures = [var.api_reserved_concurrency, var.sweep_reserved_concurrency]
 }
 
 run "throttles_too_low" {

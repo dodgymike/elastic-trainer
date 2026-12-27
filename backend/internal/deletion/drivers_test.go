@@ -148,11 +148,12 @@ func TestThroughTheDataAPIDriver(t *testing.T) {
 	if _, found, err := NewExtra(empty).LastSeenEnd(t.Context()); found || err != nil {
 		t.Error(found, err)
 	}
+	userSeen(t, s.copy, date(2010, 1, 1))
 	later := time.Now() // the sweep reads the server's real clock, not the scene's
 	sweeper := NewSweeper(Config{Store: storeAt(copied, later), DB: copied, Now: clockAt(later)})
 	_, err := sweeper.Run(t.Context())
 	must(t, err)
-	for _, k := range []string{"now", "countInactive", "deleteInactive", "deleteExpired", "list", "newest", "lastSeen",
+	for _, k := range []string{"now", "countInactive", "listInactive", "deleteInactive", "deleteExpired", "list", "newest", "lastSeen",
 		"countFamilies", "deleteFamilies", "getUser", "deleteUser", "countMissing", "import"} {
 		if !seen[k] {
 			t.Error("not run:", k)

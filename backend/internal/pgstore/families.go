@@ -7,7 +7,7 @@ import (
 	"github.com/dodgymike/elastic-trainer/backend/internal/pgstore/db"
 )
 
-// Family is a refresh token family. Times have whole-second precision.
+// Family is a refresh token family. Times are in whole seconds.
 type Family struct {
 	UserID     string
 	ID         string
@@ -17,23 +17,59 @@ type Family struct {
 	ExpiresAt  time.Time
 }
 
+const (
+	// MaxFamilies is how many families an account keeps, the newest ones, ended ones included.
+	MaxFamilies = 20
+
+	maxFamiliesRemoved = 100 // by one CreateFamily, so that it stays quick
+)
+
 // Writers under a user lock the user's row first (FOR KEY SHARE): they wait for a deletion in progress
 // and then find no user, so the foreign key never fails.
 const (
+	// "rep" repeats a create whose family is there and "ins" makes a new one, so an id seen by this statement
+	// is never inserted. "old" picks what a new family leaves too old to keep, oldest first. Only families with
+	// MaxFamilies newer ones, by created_at, are removed, and "ins" refuses a family like that. So a create that
+	// arrives late can't bring back an id that was removed: the newer ones are there until its own expiry.
+	//
+	// "cut" skips a family that is in use at that moment instead of waiting for it, and sign-ins at the same time
+	// don't see each other. The next sign-in removes what they left. created_at has milliseconds to order them.
 	sqlCreateFamily = `WITH u AS (
     SELECT id FROM trainer.users WHERE id = CAST(:user AS text) FOR KEY SHARE
+), had AS (
+    SELECT id FROM trainer.families WHERE user_id = CAST(:user AS text) AND id = CAST(:family AS text)
+), rep AS (
+    UPDATE trainer.families AS f SET used = f.used FROM u
+    WHERE f.user_id = u.id AND f.id = CAST(:family AS text) AND NOT f.revoked AND f.generation = 1 AND NOT f.used
+        AND f.expires_at = pg_catalog.to_timestamp(CAST(:expires AS bigint))
+    RETURNING f.created_at
 ), ins AS (
     INSERT INTO trainer.families AS f (user_id, id, generation, used, created_at, expires_at)
-    SELECT u.id, CAST(:family AS text), 1, false, pg_catalog.to_timestamp(CAST(:now AS bigint)), pg_catalog.to_timestamp(CAST(:expires AS bigint)) FROM u
+    SELECT u.id, CAST(:family AS text), 1, false, pg_catalog.to_timestamp(CAST(:now_ms AS bigint) / 1000.0), pg_catalog.to_timestamp(CAST(:expires AS bigint)) FROM u
+    WHERE NOT EXISTS (SELECT 1 FROM had) AND CAST(:keep AS bigint) > (SELECT pg_catalog.count(*) FROM trainer.families AS n
+        WHERE n.user_id = CAST(:user AS text) AND n.created_at > pg_catalog.to_timestamp(CAST(:now_ms AS bigint) / 1000.0))
     ON CONFLICT (user_id, id) DO UPDATE SET used = f.used
     WHERE NOT f.revoked AND f.generation = 1 AND NOT f.used AND f.expires_at = EXCLUDED.expires_at
     RETURNING f.created_at
+), old AS (
+    SELECT o.id FROM (
+        SELECT f.id, f.created_at, pg_catalog.rank() OVER (ORDER BY f.created_at DESC) AS place
+        FROM trainer.families AS f WHERE f.user_id = CAST(:user AS text)
+    ) AS o
+    WHERE EXISTS (SELECT 1 FROM ins)
+        AND o.place + CASE WHEN o.created_at < pg_catalog.to_timestamp(CAST(:now_ms AS bigint) / 1000.0) THEN 1 ELSE 0 END > CAST(:keep AS bigint)
+    ORDER BY o.created_at, o.id LIMIT CAST(:most AS bigint)
+), cut AS (
+    SELECT user_id, id FROM trainer.families
+    WHERE user_id = CAST(:user AS text) AND id IN (SELECT old.id FROM old) FOR UPDATE SKIP LOCKED
+), del AS (
+    DELETE FROM trainer.families AS t USING cut WHERE t.user_id = cut.user_id AND t.id = cut.id
 )
 SELECT CAST((SELECT pg_catalog.count(*) FROM u) AS bigint),
-    CAST((SELECT extract(epoch FROM created_at) FROM ins) AS bigint)`
+    CAST(coalesce((SELECT pg_catalog.floor(extract(epoch FROM created_at)) FROM ins), (SELECT pg_catalog.floor(extract(epoch FROM created_at)) FROM rep)) AS bigint)`
 
 	sqlGetFamily = `SELECT CAST(generation AS bigint), CAST(used AS boolean),
-    CAST(extract(epoch FROM created_at) AS bigint), CAST(extract(epoch FROM expires_at) AS bigint)
+    CAST(pg_catalog.floor(extract(epoch FROM created_at)) AS bigint), CAST(extract(epoch FROM expires_at) AS bigint)
 FROM trainer.families
 WHERE user_id = CAST(:user AS text) AND id = CAST(:family AS text) AND NOT revoked
     AND expires_at > pg_catalog.to_timestamp(CAST(:now AS bigint))`
@@ -60,7 +96,8 @@ SELECT CAST((SELECT pg_catalog.count(*) FROM upd) AS bigint),
     CAST((SELECT pg_catalog.count(*) FROM trainer.families WHERE user_id = CAST(:user AS text) AND id = CAST(:family AS text)
         AND NOT revoked AND expires_at > pg_catalog.to_timestamp(CAST(:now AS bigint))) AS bigint)`
 
-	// The row stays, marked, until it expires, so that its id cannot be used for a new family.
+	// The row stays, marked, until it expires or MaxFamilies are newer, so that its id cannot be used for a new
+	// family.
 	sqlRevokeFamily = `WITH u AS (
     SELECT id FROM trainer.users WHERE id = CAST(:user AS text) FOR KEY SHARE
 )
@@ -70,8 +107,9 @@ RETURNING CAST(f.id AS text)`
 )
 
 // CreateFamily starts a family at generation 1, under the caller's family id, for a user that exists.
-// Repeating a call whose reply was lost succeeds. ErrConditionLost means the id is taken by a family
-// that is revoked, has moved on or differs.
+// It keeps the user's MaxFamilies newest and removes older ones, up to 100 in one call.
+// Repeating a call whose reply was lost succeeds, and removes nothing more. ErrConditionLost means the id is
+// taken by a family that is revoked, has moved on or differs, or that MaxFamilies are newer than this call.
 func (s *Store) CreateFamily(ctx context.Context, userID, familyID string, expiresAt time.Time) (Family, error) {
 	const op = "CreateFamily"
 	now := s.now()
@@ -79,7 +117,8 @@ func (s *Store) CreateFamily(ctx context.Context, userID, familyID string, expir
 		return Family{}, ErrInvalid
 	}
 	row, err := s.one(ctx, op, sqlCreateFamily, db.Args{
-		"user": userID, "family": familyID, "now": now.Unix(), "expires": expiresAt.Unix(),
+		"user": userID, "family": familyID, "now_ms": now.UnixMilli(), "expires": expiresAt.Unix(),
+		"keep": int64(MaxFamilies), "most": int64(maxFamiliesRemoved),
 	})
 	if err != nil {
 		return Family{}, err

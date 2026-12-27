@@ -69,6 +69,8 @@ const (
 	ReasonInvalidExercise       Reason = "invalid_exercise"
 	ReasonFinishedBeforeStarted Reason = "finished_before_started"
 	ReasonInFuture              Reason = "in_future"
+	// ReasonStorageFull is a valid result that no longer fits in the account.
+	ReasonStorageFull Reason = "storage_full"
 )
 
 // Batch is a parsed request: its entries in request order.

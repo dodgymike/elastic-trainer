@@ -137,7 +137,7 @@ func everyOperation(t *testing.T, env *pgtest.Env, database db.DB) {
 		t.Fatalf("expired = %+v", expired)
 	}
 
-	if n, err := s.DeleteInactive(ctx, got.LastSeen, 10); err != nil || n != 0 {
+	if n, err := deleteInactive(ctx, s, got.LastSeen, 10); err != nil || n != 0 {
 		t.Fatalf("deleted a user seen that day: %d %v", n, err)
 	}
 	idle, err := s.FindOrCreateUser(ctx, env.GoogleKey())
@@ -146,7 +146,7 @@ func everyOperation(t *testing.T, env *pgtest.Env, database db.DB) {
 	if _, err = s.FindOrCreateUser(ctx, key); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := s.DeleteInactive(ctx, now, 10); err != nil || n != 1 {
+	if n, err := deleteInactive(ctx, s, now, 10); err != nil || n != 1 {
 		t.Fatalf("DeleteInactive = %d, %v, want 1", n, err)
 	}
 

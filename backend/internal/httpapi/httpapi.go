@@ -64,6 +64,7 @@ var (
 	errUnauthorized  = &apiError{http.StatusUnauthorized, "unauthorized", "sign in again"}
 	errAccountGone   = &apiError{http.StatusUnauthorized, "account_gone", "this account no longer exists"}
 	errMalformedJSON = &apiError{http.StatusBadRequest, "malformed_json", "the request body is not valid"}
+	errStorageFull   = &apiError{http.StatusForbidden, "storage_full", "this account cannot hold more results"}
 )
 
 // retryUnavailable is the Retry-After of every 503, in seconds.

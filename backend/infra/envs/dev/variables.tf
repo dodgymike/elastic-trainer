@@ -35,14 +35,28 @@ variable "access_logs_enabled" {
   default = false
 }
 
+# At most this many requests run at once, which bounds cost and database load. 0 stops the function
+# (see ../../README.md).
 variable "api_reserved_concurrency" {
-  type    = number
-  default = null
+  type     = number
+  default  = 10
+  nullable = false
+
+  validation {
+    condition     = var.api_reserved_concurrency >= 0 && var.api_reserved_concurrency <= 100 && floor(var.api_reserved_concurrency) == var.api_reserved_concurrency
+    error_message = "api_reserved_concurrency must be a whole number from 0 to 100."
+  }
 }
 
 variable "sweep_reserved_concurrency" {
-  type    = number
-  default = null
+  type     = number
+  default  = 1
+  nullable = false
+
+  validation {
+    condition     = var.sweep_reserved_concurrency >= 0 && var.sweep_reserved_concurrency <= 5 && floor(var.sweep_reserved_concurrency) == var.sweep_reserved_concurrency
+    error_message = "sweep_reserved_concurrency must be a whole number from 0 to 5."
+  }
 }
 
 variable "disable_execute_api_endpoint" {

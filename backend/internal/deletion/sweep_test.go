@@ -3,7 +3,10 @@ package deletion
 import (
 	"context"
 	"errors"
+	"slices"
+	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/dodgymike/elastic-trainer/backend/internal/pgstore"
@@ -228,7 +231,7 @@ func TestSweepMaximum(t *testing.T) {
 	if !errors.Is(err, ErrTooMany) || err.Error() != "deletion: inactive: TooManyInactive" {
 		t.Error(err)
 	}
-	if untimed(r) != (Report{Found: 51, Expired: pgstore.Expired{Nonces: 1}, ExpiredBatches: 1}) {
+	if untimed(r) != (Report{Found: 51, InactiveNotTried: 51, Expired: pgstore.Expired{Nonces: 1}, ExpiredBatches: 1}) {
 		t.Errorf("%+v", r)
 	}
 	if count(t, g.e, "trainer.users", nil) != 51 || g.spy.kinds()["deleteInactive"] != 0 {
@@ -239,13 +242,8 @@ func TestSweepMaximum(t *testing.T) {
 	g.spy.sent = nil
 	r, err = g.run(t.Context())
 	must(t, err)
-	if r.Found != 50 || r.Inactive != 50 || r.InactiveBatches != 2 || count(t, g.e, "trainer.users", nil) != 0 {
+	if r.Found != 50 || r.Inactive != 50 || g.spy.kinds()["deleteInactive"] != 50 || count(t, g.e, "trainer.users", nil) != 0 {
 		t.Errorf("%+v", r)
-	}
-	for _, c := range g.spy.calls("deleteInactive") {
-		if c.args["limit"] != int64(25) {
-			t.Error("inactive batch", c.args["limit"])
-		}
 	}
 	for _, c := range g.spy.calls("deleteExpired") {
 		if c.args["limit"] != int64(500) {
@@ -254,16 +252,15 @@ func TestSweepMaximum(t *testing.T) {
 	}
 }
 
-// endless is a store that always has a full batch.
+// endless is a store that always has as many inactive users as it is asked for.
 type endless struct{ limits []int }
 
-func (s *endless) DeleteInactive(_ context.Context, _ time.Time, limit int) (int64, error) {
+func (s *endless) ListInactive(_ context.Context, _ time.Time, limit int) ([]string, error) {
 	s.limits = append(s.limits, limit)
-	if len(s.limits) > 10 {
-		return 0, errors.New("too many calls")
-	}
-	return int64(limit), nil
+	return make([]string, limit), nil
 }
+
+func (s *endless) DeleteInactive(context.Context, string, time.Time) (bool, error) { return true, nil }
 
 func (s *endless) DeleteExpired(context.Context, int) (pgstore.Expired, error) {
 	return pgstore.Expired{}, nil
@@ -273,30 +270,145 @@ func TestSweepNeverDeletesMoreThanTheMaximum(t *testing.T) {
 	parallel(t)
 	g := newRig(t)
 	s := &endless{}
-	g.c.Store, g.c.MaxInactive, g.c.InactiveBatch = s, 7, 3
+	g.c.Store, g.c.MaxInactive = s, 7
+	inactive(t, g.e, 1) // something to look for
 	r, err := g.run(t.Context())
 	must(t, err)
-	if r.Inactive != 7 || len(s.limits) != 3 || s.limits[0] != 3 || s.limits[1] != 3 || s.limits[2] != 1 {
+	if r.Inactive != 7 || len(s.limits) != 1 || s.limits[0] != 7 {
 		t.Errorf("%+v, limits %v", r, s.limits)
 	}
 }
 
-func TestSweepInactiveBatches(t *testing.T) {
+// The account unused longest cannot be deleted: the others still go, the expired rows too, and the run fails.
+func TestSweepGoesOnPastAFailingAccount(t *testing.T) {
 	parallel(t)
-	g := newRig(t)
-	empty := dump(t, g.e)
-	for _, c := range []struct{ users, batch, batches int }{
-		{0, 2, 1}, {1, 2, 1}, {2, 2, 2}, {3, 2, 2}, {4, 2, 3}, {5, 1, 6},
+	const accounts = 6
+	for name, c := range map[string]struct {
+		fail    func(context.Context, sent) error
+		failing int
+		message string
+	}{
+		"refused":       {on("deleteInactive", permanent()), 1, "deletion: inactive: 42501 (request req-1)"},
+		"two refused":   {on("deleteInactive", permanent()), 2, "deletion: inactive: 42501 (request req-1)"},
+		"always busy":   {on("deleteInactive", busyErr()), 1, "deletion: inactive: DatabaseResumingException"},
+		"never answers": {hang("deleteInactive"), 1, "deletion: inactive: OutOfTime"},
 	} {
-		load(t, g.e, empty)
-		inactive(t, g.e, c.users)
-		g.c.InactiveBatch = c.batch
-		r, err := g.run(t.Context())
-		must(t, err)
-		if r.Inactive != int64(c.users) || r.Found != int64(c.users) || r.InactiveBatches != c.batches ||
-			count(t, g.e, "trainer.users", nil) != 0 {
-			t.Errorf("%d users by %d: %+v", c.users, c.batch, r)
+		t.Run(name, func(t *testing.T) {
+			g := newRig(t)
+			bad := map[any]bool{}
+			for i := range accounts {
+				u := userSeen(t, g.e, longGone.AddDate(0, 0, i))
+				if i < c.failing {
+					bad[u.ID] = true
+				}
+			}
+			expire(t, g.e, "nonces", "", 1)
+			g.c.AccountTime = 20 * time.Second
+			if name == "never answers" || name == "always busy" {
+				g.c.AccountTime = 300 * time.Millisecond
+			}
+			g.spy.before = func(ctx context.Context, s sent) error {
+				if bad[s.args["user"]] {
+					return c.fail(ctx, s)
+				}
+				return nil
+			}
+			r, err := g.run(t.Context())
+			if err == nil || !strings.HasPrefix(err.Error(), c.message) || strings.Contains(err.Error(), "\n") {
+				t.Errorf("%v", err)
+			}
+			if r.Found != accounts || r.Inactive != accounts-int64(c.failing) || r.InactiveFailed != int64(c.failing) || r.InactiveNotTried != 0 || r.Expired.Nonces != 1 {
+				t.Errorf("%+v", r)
+			}
+			if left := count(t, g.e, "trainer.users", nil); left != int64(c.failing) {
+				t.Errorf("%d accounts left", left)
+			}
+			// The next run, with nothing wrong, finishes the work.
+			g.spy.before = nil
+			r, err = g.run(t.Context())
+			must(t, err)
+			if r.Inactive != int64(c.failing) || r.InactiveFailed != 0 || count(t, g.e, "trainer.users", nil) != 0 {
+				t.Errorf("the next run: %+v", r)
+			}
+		})
+	}
+}
+
+// listed is a store and a database in memory: its inactive accounts, of which some never answer.
+type listed struct {
+	ids  []string
+	hang map[string]bool
+}
+
+func (l *listed) ListInactive(context.Context, time.Time, int) ([]string, error) {
+	return slices.Clone(l.ids), nil
+}
+
+func (l *listed) DeleteInactive(ctx context.Context, id string, _ time.Time) (bool, error) {
+	if l.hang[id] {
+		<-ctx.Done()
+		return false, ctx.Err()
+	}
+	l.ids = slices.DeleteFunc(l.ids, func(have string) bool { return have == id })
+	return true, nil
+}
+
+func (l *listed) DeleteExpired(context.Context, int) (pgstore.Expired, error) {
+	return pgstore.Expired{}, nil
+}
+
+func (l *listed) Query(_ context.Context, sql string, _ db.Args) ([]db.Row, error) {
+	if sql == sqlNow {
+		return []db.Row{{time.Now().Unix()}}, nil
+	}
+	return []db.Row{{int64(len(l.ids))}}, nil
+}
+
+// With five accounts that never answer first in the list, more than a run has time for, the others are deleted
+// within a few daily runs, whatever day the first run is on. The time is simulated.
+func TestSweepReachesEveryAccountWithinDays(t *testing.T) {
+	for wait := range 8 {
+		synctest.Test(t, func(t *testing.T) {
+			l := &listed{hang: map[string]bool{"h1": true, "h2": true, "h3": true, "h4": true, "h5": true},
+				ids: []string{"h1", "h2", "h3", "h4", "h5", "a", "b", "c"}}
+			time.Sleep(time.Duration(wait) * 24 * time.Hour)
+			notTried := false
+			for range 3 {
+				before := int64(len(l.ids))
+				r, err := NewSweeper(Config{Store: l, DB: l}).Run(t.Context())
+				if err == nil {
+					t.Error("the run did not fail")
+				}
+				if r.Found != before || r.Inactive+r.InactiveFailed+r.InactiveNotTried != before ||
+					before-r.Inactive != int64(len(l.ids)) {
+					t.Errorf("%d accounts, %d left: %+v", before, len(l.ids), r)
+				}
+				notTried = notTried || r.InactiveNotTried > 0
+				time.Sleep(24 * time.Hour)
+			}
+			if len(l.ids) != 5 {
+				t.Errorf("first run on day %d: %v left", wait, l.ids)
+			}
+			if wait == 3 && !notTried { // the day that starts at the first of the five
+				t.Error("every account was tried, so the time was not used up")
+			}
+		})
+	}
+}
+
+func TestSweepStartsOnePlaceFurtherEachDay(t *testing.T) {
+	day := date(2030, 6, 15)
+	seen := map[int]bool{}
+	for i := range 8 {
+		at := day.AddDate(0, 0, i)
+		first := place(at, 8)
+		if first != place(at.Add(24*time.Hour-time.Second), 8) || first != (place(day, 8)+i)%8 {
+			t.Errorf("day %d starts at %d", i, first)
 		}
+		seen[first] = true
+	}
+	if len(seen) != 8 || place(day, 1) != 0 || place(day, 0) != 0 {
+		t.Error(seen)
 	}
 }
 
@@ -374,7 +486,7 @@ func TestSweepLeavesLiveRowsAlone(t *testing.T) {
 	before := dump(t, g.e)
 	r, err := g.run(t.Context())
 	must(t, err)
-	if untimed(r) != (Report{InactiveBatches: 1, ExpiredBatches: 1}) {
+	if untimed(r) != (Report{ExpiredBatches: 1}) {
 		t.Errorf("%+v", r)
 	}
 	unchanged(t, "live rows", before, dump(t, g.e))
@@ -441,7 +553,7 @@ func manyDue(t *testing.T, e *pgtest.Env) {
 	expire(t, e, "families", u.ID, 5)
 }
 
-func smallBatches(g *sweepRig) { g.c.InactiveBatch, g.c.ExpiredBatch = 2, 2 }
+func smallBatches(g *sweepRig) { g.c.ExpiredBatch = 2 }
 
 // cleanEnd is the database after a run with no failures.
 func cleanEnd(t *testing.T, g *sweepRig, start snapshot) snapshot {
@@ -471,11 +583,12 @@ func TestSweepRecoversWhenEveryCallIsBusyAtFirst(t *testing.T) {
 	}
 	r, err := g.run(t.Context())
 	must(t, err)
-	if r.Inactive != 5 || r.Found != 5 || r.Expired.Families != 5 || r.InactiveBatches != 3 || r.ExpiredBatches != 3 {
+	if r.Inactive != 5 || r.Found != 5 || r.Expired.Families != 5 || r.ExpiredBatches != 3 {
 		t.Errorf("%+v", r)
 	}
-	// Eight calls, each busy once, so each wait is the first of the schedule.
-	if g.w.seconds() != "1 1 1 1 1 1 1 1" {
+	// Eleven calls (clock, count, list, five users, three batches), each busy once, so each wait is the first
+	// of the schedule.
+	if g.w.seconds() != "1 1 1 1 1 1 1 1 1 1 1" {
 		t.Error("waits", g.w.seconds())
 	}
 	unchanged(t, "after busy calls", end, dump(t, g.e))
@@ -487,11 +600,11 @@ type bareBusy struct {
 	inactive, expired int
 }
 
-func (s *bareBusy) DeleteInactive(ctx context.Context, before time.Time, limit int) (int64, error) {
+func (s *bareBusy) DeleteInactive(ctx context.Context, id string, before time.Time) (bool, error) {
 	if s.inactive++; s.inactive == 1 {
-		return 0, pgstore.ErrBusy
+		return false, pgstore.ErrBusy
 	}
-	return s.Store.DeleteInactive(ctx, before, limit)
+	return s.Store.DeleteInactive(ctx, id, before)
 }
 
 func (s *bareBusy) DeleteExpired(ctx context.Context, limit int) (pgstore.Expired, error) {
@@ -523,6 +636,7 @@ func TestSweepBusyForever(t *testing.T) {
 	}{
 		{"now", "deletion: clock: " + gaveUp, 0, 0},
 		{"countInactive", "deletion: inactive: " + gaveUp, 0, 1},
+		{"listInactive", "deletion: inactive: " + gaveUp, 0, 1},
 		{"deleteInactive", "deletion: inactive: " + gaveUp, 0, 1},
 		{"deleteExpired", "deletion: expired: " + gaveUp, 1, 0},
 	} {
@@ -551,6 +665,7 @@ func TestSweepPermanentFailure(t *testing.T) {
 	}{
 		{"now", "clock", 0, 0},
 		{"countInactive", "inactive", 0, 1},
+		{"listInactive", "inactive", 0, 1},
 		{"deleteInactive", "inactive", 0, 1},
 		{"deleteExpired", "expired", 1, 0},
 	} {
@@ -590,8 +705,8 @@ func TestSweepBothPartsFail(t *testing.T) {
 // loud is an error whose text must never be passed on.
 type loud struct{ endless }
 
-func (*loud) DeleteInactive(context.Context, time.Time, int) (int64, error) {
-	return 0, errors.New("MARKERtext")
+func (*loud) DeleteInactive(context.Context, string, time.Time) (bool, error) {
+	return false, errors.New("MARKERtext")
 }
 
 func (*loud) DeleteExpired(context.Context, int) (pgstore.Expired, error) {
@@ -602,6 +717,7 @@ func TestSweepErrorsCarryNoForeignText(t *testing.T) {
 	parallel(t)
 	g := newRig(t)
 	g.c.Store = &loud{}
+	inactive(t, g.e, 1)
 	_, err := g.run(t.Context())
 	if err == nil || err.Error() != "deletion: inactive: Failed\ndeletion: expired: Invalid" {
 		t.Error(err)
@@ -624,7 +740,7 @@ func (f fixedReply) Query(context.Context, string, db.Args) ([]db.Row, error) { 
 // A reply lost after the commit: the retry is safe, and the lost work is not counted.
 func TestSweepLostReply(t *testing.T) {
 	parallel(t)
-	for _, statement := range []string{"now", "countInactive", "deleteInactive", "deleteExpired"} {
+	for _, statement := range []string{"now", "countInactive", "listInactive", "deleteInactive", "deleteExpired"} {
 		g := newRig(t)
 		manyDue(t, g.e)
 		start := dump(t, g.e)
@@ -642,7 +758,7 @@ func TestSweepLostReply(t *testing.T) {
 		must(t, err)
 		wantInactive, wantExpired := int64(5), int64(5)
 		if statement == "deleteInactive" {
-			wantInactive = 3
+			wantInactive = 4
 		}
 		if statement == "deleteExpired" {
 			wantExpired = 3
@@ -679,8 +795,11 @@ func TestSweepSharesTheTime(t *testing.T) {
 		must(t, err)
 		for _, s := range g.spy.sent {
 			want := c.whole
-			if s.kind == "countInactive" || s.kind == "deleteInactive" {
+			switch s.kind {
+			case "countInactive", "listInactive":
 				want = c.whole / 2
+			case "deleteInactive":
+				want = accountTime
 			}
 			if !near(s.deadline, start, want) {
 				t.Errorf("%s of %v has %v", s.kind, c.whole, s.deadline.Sub(start))
@@ -708,6 +827,7 @@ func TestSweepDeadlineDuringEachPart(t *testing.T) {
 	}{
 		{"now", "clock", 0, 0},
 		{"countInactive", "inactive", 0, 1},
+		{"listInactive", "inactive", 0, 1},
 		{"deleteInactive", "inactive", 0, 1},
 		{"deleteExpired", "expired", 1, 0},
 	} {
@@ -745,7 +865,7 @@ func TestSweepOutOfTimeBetweenBatches(t *testing.T) {
 		return nil
 	}
 	r, err := g.run(ctx)
-	if !errors.Is(err, context.Canceled) || r.Inactive != 2 || r.Expired.Families != 0 {
+	if !errors.Is(err, context.Canceled) || r.Inactive != 1 || r.Expired.Families != 0 {
 		t.Errorf("%+v, %v", r, err)
 	}
 	if err.Error() != "deletion: inactive: Canceled\ndeletion: expired: Canceled" {

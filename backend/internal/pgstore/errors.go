@@ -2,6 +2,7 @@ package pgstore
 
 import (
 	"errors"
+	"time"
 
 	"github.com/dodgymike/elastic-trainer/backend/internal/pgstore/db"
 )
@@ -19,6 +20,19 @@ var (
 	// ErrInvalid means an argument was refused before any request was made.
 	ErrInvalid = errors.New("pgstore: invalid argument")
 )
+
+// FullError means the account holds as many results as it may. IDs, in the order given, are the results that
+// were not stored; every other result of the call is. The text holds no id.
+type FullError struct{ IDs []string }
+
+func (*FullError) Error() string { return "pgstore: the account is full" }
+
+// DailyLimitError means the results would exceed the account's daily limit, so none was written.
+type DailyLimitError struct {
+	RetryAfter time.Duration // whole seconds, from 1 second to 24 hours
+}
+
+func (*DailyLimitError) Error() string { return "pgstore: daily limit reached" }
 
 // Error is a failed request, whose outcome is unknown. errors.Is(err, ErrBusy) is true if it is worth
 // trying again later.

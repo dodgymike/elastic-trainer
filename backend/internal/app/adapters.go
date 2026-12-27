@@ -108,5 +108,11 @@ func (s resultStore) PutNew(ctx context.Context, userID string, receivedAt time.
 	if errors.Is(err, pgstore.ErrUserNotActive) {
 		return nil, results.ErrUserNotActive
 	}
+	if full, ok := errors.AsType[*pgstore.FullError](err); ok {
+		return nil, &results.FullError{IDs: full.IDs}
+	}
+	if late, ok := errors.AsType[*pgstore.DailyLimitError](err); ok {
+		return nil, &results.DailyLimitError{RetryAfter: late.RetryAfter}
+	}
 	return existing, err
 }

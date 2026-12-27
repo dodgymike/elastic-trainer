@@ -7,7 +7,7 @@ alarm_email      = "owner@example.com"
 db_cluster_arn   = "REPLACE_WITH_DB_CLUSTER_ARN"
 
 # access_logs_enabled          = false
-# A limit caps cost and database load; without one, a function can use all of the account's concurrency.
+# How many of each function may run at once. These are the defaults; 0 stops the function.
 # api_reserved_concurrency     = 10
 # sweep_reserved_concurrency   = 1
 # disable_execute_api_endpoint = false

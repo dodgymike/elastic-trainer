@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dodgymike/elastic-trainer/backend/internal/pgstore"
 	"github.com/dodgymike/elastic-trainer/backend/internal/pgstore/db"
 )
 
@@ -328,6 +329,96 @@ func TestIdenticalUploadAgain(t *testing.T) {
 	if got := rows(); !slices.Equal(got, stored) {
 		t.Errorf("a second later: rows %v, were %v", got, stored)
 	}
+}
+
+// fill stores n more results for a user, received at at.
+func (l *local) fill(userID, prefix string, n int, at time.Time) {
+	l.t.Helper()
+	l.storage.query(fmt.Sprintf(`INSERT INTO trainer.results SELECT '%s', '%s' || g, 's', 'p', 0, 0, 0, false,
+		jsonb_build_array(), to_timestamp(%d) FROM generate_series(1, %d) AS g`, userID, prefix, at.Unix(), n))
+}
+
+// Uploads around both limits, through every layer.
+func TestUploadsAtTheLimits(t *testing.T) {
+	l := newLocal(t)
+	s := l.signIn("grace")
+	l.fill(s.userID, "old-", pgstore.MaxStoredResults-2, l.now.Add(-48*time.Hour))
+	if got := accepted(l.upload(s, 200, ok, "z", "y", "b", "a")); got !=
+		"[z y] [] [map[reason:storage_full resultId:b] map[reason:storage_full resultId:a]]" {
+		t.Errorf("part fits: %s", got)
+	}
+	// The reply was lost and the app sends it all again.
+	l.now = l.now.Add(time.Second)
+	if got := accepted(l.upload(s, 200, ok, "z", "y", "b", "a")); got !=
+		"[] [z y] [map[reason:storage_full resultId:b] map[reason:storage_full resultId:a]]" {
+		t.Errorf("sent again: %s", got)
+	}
+	if got := accepted(l.upload(s, 200, ok, "z", "old-1")); got != "[] [z old-1] []" {
+		t.Errorf("only repeats: %s", got)
+	}
+	l.upload(s, 403, "storage_full", "b", "a")
+
+	busy := l.signIn("heidi")
+	l.fill(busy.userID, "today-", pgstore.MaxDailyResults, l.now.Add(-time.Hour))
+	w, reply := l.post("/v1/results", busy.access, uploadBody("a"))
+	if w.Code != 429 || reply["error"] != "rate_limited" || w.Header().Get("Retry-After") != "82800" {
+		t.Errorf("daily limit: %d %s Retry-After %q", w.Code, w.Body, w.Header().Get("Retry-After"))
+	}
+	if got := accepted(l.upload(busy, 200, ok, "today-1")); got != "[] [today-1] []" {
+		t.Errorf("a repeat at the daily limit: %s", got)
+	}
+	// The daily limit does not stop the account from being deleted.
+	l.call("DELETE", "/v1/me", busy.access, "", 204, ok)
+	if left := l.storage.about(busy.userID); !slices.Equal(left, []string{"trainer.deletion_records"}) {
+		t.Errorf("left %v", left)
+	}
+}
+
+// Requests with the access token of a signed-out session are refused, and do not count for the user's others.
+func TestSignedOutRequestsAreNotCounted(t *testing.T) {
+	l := newLocal(t)
+	out, other := l.signIn("ivan"), l.signIn("ivan")
+	l.logout(out)
+	for range 65 {
+		l.upload(out, 401, unauthorized, "a")
+	}
+	if got := accepted(l.upload(other, 200, ok, "a")); got != "[a] [] []" {
+		t.Errorf("the other session: %s", got)
+	}
+	l.call("DELETE", "/v1/me", other.access, "", 204, ok)
+}
+
+// A request over the limit still counts as using its token pair, so the refresh token before it is then a reused one.
+func TestNewPairIsUsedOverTheLimit(t *testing.T) {
+	l := newLocal(t)
+	var all []session
+	first := l.signIn("judy")
+	second := l.refresh(first, &all)
+	for range 60 {
+		l.upload(first, 200, ok)
+	}
+	l.upload(second, 429, "rate_limited")
+	l.refused(first, unauthorized)
+	l.refused(second, unauthorized)
+	l.now = l.now.Add(time.Minute)
+	l.upload(second, 401, unauthorized)
+}
+
+// An account keeps its newest sign-ins. The one before them is signed out: 401 for its requests and refresh, and
+// its logout answers as ever.
+func TestOldestSignInEnds(t *testing.T) {
+	l := newLocal(t)
+	var all []session
+	for range pgstore.MaxFamilies + 1 {
+		l.now = l.now.Add(time.Second)
+		all = append(all, l.signIn("karl"))
+	}
+	l.upload(all[0], 401, unauthorized, "a")
+	l.call("DELETE", "/v1/me", all[0].access, "", 401, unauthorized)
+	l.refused(all[0], unauthorized)
+	l.logout(all[0])
+	l.refresh(all[1], &all)
+	l.upload(all[2], 200, ok, "a")
 }
 
 // vanishing deletes the user just before their new token family is written.

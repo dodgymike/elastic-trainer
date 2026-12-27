@@ -210,6 +210,8 @@ func kind(sql string) string {
 	case sql == sqlLastSeen:
 		return "lastSeen"
 	case strings.Contains(sql, "ORDER BY last_seen_on"):
+		return "listInactive"
+	case strings.Contains(sql, "last_seen_on") && strings.Contains(sql, "DELETE FROM trainer.users"):
 		return "deleteInactive"
 	case strings.Contains(sql, "DELETE FROM trainer.nonces"):
 		return "deleteExpired"

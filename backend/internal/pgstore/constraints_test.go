@@ -346,7 +346,7 @@ func TestEdgeTimesAndGenerations(t *testing.T) {
 		for _, at := range []time.Time{first, last} {
 			_, err = e.s.PutNew(e.ctx, u.ID, at, batch(fmt.Sprint("t", at.Unix())))
 			want(t, err, nil)
-			_, err = e.s.DeleteInactive(e.ctx, at, 1000)
+			_, err = deleteInactive(e.ctx, e.s, at, 1000)
 			want(t, err, nil)
 		}
 		want(t, e.s.ConsumeNonce(e.ctx, pgstore.NonceHash{byte(i)}, last), nil) // stored into the year 3000

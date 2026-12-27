@@ -113,10 +113,10 @@ func restoreScene(t *testing.T) (*sides, history) {
 	after := point.Add(time.Hour)
 	must(t, storeAt(s.live.App, after).RevokeFamily(t.Context(), h.revoked.ID, revoked))
 	// idle had not yet gone 24 months at the restore point; it goes by the sweep's condition here.
-	n, err := storeAt(s.live.App, after).DeleteInactive(t.Context(), date(2028, 6, 2), 10)
+	deleted, err := storeAt(s.live.App, after).DeleteInactive(t.Context(), h.idle.ID, date(2028, 6, 2))
 	must(t, err)
-	if n != 1 {
-		t.Fatal(n, "inactive")
+	if !deleted {
+		t.Fatal("the idle account stays")
 	}
 	for _, id := range []string{h.leaver.ID, h.again.ID, h.failing.ID} {
 		must(t, storeAt(s.live.App, after).DeleteUser(t.Context(), id))

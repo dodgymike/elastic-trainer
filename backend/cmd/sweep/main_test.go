@@ -74,7 +74,7 @@ func work(t *testing.T, e *pgtest.Env) (id, key string) {
 }
 
 var fields = []string{"expiredBatches", "expiredDeletionRecords", "expiredFamilies", "expiredMs", "expiredNonces",
-	"expiredRateCounters", "found", "inactive", "inactiveBatches", "inactiveMs", "level", "msg", "reason", "time"}
+	"expiredRateCounters", "found", "inactive", "inactiveFailed", "inactiveMs", "inactiveNotTried", "level", "msg", "reason", "time"}
 
 func TestHandlerLogsOneLine(t *testing.T) {
 	e := pgtest.New(t)
@@ -99,7 +99,7 @@ func TestHandlerLogsOneLine(t *testing.T) {
 	}
 	for name, want := range map[string]any{"msg": "sweep", "level": "INFO", "reason": "ok", "found": 1.0, "inactive": 1.0,
 		"expiredNonces": 1.0, "expiredFamilies": 0.0, "expiredRateCounters": 0.0, "expiredDeletionRecords": 0.0,
-		"inactiveBatches": 1.0, "expiredBatches": 1.0, "inactiveMs": 3000.0, "expiredMs": 5000.0} {
+		"inactiveFailed": 0.0, "inactiveNotTried": 0.0, "expiredBatches": 1.0, "inactiveMs": 3000.0, "expiredMs": 5000.0} {
 		if line[name] != want {
 			t.Errorf("%s = %v, want %v", name, line[name], want)
 		}
@@ -136,6 +136,23 @@ func TestHandlerFailureIsReturnedAndSafe(t *testing.T) {
 	line, _, err = invoke(t, t.Context(), sweeperOn(e.App, func() time.Time { return time.Now().Add(48 * time.Hour) }))
 	if !errors.Is(err, deletion.ErrClockSkew) || line["reason"] != "deletion: clock: ClockSkew" || line["level"] != "ERROR" {
 		t.Error(line, err)
+	}
+}
+
+// One account that cannot be deleted fails the invocation, whatever else was done.
+func TestHandlerFailsForOneAccount(t *testing.T) {
+	e := pgtest.New(t)
+	id, _ := work(t, e)
+	s := &spy{DB: e.App, before: func(sql string) error {
+		if strings.Contains(sql, "DELETE FROM trainer.users") {
+			return db.NewError("42501", "req-1", false, nil)
+		}
+		return nil
+	}}
+	line, text, err := invoke(t, t.Context(), sweeperOn(s, time.Now))
+	if err == nil || line["level"] != "ERROR" || line["inactiveFailed"] != 1.0 || line["inactiveNotTried"] != 0.0 || line["inactive"] != 0.0 ||
+		line["expiredNonces"] != 1.0 || strings.Contains(text, id) {
+		t.Error(err, line)
 	}
 }
 

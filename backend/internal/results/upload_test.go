@@ -14,6 +14,7 @@ import (
 type fakeStore struct {
 	t       *testing.T
 	stored  map[string]Result
+	max     int     // most results stored; 0 means no limit
 	perCall int     // most existing ids reported per call; 0 means all
 	errs    []error // errs[i] fails call i
 	unknown []string
@@ -65,8 +66,16 @@ func (s *fakeStore) PutNew(_ context.Context, userID string, receivedAt time.Tim
 		}
 		return existing, nil
 	}
+	var unfit []string
 	for _, r := range results {
+		if s.max > 0 && len(s.stored) >= s.max {
+			unfit = append(unfit, r.ResultID)
+			continue
+		}
 		s.stored[r.ResultID] = r
+	}
+	if unfit != nil {
+		return nil, &FullError{unfit}
 	}
 	return nil, nil
 }
@@ -142,6 +151,62 @@ func TestUploadMixedOverSeveralRounds(t *testing.T) {
 	}
 	if !slices.Equal(sizes, []int{6, 5, 4, 3}) || len(s.stored) != 6 {
 		t.Errorf("call sizes %v, %d stored", sizes, len(s.stored))
+	}
+}
+
+func TestUploadToAFullAccount(t *testing.T) {
+	rejected := Batch{{Rejection: &Rejection{ResultID: "bad", Reason: ReasonInFuture}}}
+	for _, c := range []struct {
+		name  string
+		max   int
+		batch Batch
+		want  string // "" means ErrStorageFull
+	}{
+		{"exactly fits", 4, valid("a", "b"), `{"accepted":["a","b"],"duplicate":[],"rejected":[]}`},
+		{"one too many", 3, valid("b", "a"),
+			`{"accepted":["b"],"duplicate":[],"rejected":[{"resultId":"a","reason":"storage_full"}]}`},
+		{"with a rejected one, in the order sent", 3, slices.Concat(valid("b", "a"), rejected, valid("c", "old1")),
+			`{"accepted":["b"],"duplicate":["old1"],"rejected":[{"resultId":"a","reason":"storage_full"},` +
+				`{"resultId":"bad","reason":"in_future"},{"resultId":"c","reason":"storage_full"}]}`},
+		{"full, all stored before", 2, valid("old2", "old1"), `{"accepted":[],"duplicate":["old2","old1"],"rejected":[]}`},
+		{"full, one stored before", 2, valid("a", "old1"),
+			`{"accepted":[],"duplicate":["old1"],"rejected":[{"resultId":"a","reason":"storage_full"}]}`},
+		// The app forgets a duplicate, so a repeat of a result that is not stored must not be called one.
+		{"repeat of one that does not fit", 3, valid("b", "a", "a", "b"),
+			`{"accepted":["b"],"duplicate":["b"],"rejected":[{"resultId":"a","reason":"storage_full"},{"resultId":"a","reason":"storage_full"}]}`},
+		{"full, all new", 2, valid("a", "b", "a"), ""},
+		{"full, all new or rejected", 2, slices.Concat(rejected, valid("a")), ""},
+		{"full, nothing valid", 2, rejected, `{"accepted":[],"duplicate":[],"rejected":[{"resultId":"bad","reason":"in_future"}]}`},
+	} {
+		s := newFakeStore(t, "old1", "old2")
+		s.max = c.max
+		resp, err := upload(t, s, c.batch)
+		if c.want == "" {
+			if !errors.Is(err, ErrStorageFull) || mustJSON(t, resp) != mustJSON(t, Response{}) {
+				t.Errorf("%s: %s, %v", c.name, mustJSON(t, resp), err)
+			}
+		} else if err != nil || mustJSON(t, resp) != c.want {
+			t.Errorf("%s: %s, %v", c.name, mustJSON(t, resp), err)
+		}
+	}
+	// A store that names a result it was not given, or none, is broken.
+	for _, ids := range [][]string{{"zz"}, {"a", "zz"}, nil} {
+		s := newFakeStore(t)
+		s.errs = []error{&FullError{ids}}
+		if _, err := upload(t, s, valid("a", "b")); err == nil || errors.Is(err, ErrStorageFull) {
+			t.Errorf("%v: %v", ids, err)
+		}
+	}
+}
+
+func TestUploadOverTheDailyLimit(t *testing.T) {
+	for _, errs := range [][]error{{&DailyLimitError{time.Hour}}, {nil, fmt.Errorf("x: %w", &DailyLimitError{time.Hour})}} {
+		s := newFakeStore(t, "old")
+		s.errs = errs
+		resp, err := upload(t, s, valid("old", "new"))
+		if late, ok := err.(*DailyLimitError); !ok || late.RetryAfter != time.Hour || resp.Rejected != nil {
+			t.Errorf("%+v, %v", resp, err)
+		}
 	}
 }
 

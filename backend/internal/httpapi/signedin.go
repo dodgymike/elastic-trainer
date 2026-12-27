@@ -62,11 +62,7 @@ func (a *api) signedIn(next userHandler) handlerFunc {
 			}
 		}
 
-		user, err := accounts.GetUser(ctx, userID)
-		if err := a.lookupError(ctx, userID, err); err != nil {
-			return response{}, err
-		}
-
+		// Counted once the session is known to be good and its pair marked, and before anything else is read.
 		count, err := accounts.IncrementRate(ctx, userID)
 		if err := a.lookupError(ctx, userID, err); err != nil {
 			return response{}, err
@@ -74,6 +70,11 @@ func (a *api) signedIn(next userHandler) handlerFunc {
 		if count > requestsPerMinute {
 			now := a.services.Clock()
 			return response{}, rateLimited(now.Truncate(time.Minute).Add(time.Minute).Sub(now))
+		}
+
+		user, err := accounts.GetUser(ctx, userID)
+		if err := a.lookupError(ctx, userID, err); err != nil {
+			return response{}, err
 		}
 		return next(r, user)
 	}

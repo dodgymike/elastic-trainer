@@ -31,7 +31,7 @@ var errMarker = errors.New("MARKER-arbitrary")
 func calls(c ...string) []string { return c }
 
 func TestSignedIn(t *testing.T) {
-	ok := calls(family, user, rate, touch, handled)
+	ok := calls(family, rate, user, touch, handled)
 	fams := func(r ...familyReply) []familyReply { return r }
 	users := func(r ...userReply) []userReply { return r }
 	missing := users(userReply{err: pgstore.ErrNotFound})
@@ -57,7 +57,7 @@ func TestSignedIn(t *testing.T) {
 	}{
 		{name: "current and used", status: 204, calls: ok},
 		{name: "current and unused is marked first", set: func(f *fakes) { f.families = unused },
-			status: 204, calls: calls(family, mark, user, rate, touch, handled)},
+			status: 204, calls: calls(family, mark, rate, user, touch, handled)},
 		{name: "previous generation, new pair unused", set: gen(4), status: 204, calls: ok},
 		{name: "previous generation, new pair used", set: func(f *fakes) { f.claims.Generation = 4 }, status: 204, calls: ok},
 		{name: "two generations behind", set: gen(3), status: 401, body: bodyUnauthorized, calls: calls(family, record)},
@@ -89,9 +89,9 @@ func TestSignedIn(t *testing.T) {
 			status: 503, body: bodyUnavailable, calls: calls(family, mark), cause: "unknown"},
 
 		{name: "lost, now used", set: lost(familyReply{generation: 5, used: true}),
-			status: 204, calls: calls(family, mark, family, user, rate, touch, handled)},
+			status: 204, calls: calls(family, mark, family, rate, user, touch, handled)},
 		{name: "lost, now previous", set: lost(familyReply{generation: 6}),
-			status: 204, calls: calls(family, mark, family, user, rate, touch, handled)},
+			status: 204, calls: calls(family, mark, family, rate, user, touch, handled)},
 		{name: "lost, now two behind", set: lost(familyReply{generation: 7}),
 			status: 401, body: bodyUnauthorized, calls: calls(family, mark, family, record)},
 		{name: "lost, now behind the token", set: lost(familyReply{generation: 4}),
@@ -106,29 +106,35 @@ func TestSignedIn(t *testing.T) {
 			status: 503, body: bodyUnavailable, calls: calls(family, mark, family), cause: "pgstore: condition lost"},
 
 		{name: "profile missing, no record", set: func(f *fakes) { f.users = missing },
-			status: 401, body: bodyUnauthorized, calls: calls(family, user, record)},
+			status: 401, body: bodyUnauthorized, calls: calls(family, rate, user, record)},
 		{name: "profile missing, record", set: func(f *fakes) { f.users, f.deleted = missing, true },
-			status: 401, body: bodyGone, calls: calls(family, user, record)},
+			status: 401, body: bodyGone, calls: calls(family, rate, user, record)},
 		{name: "profile missing, record check fails", set: func(f *fakes) { f.users, f.recordErr = missing, errMarker },
-			status: 503, body: bodyUnavailable, calls: calls(family, user, record), cause: "unknown"},
+			status: 503, body: bodyUnavailable, calls: calls(family, rate, user, record), cause: "unknown"},
 		{name: "user read fails", set: func(f *fakes) { f.users = users(userReply{err: errMarker}) },
-			status: 503, body: bodyUnavailable, calls: calls(family, user), cause: "unknown"},
+			status: 503, body: bodyUnavailable, calls: calls(family, rate, user), cause: "unknown"},
 
 		{name: "rate count fails", set: func(f *fakes) { f.rateErr = &pgstore.Error{Op: "IncrementRate", Code: "Boom"} },
-			status: 503, body: bodyUnavailable, calls: calls(family, user, rate), cause: "pgstore: IncrementRate: Boom"},
+			status: 503, body: bodyUnavailable, calls: calls(family, rate), cause: "pgstore: IncrementRate: Boom"},
 		{name: "rate finds no user, record", set: func(f *fakes) { f.rateErr, f.deleted = pgstore.ErrNotFound, true },
-			status: 401, body: bodyGone, calls: calls(family, user, rate, record)},
+			status: 401, body: bodyGone, calls: calls(family, rate, record)},
 		{name: "rate finds no user, no record", set: func(f *fakes) { f.rateErr = pgstore.ErrNotFound },
-			status: 401, body: bodyUnauthorized, calls: calls(family, user, rate, record)},
+			status: 401, body: bodyUnauthorized, calls: calls(family, rate, record)},
 		{name: "request 60", set: func(f *fakes) { f.count = 60 }, status: 204, calls: ok},
-		{name: "request 61", set: func(f *fakes) { f.count = 61 }, status: 429, body: bodyRateLimited, calls: calls(family, user, rate)},
+		{name: "request 61", set: func(f *fakes) { f.count = 61 }, status: 429, body: bodyRateLimited, calls: calls(family, rate)},
+		{name: "request 61, pair unused", set: func(f *fakes) { f.count, f.families = 61, unused },
+			status: 429, body: bodyRateLimited, calls: calls(family, mark, rate)},
+		{name: "request 61, lost, now used", set: func(f *fakes) { lost(familyReply{generation: 5, used: true})(f); f.count = 61 },
+			status: 429, body: bodyRateLimited, calls: calls(family, mark, family, rate)},
+		{name: "request 61, no family", set: func(f *fakes) { f.count, f.families = 61, noFamily },
+			status: 401, body: bodyUnauthorized, calls: calls(family, record)},
 
 		{name: "touch finds nothing, record check fails", set: func(f *fakes) { f.touchErr, f.recordErr = pgstore.ErrNotFound, errMarker },
-			status: 503, body: bodyUnavailable, calls: calls(family, user, rate, touch, record), cause: "unknown"},
+			status: 503, body: bodyUnavailable, calls: calls(family, rate, user, touch, record), cause: "unknown"},
 		{name: "touch finds nothing, record", set: func(f *fakes) { f.touchErr, f.deleted = pgstore.ErrNotFound, true },
-			status: 401, body: bodyGone, calls: calls(family, user, rate, touch, record)},
+			status: 401, body: bodyGone, calls: calls(family, rate, user, touch, record)},
 		{name: "touch finds nothing, no record", set: func(f *fakes) { f.touchErr = pgstore.ErrNotFound },
-			status: 401, body: bodyUnauthorized, calls: calls(family, user, rate, touch, record)},
+			status: 401, body: bodyUnauthorized, calls: calls(family, rate, user, touch, record)},
 		{name: "touch busy does not fail the request", set: func(f *fakes) { f.touchErr = pgstore.ErrBusy }, status: 204, calls: ok},
 		{name: "touch fails does not fail the request", set: func(f *fakes) { f.touchErr = errMarker }, status: 204, calls: ok},
 	}
@@ -316,8 +322,8 @@ func TestWhichRoutesTouch(t *testing.T) {
 		status             int
 		calls              []string
 	}{
-		{"POST", "/v1/results", oneResult, 200, calls(family, user, rate, touch, "PutNew u1 1")},
-		{"DELETE", "/v1/me", "MARKER-ignored", 204, calls(family, user, rate, "DeleteUser u1")},
+		{"POST", "/v1/results", oneResult, 200, calls(family, rate, user, touch, "PutNew u1 1")},
+		{"DELETE", "/v1/me", "MARKER-ignored", 204, calls(family, rate, user, "DeleteUser u1")},
 	} {
 		f := newFakes()
 		f.hang = tc.method == "DELETE"

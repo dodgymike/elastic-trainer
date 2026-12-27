@@ -244,7 +244,7 @@ func TestRaceSignInAgainstDeleteInactive(t *testing.T) {
 		now := make([]string, users)
 		for _, err := range race(users+3, func(i int) error {
 			if i >= users {
-				_, err := e.s.DeleteInactive(e.ctx, cutoff, 1000)
+				_, err := deleteInactive(e.ctx, e.s, cutoff, 1000)
 				return err
 			}
 			u, err := e.s.FindOrCreateUser(e.ctx, keys[i])
@@ -254,7 +254,7 @@ func TestRaceSignInAgainstDeleteInactive(t *testing.T) {
 			want(t, err, nil)
 		}
 		// Whatever was skipped as locked is picked up here; nobody who signed in may be.
-		_, err := e.s.DeleteInactive(e.ctx, cutoff, 1000)
+		_, err := deleteInactive(e.ctx, e.s, cutoff, 1000)
 		want(t, err, nil)
 		for i := range users {
 			if now[i] == old[i] {
@@ -357,6 +357,8 @@ func TestRaceOverlappingUploads(t *testing.T) {
 func TestRaceUploadStreamAgainstDeleteUser(t *testing.T) {
 	e := newEnv(t)
 	e.warm()
+	// Limits out of reach: this is about the deletion.
+	s := pgstore.New(e.App, pgstore.WithClock(func() time.Time { return e.now }), pgstore.WithResultLimits(1<<20, 1<<20))
 	for round := range 8 {
 		u := e.user()
 		for i, err := range race(9, func(i int) error {
@@ -365,7 +367,7 @@ func TestRaceUploadStreamAgainstDeleteUser(t *testing.T) {
 			}
 			for n := range 500 {
 				ids := batch(fmt.Sprintf("w%d-%d-a", i, n), fmt.Sprintf("w%d-%d-b", i, n))
-				existing, err := e.s.PutNew(e.ctx, u.ID, e.now, ids)
+				existing, err := s.PutNew(e.ctx, u.ID, e.now, ids)
 				if existing != nil {
 					return fmt.Errorf("fresh ids reported as stored: %v", existing)
 				}
@@ -414,7 +416,7 @@ func TestRaceCleanUps(t *testing.T) {
 		for _, err := range race(16, func(i int) (err error) {
 			switch i % 4 {
 			case 0:
-				inactive[i], err = e.s.DeleteInactive(e.ctx, cutoff, 7)
+				inactive[i], err = deleteInactive(e.ctx, e.s, cutoff, 7)
 			case 1, 2:
 				expired[i], err = e.s.DeleteExpired(e.ctx, 9)
 			default:
@@ -437,7 +439,7 @@ func TestRaceCleanUps(t *testing.T) {
 			families += expired[i].Families
 			nonces += expired[i].Nonces
 		}
-		n, err := e.s.DeleteInactive(e.ctx, cutoff, 1000)
+		n, err := deleteInactive(e.ctx, e.s, cutoff, 1000)
 		want(t, err, nil)
 		rest, err := e.s.DeleteExpired(e.ctx, 1000)
 		want(t, err, nil)
@@ -593,7 +595,7 @@ func TestRaceIdenticalRequests(t *testing.T) {
 		}},
 		{"DeleteInactive", nextDay, [2]error{ok, ok}, [2]error{ok, ok}, func(e *env, x *subject) func(*pgstore.Store) (string, error) {
 			return func(s *pgstore.Store) (string, error) {
-				_, err := s.DeleteInactive(e.ctx, e.now, 1000)
+				_, err := s.DeleteInactive(e.ctx, x.u.ID, e.now)
 				return "", err
 			}
 		}},

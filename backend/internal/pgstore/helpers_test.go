@@ -166,6 +166,25 @@ func (e *env) warm() {
 	e.rec.take()
 }
 
+// deleteInactive lists up to limit inactive users and deletes each, as the sweep does. It returns how many went.
+func deleteInactive(ctx context.Context, s *pgstore.Store, before time.Time, limit int) (int64, error) {
+	ids, err := s.ListInactive(ctx, before, limit)
+	if err != nil {
+		return 0, err
+	}
+	var n int64
+	for _, id := range ids {
+		deleted, err := s.DeleteInactive(ctx, id, before)
+		if err != nil {
+			return n, err
+		}
+		if deleted {
+			n++
+		}
+	}
+	return n, nil
+}
+
 type statement struct {
 	sql  string
 	args db.Args

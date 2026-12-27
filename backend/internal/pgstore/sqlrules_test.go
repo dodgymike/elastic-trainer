@@ -154,8 +154,8 @@ var (
 // Words that take a parenthesis without being a function's name.
 var syntax = map[string]bool{
 	"all": true, "and": true, "as": true, "between": true, "case": true, "cast": true, "check": true, "coalesce": true,
-	"conflict": true, "else": true, "exists": true, "extract": true, "from": true, "greatest": true, "in": true,
-	"join": true, "key": true, "lateral": true, "not": true, "on": true, "or": true, "select": true, "then": true,
+	"conflict": true, "else": true, "exists": true, "extract": true, "filter": true, "from": true, "greatest": true, "in": true,
+	"join": true, "key": true, "lateral": true, "not": true, "offset": true, "on": true, "or": true, "over": true, "select": true, "then": true,
 	"union": true, "unique": true, "values": true, "when": true, "where": true,
 }
 

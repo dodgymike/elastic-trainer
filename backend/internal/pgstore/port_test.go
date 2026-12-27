@@ -363,7 +363,7 @@ func TestCleanUpLimitsAndPages(t *testing.T) {
 	}
 	inactive := func(before time.Time, limit int, n int64) {
 		t.Helper()
-		got, err := e.s.DeleteInactive(e.ctx, before, limit)
+		got, err := deleteInactive(e.ctx, e.s, before, limit)
 		want(t, err, nil)
 		if got != n {
 			t.Fatalf("DeleteInactive(%v, %d) = %d, want %d", before, limit, got, n)
@@ -632,7 +632,7 @@ func TestPutNewStoresEveryAttribute(t *testing.T) {
 		if existing != nil {
 			t.Fatalf("%s: existing = %v", name, existing)
 		}
-		if sent := e.rec.take(); len(sent) != 1 || len(sent[0].args) != 3 {
+		if sent := e.rec.take(); len(sent) != 1 || len(sent[0].args) != 6 {
 			t.Fatalf("%s: not one statement with one batch parameter", name)
 		}
 		all := e.stored(u.ID)
@@ -733,7 +733,7 @@ func TestDeleteInactiveTakesTheLongestUnusedFirst(t *testing.T) {
 	}
 	e.now = testNow.Add(30 * 24 * time.Hour)
 	for _, left := range []int{4, 2, 0} {
-		n, err := e.s.DeleteInactive(e.ctx, e.now, 2)
+		n, err := deleteInactive(e.ctx, e.s, e.now, 2)
 		want(t, err, nil)
 		if n != 2 {
 			t.Fatalf("deleted %d", n)

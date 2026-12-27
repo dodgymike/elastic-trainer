@@ -102,8 +102,8 @@ func TestSignInBehindDeletion(t *testing.T) {
 	for name, remove := range map[string]func(*env, *pgstore.Store, *subject) error{
 		"DeleteUser": func(e *env, s *pgstore.Store, x *subject) error { return s.DeleteUser(e.ctx, x.u.ID) },
 		"DeleteInactive": func(e *env, s *pgstore.Store, x *subject) error {
-			n, err := s.DeleteInactive(e.ctx, e.now, 10)
-			if err == nil && n != 1 {
+			deleted, err := s.DeleteInactive(e.ctx, x.u.ID, e.now)
+			if err == nil && !deleted {
 				err = errors.New("did not delete")
 			}
 			return err
@@ -150,12 +150,12 @@ func TestDeleteInactiveSkipsBusyUsers(t *testing.T) {
 			var n int64
 			blocked, err := e.behind(
 				func(tx *pgstore.Store) error { return c.request(tx, x) },
-				func() (err error) { n, err = e.s.DeleteInactive(e.ctx, e.now, 10); return err })
+				func() (err error) { n, err = deleteInactive(e.ctx, e.s, e.now, 10); return err })
 			want(t, err, nil)
 			if blocked || n != 0 {
 				t.Fatalf("blocked = %v, deleted %d", blocked, n)
 			}
-			n, err = e.s.DeleteInactive(e.ctx, e.now, 10)
+			n, err = deleteInactive(e.ctx, e.s, e.now, 10)
 			want(t, err, nil)
 			if n != c.later {
 				t.Fatalf("the next run deleted %d, want %d", n, c.later)
@@ -192,8 +192,8 @@ func TestCleanUpsDoNotWaitForEachOther(t *testing.T) {
 
 	var n int64
 	blocked, err = e.behind(
-		func(tx *pgstore.Store) error { _, err := tx.DeleteInactive(e.ctx, e.now, 1); return err },
-		func() (err error) { n, err = e.s.DeleteInactive(e.ctx, e.now, 10); return err })
+		func(tx *pgstore.Store) error { _, err := deleteInactive(e.ctx, tx, e.now, 1); return err },
+		func() (err error) { n, err = deleteInactive(e.ctx, e.s, e.now, 10); return err })
 	want(t, err, nil)
 	if blocked || n != 1 {
 		t.Fatalf("blocked = %v, second deleted %d, want the other user", blocked, n)

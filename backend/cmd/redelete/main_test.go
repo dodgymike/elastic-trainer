@@ -624,16 +624,16 @@ func TestASweepOnTheCopyIsNotAnEarlierRun(t *testing.T) {
 	for name, afterAProperRun := range map[string]bool{"alone": false, "with an earlier run's records": true} {
 		t.Run(name, func(t *testing.T) {
 			w := quietWorld(t)
-			w.user(time.Date(2028, 1, 1, 0, 0, 0, 0, time.UTC), true) // long unused: the sweep takes it
+			unused := w.user(time.Date(2028, 1, 1, 0, 0, 0, 0, time.UTC), true) // long unused: the sweep takes it
 			w.moveOn()
 			families := 3
 			if afterAProperRun {
 				w.expect(arguments(nil, "-delete", "-copy-is-quiet"), counts(written, 1, 1, 1, 0, 3, 3, 0, 0))
 				families = 0
 			}
-			n, err := store(w.copy, now).DeleteInactive(t.Context(), time.Date(2028, 6, 1, 0, 0, 0, 0, time.UTC), 10)
-			if err != nil || n != 1 {
-				t.Fatal(n, err)
+			deleted, err := store(w.copy, now).DeleteInactive(t.Context(), unused.ID, time.Date(2028, 6, 1, 0, 0, 0, 0, time.UTC))
+			if err != nil || !deleted {
+				t.Fatal(deleted, err)
 			}
 			if families == 3 {
 				families = 2 // the sweep took the unused account's

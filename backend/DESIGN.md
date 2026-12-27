@@ -133,7 +133,15 @@ built. So that key is never deleted.
    for the whole request, and a body over 256 KB returns 413. A bad value in one result puts only that result in
    `rejected`, so one bad record cannot block the queue.
 6. The first upload of a `resultId` wins. A later one with different content is reported as `duplicate`.
-7. `GET /v1/results` is left out of version 1. When it is added, it should page by the time the server received a
+7. An account holds at most 5,000 results and can store at most 500 in any 24 hours. At the first limit, what fits is
+   stored and the rest is rejected one by one, so the app knows which results are safe; an account that is already full
+   gets a 403. The second limit passes with time, so it is a 429 for the whole batch, with `Retry-After`. Repeats count
+   towards neither, so sending a batch again never turns an accepted result into a refused one. The limits are
+   approximate when several uploads arrive at once. The numbers are `MaxStoredResults` and `MaxDailyResults` in
+   `internal/pgstore/results.go`.
+8. An account keeps its 20 newest sign-ins (`MaxFamilies` in `internal/pgstore/families.go`), counting ended ones. A new
+   sign-in removes the oldest beyond that, and a removed one has to sign in again.
+9. `GET /v1/results` is left out of version 1. When it is added, it should page by the time the server received a
    result, not `startedAtEpochMs`; otherwise a late upload is missed.
 
 ## 5. Data
@@ -143,7 +151,7 @@ The tables are in the schema `trainer`. The full definition is `internal/pgstore
 | Table | Key | Holds | Removed |
 |---|---|---|---|
 | `users` | `id`; `google_key` is unique | `created_at`, `last_seen_on` (a date) | On deletion, or after 24 months unused |
-| `families` | `user_id`, `id` | `generation`, `used`, `revoked`, `created_at`, `expires_at` | Once expired |
+| `families` | `user_id`, `id` | `generation`, `used`, `revoked`, `created_at`, `expires_at` | Once expired, or once 20 are newer |
 | `results` | `user_id`, `id` (the `resultId`) | The upload fields, with `exercises` as `jsonb`, and `received_at` | With the user |
 | `rate_counters` | `user_id` | `minute`, `count`: one row per user, reused each minute | Once over an hour old |
 | `nonces` | `hash` (SHA-256 of the nonce's random part) | `expires_at`, an hour after the nonce itself expires | Once expired |
@@ -153,7 +161,8 @@ The tables are in the schema `trainer`. The full definition is `internal/pgstore
 none, because it outlives the user. `schema_migrations` records which schema files were applied.
 
 - **Ended sessions:** logout or revocation marks the family as revoked, and it is refused from then on. The row stays
-  until it would have expired, at most 60 days after its last use, so that a delayed request can't start it again.
+  until it would have expired, at most 60 days after its last use, so that a delayed request can't start it again. It
+  goes sooner if 20 newer sign-ins push it out; a request to start a family that 20 are newer than is refused.
 - **Expiry:** the daily sweep removes expired rows. Until then the code treats them as missing.
 - **Races:** every store operation is one SQL statement with its conditions inside it, so there is no gap between a
   check and a write. Creating a family, storing results and counting a request first lock the user's row. They wait for
@@ -163,7 +172,7 @@ none, because it outlives the user. `schema_migrations` records which schema fil
   nonce.
 - **Upload:** remove repeats within the batch, then insert up to 50 results in one statement that never overwrites. If
   some already exist, normally nothing is written; report those as duplicates and retry the rest. An automatic retry
-  of the same call recognises its own rows.
+  of the same call recognises its own rows. The same statement counts the account's rows for the two limits in section 4.
 - **Validation:** the contract's limits, plus: field names are case-sensitive, repeated fields are refused, and counts
   have an upper bound. Fractions and numbers above 2^53 are refused. Names are checked at every level: request, result
   and exercise. Go's standard JSON decoder is lenient about names, so this needs explicit tests. The 256 KB limit is
@@ -177,12 +186,13 @@ none, because it outlives the user. `schema_migrations` records which schema fil
 - **Logs** hold the request id, route, status, duration and error code. A 503 may add `cause`: fixed text, or an
   operation name with the service's error code and request id. If the last-seen date can't be written, a warning holds
   the request id and a cause. A failed start logs a fixed reason or the names of missing settings, never values. The
-  daily sweep logs one line: how many accounts and rows it found and deleted, how long it took, and a fixed reason or
-  an error code with a request id. Nothing else is logged. Database errors keep only a code and request id, never SQL,
-  values or the database's message. API Gateway access logs are off by default. If the owner turns them on, they hold
-  only a fixed list: request id, route, status, response size, latency and error code, with no IP address or user
-  agent. Terraform creates every log group, kept for 14 days. Tracing is off, and no user id is used in metrics. A
-  test checks that tokens and request bodies never reach the logs, including after a crash.
+  daily sweep logs one line: how many accounts and rows it found and deleted, how many accounts it could not delete or
+  did not get to, how long it took, and a fixed reason or an error code with a request id. Nothing else is logged.
+  Database errors keep only a code and request id, never SQL, values or the database's message. API Gateway access logs
+  are off by default. If the owner turns them on, they hold only a fixed list: request id, route, status, response
+  size, latency and error code, with no IP address or user agent. Terraform creates every log group, kept for 14 days.
+  Tracing is off, and no user id is used in metrics. A test checks that tokens and request bodies never reach the logs,
+  including after a crash.
 - **Deletion:** `DELETE /v1/me` is one transaction. It deletes the user, and with it their results, families and
   counter, and writes a deletion record: the random user id and the dates. It either all happens or none of it does. The
   record is kept for 14 days, for restores and for `account_gone`. Used nonces are not linked to a user.
@@ -200,8 +210,10 @@ none, because it outlives the user. `schema_migrations` records which schema fil
   The exact steps are in `infra/README.md`. The tool for step 2 is `cmd/redelete`. An account deleted again in the copy
   gets a new 14-day record, so after a restore a record can last almost 28 days from the original deletion.
 - **Daily sweep:** deletes accounts last used more than 24 months ago, in the same way and with the same record, and
-  removes expired rows. If more than 50 accounts are due in one run, it deletes none of them and fails, so that a person
-  looks. It deletes nothing if its clock and the database's differ by more than an hour.
+  removes expired rows. If more than 50 accounts are due in one run, it deletes none of them and fails, so that a
+  person looks. Accounts are deleted one at a time, so one that can't be does not stop the run, which then ends as
+  failed. If the time runs out, the rest wait for a later run. Each day's run starts one place further on in the list.
+  The sweep deletes nothing if its clock and the database's differ by more than an hour.
 - Programme, session and exercise ids come from the imported plan. The app limits their characters, but a plan's author
   could still put a revealing word in one. The import guide should warn about this.
 
@@ -217,8 +229,11 @@ none, because it outlives the user. `schema_migrations` records which schema fil
 - Terraform generates the passwords and writes them straight to Secrets Manager, so they are never in its state or
   plans.
 - Every value reaches the database as a parameter. No SQL is built from input.
-- Requests are limited overall, more tightly on `/v1/auth/*`, and per user. Every 429 from our code carries
-  `Retry-After`; API Gateway's own may not.
+- Requests are limited overall, more tightly on `/v1/auth/*`, and per user. A request is counted for the user once its
+  session is known to be good and its token pair is marked as used, and before anything else is read. So a signed-out
+  session's requests get a 401 and are not counted, and a new pair counts as used even when its request is over the
+  limit. The number of functions running at once is limited too. Every 429 from our code carries `Retry-After`; API
+  Gateway's own may not.
 - HTTPS only, TLS 1.2 or later.
 - Alarms go to the owner by email. The address is not in git.
 - Deploys run from a trusted machine with the owner's own credentials. No cloud keys go in GitHub.

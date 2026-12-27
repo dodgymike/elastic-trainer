@@ -35,11 +35,16 @@ SELECT d.id, pg_catalog.to_timestamp(CAST(:now AS bigint)), pg_catalog.to_timest
 ON CONFLICT (user_id) DO UPDATE SET deleted_at = EXCLUDED.deleted_at, expires_at = EXCLUDED.expires_at
 RETURNING CAST(r.user_id AS text)`
 
+	sqlListInactive = `SELECT CAST(id AS text) FROM trainer.users
+WHERE last_seen_on < CAST(CAST(:before AS text) AS date)
+ORDER BY last_seen_on, id LIMIT CAST(:limit AS bigint)`
+
 	// Locking re-checks the newest row, so a user who has just signed in is kept. A user in the middle
 	// of a request is skipped until the next run.
 	sqlDeleteInactive = `WITH c AS (
-    SELECT id FROM trainer.users WHERE last_seen_on < CAST(CAST(:before AS text) AS date)
-    ORDER BY last_seen_on LIMIT CAST(:limit AS bigint) FOR UPDATE SKIP LOCKED
+    SELECT id FROM trainer.users
+    WHERE id = CAST(:user AS text) AND last_seen_on < CAST(CAST(:before AS text) AS date)
+    FOR UPDATE SKIP LOCKED
 ), d AS (
     DELETE FROM trainer.users AS t USING c
     WHERE t.id = c.id AND t.last_seen_on < CAST(CAST(:before AS text) AS date)
@@ -115,22 +120,44 @@ func (s *Store) DeleteUser(ctx context.Context, userID string) error {
 	return nil
 }
 
-// DeleteInactive deletes, as DeleteUser does, up to limit (1 to 1000) users last seen on a day before
-// before's UTC day, and returns how many.
-func (s *Store) DeleteInactive(ctx context.Context, before time.Time, limit int) (int64, error) {
+// ListInactive returns the ids of up to limit (1 to 1000) users last seen on a day before before's UTC day,
+// those unused longest first.
+func (s *Store) ListInactive(ctx context.Context, before time.Time, limit int) ([]string, error) {
+	const op = "ListInactive"
+	if !validTime(before) || !validLimit(limit) {
+		return nil, ErrInvalid
+	}
+	rows, err := s.query(ctx, op, sqlListInactive, db.Args{"before": day(before).Format(time.DateOnly), "limit": int64(limit)})
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, len(rows))
+	for i, row := range rows {
+		id, ok := row.Text(0)
+		if !ok || !validID(id) {
+			return nil, malformed(op)
+		}
+		ids[i] = id
+	}
+	return ids, nil
+}
+
+// DeleteInactive deletes one user, as DeleteUser does, if they were last seen on a day before before's UTC
+// day. False means they were not deleted: they came back, are in the middle of a request, or are gone.
+func (s *Store) DeleteInactive(ctx context.Context, userID string, before time.Time) (bool, error) {
 	const op = "DeleteInactive"
 	now := s.now()
-	if !validTime(before) || !validLimit(limit) || !validTime(now) {
-		return 0, ErrInvalid
+	if !validID(userID) || !validTime(before) || !validTime(now) {
+		return false, ErrInvalid
 	}
 	n, err := s.counts(ctx, op, 1, sqlDeleteInactive, db.Args{
-		"before": day(before).Format(time.DateOnly), "limit": int64(limit),
+		"user": userID, "before": day(before).Format(time.DateOnly),
 		"now": now.Unix(), "until": now.Add(DeletionKeep).Unix(),
 	})
 	if err != nil {
-		return 0, err
+		return false, err
 	}
-	return n[0], nil
+	return n[0] > 0, nil
 }
 
 // DeleteExpired removes up to limit (1 to 1000) expired rows of each kind. Rate counters are kept for an hour.

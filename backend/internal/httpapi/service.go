@@ -169,9 +169,14 @@ func (a *api) upload(r *http.Request, user pgstore.User) (response, error) {
 	}
 	recorder := &recordingStore{Store: a.services.Results}
 	reply, err := results.Upload(r.Context(), recorder, user.ID, now, batch)
+	late, isLate := errors.AsType[*results.DailyLimitError](err)
 	switch {
 	case errors.Is(err, results.ErrUserNotActive):
 		return response{}, a.refuse(r.Context(), user.ID)
+	case errors.Is(err, results.ErrStorageFull):
+		return response{}, errStorageFull
+	case isLate:
+		return response{}, rateLimited(late.RetryAfter)
 	case err != nil:
 		return response{}, unavailable(recorder.err)
 	}

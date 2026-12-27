@@ -170,7 +170,6 @@ func TestSweepAmidManyReturningUsers(t *testing.T) {
 	for range 12 {
 		all = append(all, comeback(t, g.e))
 	}
-	g.c.InactiveBatch = 3
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		if _, err := g.run(t.Context()); err != nil {
@@ -209,7 +208,7 @@ func TestTwoSweepsAtOnce(t *testing.T) {
 	for i := range reports {
 		wg.Go(func() {
 			c := g.c
-			c.InactiveBatch, c.ExpiredBatch = 3, 3
+			c.ExpiredBatch = 3
 			var err error
 			if reports[i], err = NewSweeper(c).Run(t.Context()); err != nil {
 				t.Error(err)

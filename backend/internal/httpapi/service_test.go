@@ -231,6 +231,38 @@ func TestUploadStoreErrors(t *testing.T) {
 	}
 }
 
+func TestUploadLimits(t *testing.T) {
+	const full = `{"error":"storage_full","message":"this account cannot hold more results"}`
+	for _, tc := range []struct {
+		name       string
+		err        error
+		status     int
+		body       string
+		retryAfter string
+	}{
+		{"nothing fits", &results.FullError{IDs: []string{"MARKER-r"}}, 403, full, ""},
+		{"daily limit", &results.DailyLimitError{RetryAfter: 90 * time.Minute}, 429, bodyRateLimited, "5400"},
+		{"daily limit, longest", &results.DailyLimitError{RetryAfter: 24 * time.Hour}, 429, bodyRateLimited, "86400"},
+	} {
+		f := newFakes()
+		f.putErr = tc.err
+		var logs bytes.Buffer
+		w := serve(f.api(&logs), request("POST", "/v1/results", oneResult))
+		if w.Code != tc.status || w.Body.String() != tc.body || w.Header().Get("Retry-After") != tc.retryAfter {
+			t.Errorf("%s: %d %s Retry-After %q", tc.name, w.Code, w.Body, w.Header().Get("Retry-After"))
+		}
+		checkCause(t, &logs, "")
+	}
+	// Some fit: an ordinary reply, with the others rejected.
+	f := newFakes()
+	f.putErr = &results.FullError{IDs: []string{"b"}}
+	one := strings.TrimSuffix(strings.TrimPrefix(oneResult, `{"results":[`), `]}`)
+	body := `{"results":[` + strings.Replace(one, "MARKER-r", "b", 1) + "," + strings.Replace(one, "MARKER-r", "a", 1) + `]}`
+	var logs bytes.Buffer
+	checkReply(t, serve(f.api(&logs), request("POST", "/v1/results", body)), 200,
+		`{"accepted":["a"],"duplicate":[],"rejected":[{"resultId":"b","reason":"storage_full"}]}`)
+}
+
 func TestRetryAfterOnUnavailable(t *testing.T) {
 	signIn := request("POST", "/v1/auth/google", `{"idToken":"x"}`)
 	upload := request("POST", "/v1/results", oneResult)

@@ -120,8 +120,8 @@ type flow struct {
 var flows = map[string]flow{
 	"sign-in": {"POST", "/v1/auth/google", 0, 1, 200, []string{"ConsumeNonce", "FindOrCreateUser", "CreateFamily"}},
 	"upload": {"POST", "/v1/results", 0, 1, 200,
-		[]string{"GetFamily", "MarkFamilyUsed", "GetUser", "IncrementRate", "TouchLastSeen", "PutNew"}},
-	"delete":  {"DELETE", "/v1/me", 0, 1, 204, []string{"GetFamily", "MarkFamilyUsed", "GetUser", "IncrementRate", "DeleteUser"}},
+		[]string{"GetFamily", "MarkFamilyUsed", "IncrementRate", "GetUser", "TouchLastSeen", "PutNew"}},
+	"delete":  {"DELETE", "/v1/me", 0, 1, 204, []string{"GetFamily", "MarkFamilyUsed", "IncrementRate", "GetUser", "DeleteUser"}},
 	"refresh": {"POST", "/v1/auth/refresh", 1, 1, 200, []string{"GetFamily", "AdvanceFamily", "TouchLastSeen"}},
 	"reuse":   {"POST", "/v1/auth/refresh", 1, 3, 401, []string{"GetFamily", "RevokeFamily", "IsDeleted"}},
 	"logout":  {"POST", "/v1/auth/logout", 1, 1, 204, []string{"RevokeFamily"}},

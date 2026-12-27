@@ -12,8 +12,9 @@ import (
 
 // Store reads and writes one database. It is safe for concurrent use.
 type Store struct {
-	db  db.DB
-	now func() time.Time
+	db                  db.DB
+	now                 func() time.Time
+	maxStored, maxDaily int64
 }
 
 // Option configures a Store.
@@ -24,9 +25,14 @@ func WithClock(now func() time.Time) Option {
 	return func(s *Store) { s.now = now }
 }
 
+// WithResultLimits replaces MaxStoredResults and MaxDailyResults.
+func WithResultLimits(stored, daily int64) Option {
+	return func(s *Store) { s.maxStored, s.maxDaily = stored, daily }
+}
+
 // New returns a Store that uses database, signed in as the app login.
 func New(database db.DB, opts ...Option) *Store {
-	s := &Store{db: database, now: time.Now}
+	s := &Store{db: database, now: time.Now, maxStored: MaxStoredResults, maxDaily: MaxDailyResults}
 	for _, o := range opts {
 		o(s)
 	}

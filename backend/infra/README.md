@@ -52,6 +52,10 @@ In each directory, copy `dev.tfvars.example` to `dev.tfvars` and `dev.tfbackend.
     terraform plan -var-file=dev.tfvars -out=dev.tfplan
     terraform apply dev.tfplan
 
+By default at most 10 API functions and 1 sweep run at once (`api_reserved_concurrency` and
+`sweep_reserved_concurrency`). AWS refuses a value that would leave the account too little concurrency for its other
+functions.
+
 Both files and the saved plan are ignored by git. Access logs stay off until the owner decides to set
 `access_logs_enabled = true`.
 
@@ -128,6 +132,9 @@ are due in one run, it deletes none of them and fails.
 1. `sweep-errors` alarms on any failed run. This is the cause if the sweep's log line has `TooManyInactive` in `reason`;
    `found` is the number of accounts due. No account was deleted. Expired rows were still removed as usual. Lambda may
    repeat a failed run, and the next daily run refuses too while the count stays above 50.
+   An `inactiveFailed` above 0 is another cause: that many accounts could not be deleted. `inactiveNotTried` is how many
+   the run did not get to, for example because the time ran out. A later run tries both again; each day's run starts one
+   place further on in the list.
 2. Before deciding anything, a person checks the clock and the count. The date in the log and the database's `now()`
    must both be right. Then, with a read-only query, count the rows of `trainer.users` by `last_seen_on`: those more
    than 24 months old must match `found` and be believable, for example a group that signed up together.

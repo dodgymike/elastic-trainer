@@ -181,4 +181,12 @@ func TestResultStore(t *testing.T) {
 		_, err := resultStore{&fakeDB{putErr: tc.db}}.PutNew(context.Background(), "u", at, in)
 		check(t, "put", err, tc.want)
 	}
+	_, err = resultStore{&fakeDB{putErr: &pgstore.FullError{IDs: []string{"r"}}}}.PutNew(context.Background(), "u", at, in)
+	if full, ok := errors.AsType[*results.FullError](err); !ok || !slices.Equal(full.IDs, []string{"r"}) {
+		t.Errorf("full: %v", err)
+	}
+	_, err = resultStore{&fakeDB{putErr: &pgstore.DailyLimitError{RetryAfter: time.Hour}}}.PutNew(context.Background(), "u", at, in)
+	if late, ok := errors.AsType[*results.DailyLimitError](err); !ok || late.RetryAfter != time.Hour {
+		t.Errorf("daily limit: %v", err)
+	}
 }
