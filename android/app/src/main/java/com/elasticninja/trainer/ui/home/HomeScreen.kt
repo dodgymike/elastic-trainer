@@ -50,7 +50,7 @@ import kotlinx.coroutines.launch
  * The v2 home (designer plan): four tabs, Progress, Today, How it went and Settings (D24). [onSelectionChanged] asks
  * the app to pick the start screen again (the selection is no longer this programme). [initialTab] is the first tab
  * shown (the debug preview's extra) and [initialPage] the Exercises page it opens on; after that the selected tab survives rotation and process death.
- * [openToday] opens today's exercises once, as Progress' button does; [onChooseActivity] adds the way back to the start chooser.
+ * [openToday] opens today's exercises once, as Progress' button does; [onChooseActivity] adds "Do something else", the way back to the start chooser.
  */
 @Composable
 fun HomeScreen(
@@ -119,7 +119,9 @@ fun HomeScreen(
     var todayPending by rememberSaveable { mutableStateOf(openToday) }
     val tab = HomeTab.from(tabName)
     HomeScaffold(
-        tab, onTab = { tabName = it.name }, ready = ready != null, snackbar = snackbar, onChooseActivity = onChooseActivity,
+        tab, onTab = { tabName = it.name }, ready = ready != null, snackbar = snackbar,
+        // D39: hidden while a timer or Run whole day is open, so the running timer is not left by accident.
+        onChooseActivity = onChooseActivity.takeIf { timer == null },
         panels = {
             TimerPanelSlot(
                 timer, Modifier.padding(12.dp), keepScreenOn = keepOn,

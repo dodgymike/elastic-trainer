@@ -23,7 +23,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
@@ -73,6 +72,7 @@ import com.elasticninja.trainer.data.SessionProgress
 import com.elasticninja.trainer.data.WeekProgress
 import com.elasticninja.trainer.ui.SaveErrorEffect
 import com.elasticninja.trainer.ui.home.CautionBanner
+import com.elasticninja.trainer.ui.home.DoSomethingElseRow
 import com.elasticninja.trainer.ui.home.ProgrammeChoice
 import com.elasticninja.trainer.ui.home.ProgrammePicker
 import com.elasticninja.trainer.ui.theme.TrainerColors
@@ -100,7 +100,7 @@ fun ProgressScreen(
     programmes: List<ProgrammeChoice> = emptyList(),
     /** ET-44: switches programme (the caution, if any, was confirmed); false when it couldn't, shown as a message. */
     onPickProgramme: (suspend (ProgrammeChoice, Boolean) -> Boolean)? = null,
-    /** ET-69: back to the start chooser, shown as the top bar's navigation icon when given. */
+    /** ET-69: back to the start chooser, as a "Do something else" row under the top bar when given. */
     onChooseActivity: (() -> Unit)? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -136,14 +136,9 @@ fun ProgressScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbar) },
-        topBar = {
+        topBar = { Column {
             CenterAlignedTopAppBar(
                 title = { Text("Your training") },
-                navigationIcon = {
-                    if (onChooseActivity != null) IconButton(onClick = onChooseActivity, modifier = Modifier.size(56.dp)) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.start_choose_activity))
-                    }
-                },
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background,
                 ),
@@ -168,7 +163,9 @@ fun ProgressScreen(
                     }
                 },
             )
-        },
+            // The app bar already pads for the status bar, so the row adds no insets of its own.
+            onChooseActivity?.let { DoSomethingElseRow(it, insets = false) }
+        } },
     ) { padding ->
         val ui = state
         if (ui == null) {

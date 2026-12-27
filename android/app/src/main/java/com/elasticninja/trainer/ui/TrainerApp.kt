@@ -41,6 +41,11 @@ import com.elasticninja.trainer.ui.home.ProgrammeSwitch
 import com.elasticninja.trainer.ui.home.PostRunSession
 import com.elasticninja.trainer.ui.home.StartChooser
 import com.elasticninja.trainer.ui.home.StartGate
+import com.elasticninja.trainer.ui.home.TodaySummary
+import com.elasticninja.trainer.ui.home.LoadResult
+import com.elasticninja.trainer.data.ProgressSummary
+import java.time.LocalDate
+import java.time.ZoneId
 import com.elasticninja.trainer.timer.TimerHub
 import com.elasticninja.trainer.ui.progress.ProgressScreen
 import com.elasticninja.trainer.ui.progress.ProgressViewModel
@@ -66,7 +71,7 @@ fun TrainerApp(container: AppContainer) {
     val data by container.repository.data.collectAsStateWithLifecycle()
     val loadError by container.loadError.collectAsStateWithLifecycle()
     // D39: decided once per fresh open and saved, so rotation and a return from the background keep the screen.
-    val showChooser = rememberSaveable { StartGate.showChooser(saved = null, timerActive = TimerHub.state.value != null) }
+    val showChooser = rememberSaveable { StartGate.showChooser(timerActive = TimerHub.state.value != null) }
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         when {
@@ -110,7 +115,7 @@ private fun AppNavHost(container: AppContainer, startDestination: String) {
             }
         }
     }
-    // D39: picks go on top of the chooser (back returns to it); "Choose activity" clears the stack down to it.
+    // D39: picks go on top of the chooser (back returns to it); "Do something else" clears the stack down to it.
     val open: (openToday: Boolean) -> Unit = { openToday ->
         scope.launch {
             val route = startRoute(container, context)
@@ -122,13 +127,22 @@ private fun AppNavHost(container: AppContainer, startDestination: String) {
             nav.navigate(Routes.CHOOSER) { popUpTo(nav.graph.id) { inclusive = true }; launchSingleTop = true }
         }
     }
+    // D39: "Do something else" is left out while a timer or Run whole day is open.
+    val timer by TimerHub.state.collectAsStateWithLifecycle()
     NavHost(navController = nav, startDestination = startDestination) {
         composable(Routes.CHOOSER) {
+            // Read again when progress or the plan changes; no subtitle when it can't be read.
+            val appData by container.repository.data.collectAsStateWithLifecycle()
+            val today by produceState<TodaySummary?>(null, appData) { value = todaySummary(container, context) }
             StartChooser(
                 onToday = { open(true) },
                 // ET-70 routes this to the post-run routine; until then StartFeatures.POST_RUN hides both choices.
                 onPostRun = { _: PostRunSession -> },
                 onProgress = { open(false) },
+                today = today,
+                // Home shows the open timer's panel on every tab, so the way back to it is the plain home.
+                timerRunning = timer != null,
+                onBackToTimer = { open(false) },
             )
         }
         composable(Routes.HOME, arguments = listOf(navArgument("open") { type = NavType.StringType; defaultValue = "" })) { entry ->
@@ -159,7 +173,7 @@ private fun AppNavHost(container: AppContainer, startDestination: String) {
                     if (ok) onSelectionChanged()
                     ok
                 },
-                onChooseActivity = chooseActivity,
+                onChooseActivity = chooseActivity.takeIf { timer == null },
             )
         }
         composable(Routes.SESSION, arguments = listOf(navArgument("sessionId") { type = NavType.StringType })) { entry ->
@@ -177,6 +191,24 @@ private fun AppNavHost(container: AppContainer, startDestination: String) {
             })
         }
     }
+}
+
+/** What "Today's training" holds: today's day for the designer programme, else the 5-week plan's next session. */
+private suspend fun todaySummary(container: AppContainer, context: Context): TodaySummary? = withContext(Dispatchers.IO) {
+    runCatching {
+        val source = ContainerHomeSource(container, context)
+        val designer = source.selectedDesigner()
+        if (designer == null) {
+            container.repository.data.value?.let { StartGate.legacy(ProgressSummary.from(it, container.todayEpochDay())) }
+        } else {
+            val progress = when (val r = source.load(designer.programme)) {
+                is LoadResult.Ok -> r.progress
+                is LoadResult.SetAside -> r.progress
+                LoadResult.Unreadable -> null
+            }
+            progress?.let { StartGate.today(designer.programme, it.state, LocalDate.now(ZoneId.systemDefault())) }
+        }
+    }.getOrNull()
 }
 
 /** Home for the v2 designer programme, else the v1 progress screen; v1 when the selection can't be read. */

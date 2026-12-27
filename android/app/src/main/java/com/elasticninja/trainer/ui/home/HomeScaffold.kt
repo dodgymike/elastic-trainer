@@ -7,15 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Mood
@@ -44,7 +35,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -80,7 +70,7 @@ import kotlinx.coroutines.CoroutineScope
  * system back to Progress, and one bottom column with the shared snackbar host above the timer or day-run
  * [panels], so both stay in view on every tab. The panels' measured height plus 16dp reaches [content] as the
  * bottom room each tab leaves, so nothing ends up under an open timer. The bar shows once a plan is [ready].
- * [onChooseActivity], when given, adds a top row with the way back to the start chooser (ET-69).
+ * [onChooseActivity], when given, adds a top row with "Do something else", the way back to the start chooser (ET-69).
  */
 @Composable
 internal fun HomeScaffold(
@@ -99,7 +89,7 @@ internal fun HomeScaffold(
     val bottom = with(LocalDensity.current) { panelPx.toDp() } + 16.dp
     Scaffold(
         containerColor = TrainerColors.Background,
-        topBar = { onChooseActivity?.let { ChooseActivityBar(it) } },
+        topBar = { onChooseActivity?.let { DoSomethingElseRow(it) } },
         bottomBar = { if (ready && !rail) HomeNavBar(tab, onTab) },
     ) { pad ->
         Row(Modifier.fillMaxSize().padding(pad)) {
@@ -170,22 +160,6 @@ internal fun HomeTabHost(
                 focusDay = focusDay, onDayFocused = dayFocused)
             HomeTab.WENT -> HowItWentTab(ui, vm, advice, snackbar, bottom, focusDay = focusDay, onDayFocused = dayFocused)
             HomeTab.SETTINGS -> SettingsTab(ui, vm, snackbar, scope, onSelectionChanged, bottom)
-        }
-    }
-}
-
-/** The top row's one action: back to "What do you want to do?" (a 48dp target with a visible label). */
-@Composable
-private fun ChooseActivityBar(onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().background(TrainerColors.Background)
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-            .padding(horizontal = 4.dp),
-    ) {
-        TextButton(onClick = onClick, modifier = Modifier.heightIn(min = 48.dp)) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = TrainerColors.Text, modifier = Modifier.size(24.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.start_choose_activity), style = MaterialTheme.typography.labelLarge, color = TrainerColors.Text)
         }
     }
 }

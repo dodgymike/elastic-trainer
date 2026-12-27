@@ -8,6 +8,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -44,6 +45,7 @@ import com.elasticninja.trainer.upload.UploadStatus
 import com.elasticninja.trainer.upload.UploadSwitch
 import java.time.LocalDate
 import androidx.compose.runtime.LaunchedEffect
+import com.elasticninja.trainer.timer.TimerHub
 import com.elasticninja.trainer.timer.TimerService
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -54,7 +56,7 @@ import kotlinx.coroutines.flow.first
  * [--es tab progress|exercises|went|settings] [--ez done true] [--ei timer N] [--ez dayrun true] [--ez notice true] [--ei longname 1|2] [--ei page N] [--es account signedin|signedout|slow] [--ez uploads true] [--ei waiting N] [--ei held N] [--ei storagefull N]`; `uploads`, `waiting`, `held` and `storagefull` set the in-memory upload switch; `page` opens that Exercises page (0 first, 6 the summary); `tab` opens that tab first; `dayrun` starts "Run whole day" on today; `longname` gives the first exercise a long (1) or a longer, wrapping (2) invented name; `notice` offers the lock-screen notice again (in memory); `done` shows weeks 1 and 2 done, with today on week 2's rest day; `timer` starts the
  * timer for today's item N (0 timed, 1 reps, 3 sets, 5 a count-up test). Its runs and pace/rest edits are never stored.
  * `--ez chooser true [--ez postrun true]` opens on the start chooser first (ET-69); `postrun` shows the two post-run
- * choices that StartFeatures.POST_RUN still hides (tapping them does nothing here).
+ * choices that StartFeatures.POST_RUN still hides (tapping them does nothing here); with `timer` it shows the timer card.
  */
 class HomePreviewActivity : ComponentActivity() {
     private val vm: HomeViewModel by viewModels {
@@ -81,7 +83,13 @@ class HomePreviewActivity : ComponentActivity() {
                     // "" the chooser, "today" or "progress" the home it opened; saved so rotation keeps it.
                     var picked by rememberSaveable { mutableStateOf(if (chooserFirst) "" else "home") }
                     when (picked) {
-                        "" -> StartChooser(onToday = { picked = "today" }, onPostRun = {}, onProgress = { picked = "progress" }, showPostRun = postRun)
+                        "" -> {
+                            val ready = (vm.state.collectAsState().value as? HomeState.Ready)?.ui
+                            val timer by TimerHub.state.collectAsState()
+                            StartChooser(onToday = { picked = "today" }, onPostRun = {}, onProgress = { picked = "progress" },
+                                today = ready?.let { StartGate.today(it.programme, it.state, it.today) },
+                                timerRunning = timer != null, onBackToTimer = { picked = "progress" }, showPostRun = postRun)
+                        }
                         else -> HomeScreen(vm, onSelectionChanged = {}, initialTab = tab, initialPage = page, openToday = picked == "today",
                             onChooseActivity = if (chooserFirst) { { picked = "" } } else null)
                     }

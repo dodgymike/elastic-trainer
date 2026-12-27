@@ -748,22 +748,6 @@ Numbered, dated, append-only.
   - Each stored result also keeps the server's receipt time, used to spot recent activity on a restored copy; the
     contract and README now list it.
 
-- **D39 (2026-12-27) Start chooser: when it shows and where back goes (ET-69).** A fresh open (cold start, or the
-  activity was destroyed) starts on "What do you want to do?". The decision is kept with `rememberSaveable`, so rotation
-  and a return from the background (also after process death with the task kept) keep the screen the user was on. A
-  fresh open while a timer or "Run whole day" is open (`TimerHub.state` set) skips the chooser and opens as before, so
-  the running timer is in view at once (`StartGate.showChooser`).
-  - Back: a choice opens on top of the chooser, so back from home's Progress tab (or the 5-week plan's screen) returns
-    to the chooser, and back from the chooser leaves the app. The chooser works as the app's menu; leaving straight
-    from home after picking would skip a screen the user just used. When the chooser was skipped, back from home
-    leaves the app as before.
-  - "Choose activity" (home's top row; the 5-week screen's top-bar arrow) clears the stack down to the chooser, so
-    back from there always leaves. It is shown while a timer runs too: the notification keeps the timer's controls
-    and "Today's training" brings the panel back.
-  - "Today's training" does what Progress' start button does (today, else the next day to do); "Just look at my
-    progress" opens the Progress tab. The 5-week plan opens its own screen for both.
-  - The two post-run choices call one hook, `onPostRun(PostRunSession.FULL | SHORT)`, and stay hidden behind
-    `StartFeatures.POST_RUN` (off) until ET-70 adds the routine screen, so no choice leads to an empty screen.
 - **D36 (2026-12-27) Backend caps and what the app does at them (ET-67).**
   - Each account holds at most 5,000 stored results (about two years of daily training) and accepts at most 500 new
     results a day, so one account cannot fill the store.
@@ -809,3 +793,29 @@ Numbered, dated, append-only.
     consistent with D9, which keeps the designer's handover and the owner's details out of git.
   - Bundled assets share one capped reader (`CappedAssets`). The routine loader also rejects rep paces outside
     0-60 s, rests outside 0-120 s and doses with no timer.
+
+- **D39 (2026-12-27) Start chooser: when it shows and where back goes (ET-69).** A fresh open (cold start, or the
+  activity was destroyed) starts on "What do you want to do?". A fresh open while a timer or "Run whole day" is open
+  (`TimerHub.state` set) skips the chooser and opens as before, so the running timer is in view at once
+  (`StartGate.showChooser`). Rotation and a return from the background (also after process death with the task kept)
+  keep the screen the user was on: that comes from `rememberSaveable` and the nav back stack, not from `StartGate`, and
+  was checked by hand on the emulator (rotation on the chooser and on home after a pick).
+  - Back: a choice opens on top of the chooser, so back from home's Progress tab (or the 5-week plan's screen) returns
+    to the chooser, and back from the chooser leaves the app. The chooser works as the app's menu; leaving straight
+    from home after picking would skip a screen the user just used. When the chooser was skipped, back from home
+    leaves the app as before.
+  - "Do something else" (a labelled action at the end of a row under the top edge, on home and on the 5-week screen;
+    a swap icon, never a back arrow or the Back slot, so it is not mistaken for Back) clears the stack down to the
+    chooser, so back from there always leaves. It is hidden while a timer or "Run whole day" is open. If the chooser is
+    reached anyway (system back from home's Progress tab), a first card, "Timer running — go back to it", returns to
+    home, where the timer's panel shows on every tab.
+  - "Today's training" does what Progress' start button does (today, else the next day to do) and its subtitle says
+    what that is: "Day N · about M min", "Rest day" or "Done for today" for a dated today, "Next: Day N" without a
+    start date or outside the plan (`StartGate.today`). The 5-week plan shows its next session ("Next: week W, day D",
+    or "All sessions done") and opens its own screen. "See my progress" opens the Progress tab.
+  - Post-run: an "After a run" heading above "Full stretch and strength" (About 18 min) and "Quick stretch" (About 5
+    min). Both call one hook, `onPostRun(PostRunSession.FULL | SHORT)`, and stay hidden behind `StartFeatures.POST_RUN`
+    (off) until ET-70 adds the routine screen, so no choice leads to an empty screen. ET-70 computes the times from
+    the routine's timer total.
+  - Layout: one column centred vertically in portrait (scrolls at large font sizes); two columns when the screen is
+    wider than tall (training and progress on the left, the post-run pair on the right).
