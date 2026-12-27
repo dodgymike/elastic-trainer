@@ -10,12 +10,8 @@ output "api_endpoint" {
   value = module.service.api_endpoint
 }
 
-output "table_name" {
-  value = module.service.table_name
-}
-
-output "active_table_name" {
-  value = module.service.active_table_name
+output "db_name" {
+  value = module.service.db_name
 }
 
 output "api_function_name" {

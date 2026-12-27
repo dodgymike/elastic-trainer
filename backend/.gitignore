@@ -12,7 +12,21 @@
 override.tf
 override.tf.json
 *_override.tf
-crash*.log
+# Logs, plans saved as text and database dumps can hold account details or personal data.
+*.log
+infra/**/*plan*.json
+infra/**/*plan*.txt
+infra/**/show*.json
+*.tfplan.*
+tfplan
+*.dump
+*.dump.*
+dump*.sql
+*.dmp
+*.bak
+*.pgdump
+*.backup
+*.sql.gz
 .env
 .env.*
 !.env.example

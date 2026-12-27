@@ -10,22 +10,11 @@ mock_provider "aws" {
     target = data.aws_region.current
     values = { region = "eu-west-1" }
   }
-  # A restored copy with every setting right; the bad-copy runs override one of them.
   override_data {
-    target = data.aws_dynamodb_table.active
-    values = {
-      hash_key                    = "pk"
-      range_key                   = "sk"
-      deletion_protection_enabled = true
-      ttl                         = [{ attribute_name = "expiresAt", enabled = true }]
-      point_in_time_recovery      = [{ enabled = true, recovery_period_in_days = 7 }]
-    }
+    target = data.aws_secretsmanager_secret.db_app
+    values = { arn = "arn:aws:secretsmanager:eu-west-1::secret:db-app" }
   }
 
-  override_resource {
-    target = aws_dynamodb_table.main
-    values = { arn = "arn:aws:dynamodb:eu-west-1::table/managed" }
-  }
   override_resource {
     target = aws_kms_key.signing
     values = { arn = "arn:aws:kms:eu-west-1::key/signing", key_id = "signing-key-id" }
@@ -85,7 +74,9 @@ variables {
   api_zip_path     = "tests/fixtures/api.txt"
   sweep_zip_path   = "tests/fixtures/sweep.txt"
   google_client_id = "client-id-placeholder"
-  alarm_email      = "owner@example.com"
+  alarm_email      = "owner@mail.example"
+  # The account id is built, not written out: the repo must hold nothing that looks like one.
+  db_cluster_arn = "arn:aws:rds:eu-west-1:${format("%012d", 0)}:cluster:example-cluster"
 }
 
 # Source checks: what a plan cannot show. Terraform requires each assert to name an object, hence var.environment.
@@ -98,9 +89,10 @@ run "declared_resources" {
         "aws_apigatewayv2_api.main", "aws_apigatewayv2_integration.api", "aws_apigatewayv2_route.auth",
         "aws_apigatewayv2_route.default", "aws_apigatewayv2_stage.default", "aws_budgets_budget.monthly",
         "aws_cloudwatch_event_rule.sweep", "aws_cloudwatch_event_target.sweep", "aws_cloudwatch_log_group.access",
-        "aws_cloudwatch_log_group.api", "aws_cloudwatch_log_group.sweep", "aws_cloudwatch_metric_alarm.api_5xx",
+        "aws_cloudwatch_log_group.api", "aws_cloudwatch_log_group.sweep", "aws_cloudwatch_log_metric_filter.server_errors",
+        "aws_cloudwatch_metric_alarm.api_5xx", "aws_cloudwatch_metric_alarm.api_server_errors",
         "aws_cloudwatch_metric_alarm.function", "aws_cloudwatch_metric_alarm.sweep_missed",
-        "aws_cloudwatch_metric_alarm.table_throttles", "aws_dynamodb_table.main", "aws_iam_role.api",
+        "aws_iam_role.api",
         "aws_iam_role.sweep", "aws_iam_role_policy.api", "aws_iam_role_policy.sweep", "aws_kms_alias.mac",
         "aws_kms_alias.signing", "aws_kms_key.mac", "aws_kms_key.signing", "aws_lambda_function.api",
         "aws_lambda_function.sweep", "aws_lambda_permission.api", "aws_lambda_permission.sweep",
@@ -113,7 +105,7 @@ run "declared_resources" {
   assert {
     condition = var.environment == "dev" && (
       sort([for m in regexall("(?m)^\\s*data\\s+\"([^\"]+)\"\\s+\"([^\"]+)\"", join("\n", [for f in fileset(".", "*.tf") : file(f)])) : "${m[0]}.${m[1]}"]) == sort([
-        "aws_caller_identity.current", "aws_dynamodb_table.active", "aws_region.current",
+        "aws_caller_identity.current", "aws_region.current", "aws_secretsmanager_secret.db_app",
       ])
     )
     error_message = "A data source was added or removed."
@@ -135,11 +127,24 @@ run "declared_resources" {
     error_message = "Child module, JSON config, managed policy or inline_policy found."
   }
 
+  # The database is not Terraform's, a secret version read would put the password in the state, and the
+  # owner login is not the service's business.
   assert {
     condition = var.environment == "dev" && (
-      length(regexall("(?m)^\\s*prevent_destroy\\s*=\\s*true\\s*$", regex("(?ms)^  lifecycle \\{.*?^  \\}", regex("(?ms)^resource \"aws_dynamodb_table\" \"main\" \\{.*?^\\}", file("table.tf"))))) == 1
+      length(regexall("aws_dynamodb_|aws_rds_|aws_secretsmanager_secret_version|(?m:^\\s*ephemeral\\s)", join("\n", [for f in fileset(".", "*.tf") : file(f)]))) == 0 &&
+      length(regexall("(?i)db[-_]owner|owner[-_]secret|secret[-_]owner", join("\n", [for f in fileset(".", "*.tf") : file(f)]))) == 0 &&
+      length(regexall("arn:aws:secretsmanager", join("\n", [for f in fileset(".", "*.tf") : file(f)]))) == 0
     )
-    error_message = "The table must have prevent_destroy."
+    error_message = "A database resource, a secret value read, a literal secret ARN or the owner secret is in the module."
+  }
+
+  assert {
+    condition = var.environment == "dev" && (
+      sort([for m in regexall("(?m)^\\s*output\\s+\"([^\"]+)\"", join("\n", [for f in fileset(".", "*.tf") : file(f)])) : m[0]]) == sort([
+        "alarm_topic_arn", "api_endpoint", "api_function_name", "api_id", "db_name", "mac_key_id", "signing_key_id", "stage_id", "sweep_function_name",
+      ])
+    )
+    error_message = "An output was added or removed."
   }
 
   assert {
@@ -163,7 +168,7 @@ run "dev_names_and_tags" {
   assert {
     condition = jsonencode({
       api             = aws_apigatewayv2_api.main.name
-      table           = aws_dynamodb_table.main.name
+      metric_filter   = aws_cloudwatch_log_metric_filter.server_errors.name
       signing_key     = aws_kms_key.signing.description
       signing_alias   = aws_kms_alias.signing.name
       mac_alias       = aws_kms_alias.mac.name
@@ -175,11 +180,11 @@ run "dev_names_and_tags" {
       log_groups      = [aws_cloudwatch_log_group.api.name, aws_cloudwatch_log_group.sweep.name, aws_cloudwatch_log_group.access.name]
       topic           = aws_sns_topic.alarms.name
       function_alarms = { for k, a in aws_cloudwatch_metric_alarm.function : k => a.alarm_name }
-      alarms          = [aws_cloudwatch_metric_alarm.api_5xx.alarm_name, aws_cloudwatch_metric_alarm.table_throttles.alarm_name, aws_cloudwatch_metric_alarm.sweep_missed.alarm_name]
+      alarms          = [aws_cloudwatch_metric_alarm.api_5xx.alarm_name, aws_cloudwatch_metric_alarm.api_server_errors.alarm_name, aws_cloudwatch_metric_alarm.sweep_missed.alarm_name]
       budget          = aws_budgets_budget.monthly.name
       }) == jsonencode({
       api           = "elastic-trainer-dev-api"
-      table         = "elastic-trainer-dev-data"
+      metric_filter = "elastic-trainer-dev-server-errors"
       signing_key   = "elastic-trainer-dev-signing"
       signing_alias = "alias/elastic-trainer-dev-signing"
       mac_alias     = "alias/elastic-trainer-dev-mac"
@@ -195,7 +200,7 @@ run "dev_names_and_tags" {
         "api-throttles" = "elastic-trainer-dev-api-throttles"
         "sweep-errors"  = "elastic-trainer-dev-sweep-errors"
       }
-      alarms = ["elastic-trainer-dev-api-5xx", "elastic-trainer-dev-table-throttles", "elastic-trainer-dev-sweep-missed"]
+      alarms = ["elastic-trainer-dev-api-5xx", "elastic-trainer-dev-api-server-errors", "elastic-trainer-dev-sweep-missed"]
       budget = "elastic-trainer-dev-monthly"
     })
     error_message = "A dev resource name is wrong."
@@ -208,12 +213,12 @@ run "dev_names_and_tags" {
 
   assert {
     condition = alltrue([for t in concat([
-      aws_apigatewayv2_api.main.tags, aws_apigatewayv2_stage.default.tags, aws_dynamodb_table.main.tags,
+      aws_apigatewayv2_api.main.tags, aws_apigatewayv2_stage.default.tags,
       aws_kms_key.signing.tags, aws_kms_key.mac.tags, aws_iam_role.api.tags, aws_iam_role.sweep.tags,
       aws_lambda_function.api.tags, aws_lambda_function.sweep.tags, aws_cloudwatch_event_rule.sweep.tags,
       aws_cloudwatch_log_group.api.tags, aws_cloudwatch_log_group.sweep.tags, aws_cloudwatch_log_group.access.tags,
       aws_sns_topic.alarms.tags, aws_cloudwatch_metric_alarm.api_5xx.tags,
-      aws_cloudwatch_metric_alarm.table_throttles.tags, aws_cloudwatch_metric_alarm.sweep_missed.tags,
+      aws_cloudwatch_metric_alarm.api_server_errors.tags, aws_cloudwatch_metric_alarm.sweep_missed.tags,
       aws_budgets_budget.monthly.tags,
       ], [for a in aws_cloudwatch_metric_alarm.function : a.tags]) :
     jsonencode(t) == jsonencode({ environment = "dev", project = "elastic-trainer" })])
@@ -230,14 +235,14 @@ run "prod_names_tags_and_token_url" {
 
   assert {
     condition = alltrue([for n in concat([
-      aws_apigatewayv2_api.main.name, aws_dynamodb_table.main.name, aws_kms_key.signing.description,
+      aws_apigatewayv2_api.main.name, aws_cloudwatch_log_metric_filter.server_errors.name, aws_kms_key.signing.description,
       aws_kms_key.mac.description, aws_iam_role.api.name, aws_iam_role.sweep.name, aws_iam_role_policy.api.name,
       aws_iam_role_policy.sweep.name, aws_lambda_function.api.function_name, aws_lambda_function.sweep.function_name,
       aws_lambda_permission.api.statement_id, aws_lambda_permission.sweep.statement_id,
       aws_cloudwatch_event_rule.sweep.name, aws_cloudwatch_event_target.sweep.target_id,
       aws_cloudwatch_log_group.api.name, aws_cloudwatch_log_group.sweep.name, aws_cloudwatch_log_group.access.name,
       aws_sns_topic.alarms.name, aws_cloudwatch_metric_alarm.api_5xx.alarm_name,
-      aws_cloudwatch_metric_alarm.table_throttles.alarm_name, aws_cloudwatch_metric_alarm.sweep_missed.alarm_name,
+      aws_cloudwatch_metric_alarm.api_server_errors.alarm_name, aws_cloudwatch_metric_alarm.sweep_missed.alarm_name,
       aws_budgets_budget.monthly.name,
     ], [for a in aws_cloudwatch_metric_alarm.function : a.alarm_name]) : startswith(n, "elastic-trainer-prod-")])
     error_message = "A prod resource name lacks the prefix."
@@ -250,12 +255,12 @@ run "prod_names_tags_and_token_url" {
 
   assert {
     condition = alltrue([for t in concat([
-      aws_apigatewayv2_api.main.tags, aws_apigatewayv2_stage.default.tags, aws_dynamodb_table.main.tags,
+      aws_apigatewayv2_api.main.tags, aws_apigatewayv2_stage.default.tags,
       aws_kms_key.signing.tags, aws_kms_key.mac.tags, aws_iam_role.api.tags, aws_iam_role.sweep.tags,
       aws_lambda_function.api.tags, aws_lambda_function.sweep.tags, aws_cloudwatch_event_rule.sweep.tags,
       aws_cloudwatch_log_group.api.tags, aws_cloudwatch_log_group.sweep.tags, aws_cloudwatch_log_group.access.tags,
       aws_sns_topic.alarms.tags, aws_cloudwatch_metric_alarm.api_5xx.tags,
-      aws_cloudwatch_metric_alarm.table_throttles.tags, aws_cloudwatch_metric_alarm.sweep_missed.tags,
+      aws_cloudwatch_metric_alarm.api_server_errors.tags, aws_cloudwatch_metric_alarm.sweep_missed.tags,
       aws_budgets_budget.monthly.tags,
       ], [for a in aws_cloudwatch_metric_alarm.function : a.tags]) :
     jsonencode(t) == jsonencode({ environment = "prod", project = "elastic-trainer" })])
@@ -268,6 +273,20 @@ run "prod_names_tags_and_token_url" {
       aws_lambda_function.api.environment[0].variables.TOKEN_AUDIENCE == "https://api.trainer.elasticninja.com"
     )
     error_message = "Wrong prod issuer or audience."
+  }
+
+  assert {
+    condition = jsonencode([
+      data.aws_secretsmanager_secret.db_app.name, output.db_name,
+      aws_lambda_function.api.environment[0].variables.DB_NAME, aws_lambda_function.sweep.environment[0].variables.DB_NAME,
+      aws_cloudwatch_log_metric_filter.server_errors.log_group_name,
+      aws_cloudwatch_log_metric_filter.server_errors.metric_transformation[0].namespace,
+      aws_cloudwatch_metric_alarm.api_server_errors.namespace,
+      ]) == jsonencode([
+      "elastic-trainer-prod-db-app", "elastic_trainer_prod", "elastic_trainer_prod", "elastic_trainer_prod",
+      "elastic-trainer-prod-api", "elastic-trainer-prod", "elastic-trainer-prod",
+    ])
+    error_message = "The prod secret, database or metric namespace is wrong."
   }
 }
 
@@ -292,14 +311,12 @@ run "iam_and_key_policies" {
       Version = "2012-10-17"
       Statement = [
         {
-          Sid    = "Table"
-          Effect = "Allow"
-          Action = [
-            "dynamodb:ConditionCheckItem", "dynamodb:DeleteItem", "dynamodb:GetItem",
-            "dynamodb:PutItem", "dynamodb:UpdateItem",
-          ]
-          Resource = "arn:aws:dynamodb:eu-west-1::table/managed"
+          Sid      = "Database"
+          Effect   = "Allow"
+          Action   = ["rds-data:ExecuteStatement"]
+          Resource = "arn:aws:rds:eu-west-1:${format("%012d", 0)}:cluster:example-cluster"
         },
+        { Sid = "DatabaseSecret", Effect = "Allow", Action = ["secretsmanager:GetSecretValue"], Resource = "arn:aws:secretsmanager:eu-west-1::secret:db-app" },
         { Sid = "Logs", Effect = "Allow", Action = ["logs:CreateLogStream", "logs:PutLogEvents"], Resource = "arn:aws:logs:eu-west-1::log-group:api:*" },
         { Sid = "Sign", Effect = "Allow", Action = ["kms:Sign"], Condition = { StringEquals = { "kms:SigningAlgorithm" = "ECDSA_SHA_256" } }, Resource = "arn:aws:kms:eu-west-1::key/signing" },
         { Sid = "PublicKey", Effect = "Allow", Action = ["kms:GetPublicKey"], Resource = "arn:aws:kms:eu-west-1::key/signing" },
@@ -314,14 +331,12 @@ run "iam_and_key_policies" {
       Version = "2012-10-17"
       Statement = [
         {
-          Sid    = "Table"
-          Effect = "Allow"
-          Action = [
-            "dynamodb:DeleteItem", "dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:Query", "dynamodb:Scan",
-            "dynamodb:UpdateItem",
-          ]
-          Resource = "arn:aws:dynamodb:eu-west-1::table/managed"
+          Sid      = "Database"
+          Effect   = "Allow"
+          Action   = ["rds-data:ExecuteStatement"]
+          Resource = "arn:aws:rds:eu-west-1:${format("%012d", 0)}:cluster:example-cluster"
         },
+        { Sid = "DatabaseSecret", Effect = "Allow", Action = ["secretsmanager:GetSecretValue"], Resource = "arn:aws:secretsmanager:eu-west-1::secret:db-app" },
         { Sid = "Logs", Effect = "Allow", Action = ["logs:CreateLogStream", "logs:PutLogEvents"], Resource = "arn:aws:logs:eu-west-1::log-group:sweep:*" },
       ]
     })
@@ -390,25 +405,9 @@ run "iam_and_key_policies" {
   }
 }
 
+# format() for the fake secret ARN: the secrets check reads a quoted value after a SECRET name as a real one.
 run "defaults" {
   command = plan
-
-  assert {
-    condition = (
-      aws_dynamodb_table.main.billing_mode == "PAY_PER_REQUEST" &&
-      aws_dynamodb_table.main.hash_key == "pk" && aws_dynamodb_table.main.range_key == "sk" &&
-      jsonencode({ for a in aws_dynamodb_table.main.attribute : a.name => a.type }) == jsonencode({ pk = "S", sk = "S" }) &&
-      jsonencode([for t in aws_dynamodb_table.main.ttl : [t.attribute_name, t.enabled]]) == jsonencode([["expiresAt", true]]) &&
-      aws_dynamodb_table.main.deletion_protection_enabled == true &&
-      jsonencode([for p in aws_dynamodb_table.main.point_in_time_recovery : [p.enabled, p.recovery_period_in_days]]) == jsonencode([[true, 7]])
-    )
-    error_message = "Table settings are wrong."
-  }
-
-  assert {
-    condition     = length(aws_dynamodb_table.main.replica) == 0 && aws_dynamodb_table.main.stream_enabled != true
-    error_message = "The table must have no replica or stream."
-  }
 
   assert {
     condition = (
@@ -416,6 +415,11 @@ run "defaults" {
       aws_apigatewayv2_stage.default.name == "$default" && aws_apigatewayv2_stage.default.auto_deploy == true
     )
     error_message = "Payload format or stage is wrong."
+  }
+
+  assert {
+    condition     = aws_lambda_function.api.timeout == 20 && aws_apigatewayv2_integration.api.timeout_milliseconds == 30000
+    error_message = "The api timeout must default to 20 s and the gateway limit be 30000 ms."
   }
 
   assert {
@@ -427,13 +431,13 @@ run "defaults" {
   }
 
   assert {
-    condition     = aws_lambda_function.api.memory_size == 256 && length(data.aws_dynamodb_table.active) == 0
-    error_message = "The api must have 256 MB and no copy is looked up by default."
+    condition     = aws_lambda_function.api.memory_size == 256
+    error_message = "The api must have 256 MB."
   }
 
   assert {
-    condition     = output.active_table_name == "elastic-trainer-dev-data"
-    error_message = "The managed table must be active by default."
+    condition     = data.aws_secretsmanager_secret.db_app.name == "elastic-trainer-dev-db-app" && output.db_name == "elastic_trainer_dev"
+    error_message = "The app secret or the default database is wrong."
   }
 
   assert {
@@ -451,10 +455,12 @@ run "defaults" {
   assert {
     condition = jsonencode(aws_lambda_function.api.environment[0].variables) == jsonencode({
       ACCOUNT_MAC_KEY_ID = "mac-key-id"
+      DB_CLUSTER_ARN     = "arn:aws:rds:eu-west-1:${format("%012d", 0)}:cluster:example-cluster"
+      DB_NAME            = "elastic_trainer_dev"
+      DB_SECRET_ARN      = format("arn:aws:secretsmanager:eu-west-1::%s", "secret:db-app")
       GOOGLE_CLIENT_ID   = "client-id-placeholder"
       MAC_KEY_ID         = "mac-key-id"
       SIGNING_KEY_ID     = "signing-key-id"
-      TABLE_NAME         = "elastic-trainer-dev-data"
       TOKEN_AUDIENCE     = "https://api.trainer-dev.elasticninja.com"
       TOKEN_ISSUER       = "https://api.trainer-dev.elasticninja.com"
     })
@@ -462,7 +468,11 @@ run "defaults" {
   }
 
   assert {
-    condition     = jsonencode(aws_lambda_function.sweep.environment[0].variables) == jsonencode({ TABLE_NAME = "elastic-trainer-dev-data" })
+    condition = jsonencode(aws_lambda_function.sweep.environment[0].variables) == jsonencode({
+      DB_CLUSTER_ARN = "arn:aws:rds:eu-west-1:${format("%012d", 0)}:cluster:example-cluster"
+      DB_NAME        = "elastic_trainer_dev"
+      DB_SECRET_ARN  = format("arn:aws:secretsmanager:eu-west-1::%s", "secret:db-app")
+    })
     error_message = "The sweep environment is wrong."
   }
 
@@ -537,15 +547,17 @@ run "alarms_and_budget" {
 
   assert {
     condition = jsonencode({ for k, a in merge(aws_cloudwatch_metric_alarm.function, {
-      "api-5xx"      = aws_cloudwatch_metric_alarm.api_5xx
-      "sweep-missed" = aws_cloudwatch_metric_alarm.sweep_missed
+      "api-5xx"           = aws_cloudwatch_metric_alarm.api_5xx
+      "api-server-errors" = aws_cloudwatch_metric_alarm.api_server_errors
+      "sweep-missed"      = aws_cloudwatch_metric_alarm.sweep_missed
       }) : k => [a.namespace, a.metric_name, a.dimensions, a.statistic, a.period, a.evaluation_periods, a.comparison_operator, a.threshold, a.treat_missing_data, a.alarm_actions]
       }) == jsonencode({
-      "api-errors"    = ["AWS/Lambda", "Errors", { FunctionName = "elastic-trainer-dev-api" }, "Sum", 300, 1, "GreaterThanOrEqualToThreshold", 1, "notBreaching", ["arn:aws:sns:eu-west-1::alarms"]]
-      "api-throttles" = ["AWS/Lambda", "Throttles", { FunctionName = "elastic-trainer-dev-api" }, "Sum", 300, 1, "GreaterThanOrEqualToThreshold", 1, "notBreaching", ["arn:aws:sns:eu-west-1::alarms"]]
-      "sweep-errors"  = ["AWS/Lambda", "Errors", { FunctionName = "elastic-trainer-dev-sweep" }, "Sum", 300, 1, "GreaterThanOrEqualToThreshold", 1, "notBreaching", ["arn:aws:sns:eu-west-1::alarms"]]
-      "api-5xx"       = ["AWS/ApiGateway", "5xx", { ApiId = "api-id" }, "Sum", 300, 1, "GreaterThanOrEqualToThreshold", 1, "notBreaching", ["arn:aws:sns:eu-west-1::alarms"]]
-      "sweep-missed"  = ["AWS/Lambda", "Invocations", { FunctionName = "elastic-trainer-dev-sweep" }, "Sum", 3600, 26, "LessThanThreshold", 1, "breaching", ["arn:aws:sns:eu-west-1::alarms"]]
+      "api-errors"        = ["AWS/Lambda", "Errors", { FunctionName = "elastic-trainer-dev-api" }, "Sum", 300, 1, "GreaterThanOrEqualToThreshold", 1, "notBreaching", ["arn:aws:sns:eu-west-1::alarms"]]
+      "api-throttles"     = ["AWS/Lambda", "Throttles", { FunctionName = "elastic-trainer-dev-api" }, "Sum", 300, 1, "GreaterThanOrEqualToThreshold", 1, "notBreaching", ["arn:aws:sns:eu-west-1::alarms"]]
+      "sweep-errors"      = ["AWS/Lambda", "Errors", { FunctionName = "elastic-trainer-dev-sweep" }, "Sum", 300, 1, "GreaterThanOrEqualToThreshold", 1, "notBreaching", ["arn:aws:sns:eu-west-1::alarms"]]
+      "api-5xx"           = ["AWS/ApiGateway", "5xx", { ApiId = "api-id" }, "Sum", 300, 6, "GreaterThanOrEqualToThreshold", 1, "notBreaching", ["arn:aws:sns:eu-west-1::alarms"]]
+      "api-server-errors" = ["elastic-trainer-dev", "server-errors", null, "Sum", 300, 1, "GreaterThanOrEqualToThreshold", 1, "notBreaching", ["arn:aws:sns:eu-west-1::alarms"]]
+      "sweep-missed"      = ["AWS/Lambda", "Invocations", { FunctionName = "elastic-trainer-dev-sweep" }, "Sum", 3600, 26, "LessThanThreshold", 1, "breaching", ["arn:aws:sns:eu-west-1::alarms"]]
     })
     error_message = "A metric alarm is wrong."
   }
@@ -556,21 +568,37 @@ run "alarms_and_budget" {
   }
 
   assert {
-    condition = (
-      jsonencode({ for q in aws_cloudwatch_metric_alarm.table_throttles.metric_query : q.id => {
-        expression = q.expression
-        returns    = q.return_data == true
-        metric     = [for m in q.metric : [m.namespace, m.metric_name, m.dimensions, m.stat, m.period]]
-        } }) == jsonencode({
-        reads  = { expression = null, returns = false, metric = [["AWS/DynamoDB", "ReadThrottleEvents", { TableName = "elastic-trainer-dev-data" }, "Sum", 300]] }
-        total  = { expression = "SUM([reads, writes])", returns = true, metric = [] }
-        writes = { expression = null, returns = false, metric = [["AWS/DynamoDB", "WriteThrottleEvents", { TableName = "elastic-trainer-dev-data" }, "Sum", 300]] }
-      }) &&
-      jsonencode(aws_cloudwatch_metric_alarm.table_throttles.alarm_actions) == jsonencode(["arn:aws:sns:eu-west-1::alarms"]) &&
-      aws_cloudwatch_metric_alarm.table_throttles.threshold == 1 &&
-      aws_cloudwatch_metric_alarm.table_throttles.comparison_operator == "GreaterThanOrEqualToThreshold"
-    )
-    error_message = "The table throttle alarm is wrong."
+    condition     = aws_cloudwatch_metric_alarm.api_5xx.datapoints_to_alarm == 6
+    error_message = "api-5xx must need all six periods."
+  }
+
+  # The only 503 left out is one whose cause names a resuming database.
+  assert {
+    condition = jsonencode({
+      name      = aws_cloudwatch_log_metric_filter.server_errors.name
+      log_group = aws_cloudwatch_log_metric_filter.server_errors.log_group_name
+      pattern   = aws_cloudwatch_log_metric_filter.server_errors.pattern
+      metrics = [for m in aws_cloudwatch_log_metric_filter.server_errors.metric_transformation :
+      [m.namespace, m.name, m.value]]
+      }) == jsonencode({
+      name      = "elastic-trainer-dev-server-errors"
+      log_group = "elastic-trainer-dev-api"
+      pattern   = "{ $.status >= 500 && ($.status != 503 || $.cause != \"*DatabaseResumingException*\") }"
+      metrics   = [["elastic-trainer-dev", "server-errors", "1"]]
+    })
+    error_message = "The server error metric filter is wrong."
+  }
+
+  # The alarm names no dimensions, so a dimension on the filter would leave it with no data.
+  assert {
+    condition     = aws_cloudwatch_log_metric_filter.server_errors.metric_transformation[0].dimensions == null
+    error_message = "The metric filter must have no dimensions."
+  }
+
+  # WARN would drop the request lines the filter reads. A plan cannot show an unset value, so read the source.
+  assert {
+    condition     = var.environment == "dev" && length(regexall("\\bapplication_log_level\\s*=", join("\n", [for f in fileset(".", "*.tf") : file(f)]))) == 0
+    error_message = "application_log_level must not be set."
   }
 
   assert {
@@ -599,7 +627,7 @@ run "alarms_and_budget" {
     condition = nonsensitive(
       aws_sns_topic_subscription.email.topic_arn == "arn:aws:sns:eu-west-1::alarms" &&
       aws_sns_topic_subscription.email.protocol == "email" &&
-      aws_sns_topic_subscription.email.endpoint == "owner@example.com"
+      aws_sns_topic_subscription.email.endpoint == "owner@mail.example"
     )
     error_message = "The email subscription is wrong."
   }
@@ -618,74 +646,17 @@ run "alarms_and_budget" {
   }
 
   assert {
+    condition     = output.alarm_topic_arn == "arn:aws:sns:eu-west-1::alarms"
+    error_message = "The alarm_topic_arn output must be the alarm topic."
+  }
+
+  assert {
     condition = jsonencode(sort([for n in aws_budgets_budget.monthly.notification :
       "${n.notification_type} ${n.threshold} ${n.threshold_type} ${n.comparison_operator}"])) == jsonencode([
       "ACTUAL 100 PERCENTAGE GREATER_THAN", "ACTUAL 80 PERCENTAGE GREATER_THAN", "FORECASTED 100 PERCENTAGE GREATER_THAN",
     ])
     error_message = "The budget notifications are wrong."
   }
-}
-
-run "restored_table" {
-  command = plan
-
-  variables {
-    active_table_name = "elastic-trainer-dev-restored"
-  }
-
-  assert {
-    condition = (
-      output.active_table_name == "elastic-trainer-dev-restored" &&
-      aws_dynamodb_table.main.name == "elastic-trainer-dev-data" &&
-      output.table_name == "elastic-trainer-dev-data" &&
-      aws_lambda_function.api.environment[0].variables.TABLE_NAME == "elastic-trainer-dev-restored" &&
-      aws_lambda_function.sweep.environment[0].variables.TABLE_NAME == "elastic-trainer-dev-restored"
-    )
-    error_message = "The functions must use the restored table and the managed table stay as it was."
-  }
-
-  assert {
-    condition = alltrue([for p in [aws_iam_role_policy.api.policy, aws_iam_role_policy.sweep.policy] :
-    jsonencode([for s in jsondecode(p).Statement : s.Resource if s.Sid == "Table"]) == jsonencode(["arn:aws:dynamodb:eu-west-1:ACCOUNT:table/elastic-trainer-dev-restored"])])
-    error_message = "Both roles must be limited to the restored table."
-  }
-
-  assert {
-    condition = jsonencode(flatten([for q in aws_cloudwatch_metric_alarm.table_throttles.metric_query : [for m in q.metric : m.dimensions]])) == jsonencode([
-      { TableName = "elastic-trainer-dev-restored" }, { TableName = "elastic-trainer-dev-restored" },
-    ])
-    error_message = "The throttle alarm must watch the restored table."
-  }
-}
-
-run "restored_table_wrong_prefix" {
-  command = plan
-
-  variables {
-    active_table_name = "other-dev-data"
-  }
-
-  expect_failures = [var.active_table_name]
-}
-
-run "restored_table_wrong_environment" {
-  command = plan
-
-  variables {
-    active_table_name = "elastic-trainer-prod-data"
-  }
-
-  expect_failures = [var.active_table_name]
-}
-
-run "restored_table_wildcard" {
-  command = plan
-
-  variables {
-    active_table_name = "elastic-trainer-dev-*"
-  }
-
-  expect_failures = [var.active_table_name]
 }
 
 run "options_set" {
@@ -762,201 +733,190 @@ run "throttles_too_high" {
   expect_failures = [var.default_rate_limit, var.default_burst_limit, var.auth_rate_limit, var.auth_burst_limit]
 }
 
-run "copy_wrong_hash_key" {
+run "db_name_with_suffix" {
   command = plan
 
   variables {
-    active_table_name = "elastic-trainer-dev-restored"
-  }
-
-  override_data {
-    target = data.aws_dynamodb_table.active
-    values = {
-      hash_key                    = "id"
-      range_key                   = "sk"
-      deletion_protection_enabled = true
-      ttl                         = [{ attribute_name = "expiresAt", enabled = true }]
-      point_in_time_recovery      = [{ enabled = true, recovery_period_in_days = 7 }]
-    }
-  }
-
-  expect_failures = [data.aws_dynamodb_table.active]
-}
-
-run "copy_wrong_range_key" {
-  command = plan
-
-  variables {
-    active_table_name = "elastic-trainer-dev-restored"
-  }
-
-  override_data {
-    target = data.aws_dynamodb_table.active
-    values = {
-      hash_key                    = "pk"
-      range_key                   = "id"
-      deletion_protection_enabled = true
-      ttl                         = [{ attribute_name = "expiresAt", enabled = true }]
-      point_in_time_recovery      = [{ enabled = true, recovery_period_in_days = 7 }]
-    }
-  }
-
-  expect_failures = [data.aws_dynamodb_table.active]
-}
-
-run "copy_ttl_off" {
-  command = plan
-
-  variables {
-    active_table_name = "elastic-trainer-dev-restored"
-  }
-
-  override_data {
-    target = data.aws_dynamodb_table.active
-    values = {
-      hash_key                    = "pk"
-      range_key                   = "sk"
-      deletion_protection_enabled = true
-      ttl                         = [{ attribute_name = "expiresAt", enabled = false }]
-      point_in_time_recovery      = [{ enabled = true, recovery_period_in_days = 7 }]
-    }
-  }
-
-  expect_failures = [data.aws_dynamodb_table.active]
-}
-
-run "copy_ttl_wrong_attribute" {
-  command = plan
-
-  variables {
-    active_table_name = "elastic-trainer-dev-restored"
-  }
-
-  override_data {
-    target = data.aws_dynamodb_table.active
-    values = {
-      hash_key                    = "pk"
-      range_key                   = "sk"
-      deletion_protection_enabled = true
-      ttl                         = [{ attribute_name = "other", enabled = true }]
-      point_in_time_recovery      = [{ enabled = true, recovery_period_in_days = 7 }]
-    }
-  }
-
-  expect_failures = [data.aws_dynamodb_table.active]
-}
-
-run "copy_deletion_protection_off" {
-  command = plan
-
-  variables {
-    active_table_name = "elastic-trainer-dev-restored"
-  }
-
-  override_data {
-    target = data.aws_dynamodb_table.active
-    values = {
-      hash_key                    = "pk"
-      range_key                   = "sk"
-      deletion_protection_enabled = false
-      ttl                         = [{ attribute_name = "expiresAt", enabled = true }]
-      point_in_time_recovery      = [{ enabled = true, recovery_period_in_days = 7 }]
-    }
-  }
-
-  expect_failures = [data.aws_dynamodb_table.active]
-}
-
-run "copy_recovery_off" {
-  command = plan
-
-  variables {
-    active_table_name = "elastic-trainer-dev-restored"
-  }
-
-  override_data {
-    target = data.aws_dynamodb_table.active
-    values = {
-      hash_key                    = "pk"
-      range_key                   = "sk"
-      deletion_protection_enabled = true
-      ttl                         = [{ attribute_name = "expiresAt", enabled = true }]
-      point_in_time_recovery      = [{ enabled = false, recovery_period_in_days = 7 }]
-    }
-  }
-
-  expect_failures = [data.aws_dynamodb_table.active]
-}
-
-run "copy_wrong_recovery_period" {
-  command = plan
-
-  variables {
-    active_table_name = "elastic-trainer-dev-restored"
-  }
-
-  override_data {
-    target = data.aws_dynamodb_table.active
-    values = {
-      hash_key                    = "pk"
-      range_key                   = "sk"
-      deletion_protection_enabled = true
-      ttl                         = [{ attribute_name = "expiresAt", enabled = true }]
-      point_in_time_recovery      = [{ enabled = true, recovery_period_in_days = 35 }]
-    }
-  }
-
-  expect_failures = [data.aws_dynamodb_table.active]
-}
-
-run "managed_table_renamed" {
-  command = plan
-
-  variables {
-    managed_table_name = "elastic-trainer-dev-restored"
+    db_name = "elastic_trainer_dev_restored_2"
   }
 
   assert {
-    condition = (
-      aws_dynamodb_table.main.name == "elastic-trainer-dev-restored" &&
-      output.table_name == "elastic-trainer-dev-restored" &&
-      output.active_table_name == "elastic-trainer-dev-restored" &&
-      aws_lambda_function.api.environment[0].variables.TABLE_NAME == "elastic-trainer-dev-restored" &&
-      aws_iam_role.api.name == "elastic-trainer-dev-api" &&
-      length(data.aws_dynamodb_table.active) == 0
-    )
-    error_message = "managed_table_name must rename the managed table only."
+    condition = jsonencode([
+      output.db_name, aws_lambda_function.api.environment[0].variables.DB_NAME,
+      aws_lambda_function.sweep.environment[0].variables.DB_NAME,
+    ]) == jsonencode(["elastic_trainer_dev_restored_2", "elastic_trainer_dev_restored_2", "elastic_trainer_dev_restored_2"])
+    error_message = "Both functions must use the named database."
   }
 }
 
-run "managed_table_wrong_prefix" {
+run "db_name_prod_with_suffix" {
   command = plan
 
   variables {
-    managed_table_name = "other-dev-data"
+    environment = "prod"
+    db_name     = "elastic_trainer_prod_restored"
   }
 
-  expect_failures = [var.managed_table_name]
+  assert {
+    condition     = output.db_name == "elastic_trainer_prod_restored"
+    error_message = "A prod suffix must be accepted."
+  }
 }
 
-run "managed_table_wrong_environment" {
+run "db_name_other_environment" {
   command = plan
 
   variables {
-    managed_table_name = "elastic-trainer-prod-data"
+    db_name = "elastic_trainer_prod"
   }
 
-  expect_failures = [var.managed_table_name]
+  expect_failures = [var.db_name]
 }
 
-run "managed_table_wildcard" {
+run "db_name_longer_environment" {
   command = plan
 
   variables {
-    managed_table_name = "elastic-trainer-dev-*"
+    db_name = "elastic_trainer_devx"
   }
 
-  expect_failures = [var.managed_table_name]
+  expect_failures = [var.db_name]
+}
+
+run "db_name_unrelated" {
+  command = plan
+
+  variables {
+    db_name = "postgres"
+  }
+
+  expect_failures = [var.db_name]
+}
+
+run "db_name_uppercase" {
+  command = plan
+
+  variables {
+    db_name = "elastic_trainer_dev_A"
+  }
+
+  expect_failures = [var.db_name]
+}
+
+run "db_name_quote" {
+  command = plan
+
+  variables {
+    db_name = "elastic_trainer_dev_a\"b"
+  }
+
+  expect_failures = [var.db_name]
+}
+
+run "db_name_hyphen" {
+  command = plan
+
+  variables {
+    db_name = "elastic_trainer_dev_a-b"
+  }
+
+  expect_failures = [var.db_name]
+}
+
+run "db_cluster_arn_wildcard" {
+  command = plan
+
+  variables {
+    db_cluster_arn = "arn:aws:rds:eu-west-1:${format("%012d", 0)}:cluster:*"
+  }
+
+  expect_failures = [var.db_cluster_arn]
+}
+
+run "db_cluster_arn_partial_wildcard" {
+  command = plan
+
+  variables {
+    db_cluster_arn = "arn:aws:rds:eu-west-1:${format("%012d", 0)}:cluster:example-*"
+  }
+
+  expect_failures = [var.db_cluster_arn]
+}
+
+run "db_cluster_arn_wrong_service" {
+  command = plan
+
+  variables {
+    db_cluster_arn = "arn:aws:dynamodb:eu-west-1:${format("%012d", 0)}:cluster:example-cluster"
+  }
+
+  expect_failures = [var.db_cluster_arn]
+}
+
+run "db_cluster_arn_wrong_region" {
+  command = plan
+
+  variables {
+    db_cluster_arn = "arn:aws:rds:us-east-1:${format("%012d", 0)}:cluster:example-cluster"
+  }
+
+  expect_failures = [var.db_cluster_arn]
+}
+
+run "db_cluster_arn_placeholder" {
+  command = plan
+
+  variables {
+    db_cluster_arn = "REPLACE_WITH_DB_CLUSTER_ARN"
+  }
+
+  expect_failures = [var.db_cluster_arn]
+}
+
+run "api_timeout_bounds_low" {
+  command = plan
+
+  variables {
+    api_timeout = 1
+  }
+
+  assert {
+    condition     = aws_lambda_function.api.timeout == 1
+    error_message = "1 s must be accepted."
+  }
+}
+
+run "api_timeout_bounds_high" {
+  command = plan
+
+  variables {
+    api_timeout = 29
+  }
+
+  assert {
+    condition     = aws_lambda_function.api.timeout == 29
+    error_message = "29 s must be accepted."
+  }
+}
+
+run "api_timeout_zero" {
+  command = plan
+
+  variables {
+    api_timeout = 0
+  }
+
+  expect_failures = [var.api_timeout]
+}
+
+run "api_timeout_at_gateway_limit" {
+  command = plan
+
+  variables {
+    api_timeout = 30
+  }
+
+  expect_failures = [var.api_timeout]
 }
 
 run "api_memory_too_small" {
@@ -967,4 +927,70 @@ run "api_memory_too_small" {
   }
 
   expect_failures = [var.api_memory_size]
+}
+
+run "sweep_timeout_bounds_low" {
+  command = plan
+
+  variables {
+    sweep_timeout = 1
+  }
+
+  assert {
+    condition     = aws_lambda_function.sweep.timeout == 1
+    error_message = "1 s must be accepted."
+  }
+}
+
+run "sweep_timeout_bounds_high" {
+  command = plan
+
+  variables {
+    sweep_timeout = 300
+  }
+
+  assert {
+    condition     = aws_lambda_function.sweep.timeout == 300
+    error_message = "300 s must be accepted."
+  }
+}
+
+run "sweep_timeout_zero" {
+  command = plan
+
+  variables {
+    sweep_timeout = 0
+  }
+
+  expect_failures = [var.sweep_timeout]
+}
+
+run "sweep_timeout_above_stop_wait" {
+  command = plan
+
+  variables {
+    sweep_timeout = 301
+  }
+
+  expect_failures = [var.sweep_timeout]
+}
+
+run "alarm_email_placeholder" {
+  command = plan
+
+  variables {
+    alarm_email = "owner@example.com"
+  }
+
+  expect_failures = [var.alarm_email]
+}
+
+run "alarm_email_two_addresses" {
+  command = plan
+
+  variables {
+    alarm_email = "owner@mail.example,other@mail.example"
+  }
+
+  expect_failures = [var.alarm_email]
 }

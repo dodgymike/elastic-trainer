@@ -18,6 +18,11 @@ variable "sweep_zip_path" {
 
 variable "google_client_id" {
   type = string
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9-]+\\.apps\\.googleusercontent\\.com$", var.google_client_id))
+    error_message = "google_client_id must be an OAuth client id ending in .apps.googleusercontent.com."
+  }
 }
 
 variable "alarm_email" {
@@ -45,14 +50,17 @@ variable "disable_execute_api_endpoint" {
   default = false
 }
 
-# Set only when retiring a table after a restore (see ../../README.md).
-variable "managed_table_name" {
-  type    = string
-  default = null
+variable "db_cluster_arn" {
+  type = string
+
+  validation {
+    condition     = try(split(":", var.db_cluster_arn)[4], "") == var.aws_account_id
+    error_message = "db_cluster_arn must be a cluster ARN in the account aws_account_id."
+  }
 }
 
 # Set only after a restore (see ../../README.md).
-variable "active_table_name" {
+variable "db_name" {
   type    = string
   default = null
 }

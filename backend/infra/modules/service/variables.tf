@@ -19,9 +19,18 @@ variable "google_client_id" {
   type = string
 }
 
+# Checked here, not in envs/dev: a failed root validation prints the tfvars line, address and all.
 variable "alarm_email" {
   type      = string
   sensitive = true
+
+  validation {
+    condition = (
+      can(regex("^[^@\\s,;<>]+@[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+$", var.alarm_email)) &&
+      !can(regex("(?i)[@.]example\\.com$", var.alarm_email))
+    )
+    error_message = "alarm_email must be one email address, and not a placeholder at example.com."
+  }
 }
 
 # Off by default: starting log delivery may change a CloudWatch Logs resource policy (owner's decision).
@@ -77,12 +86,23 @@ variable "auth_burst_limit" {
 
 variable "api_timeout" {
   type    = number
-  default = 10
+  default = 20
+
+  validation {
+    condition     = var.api_timeout >= 1 && var.api_timeout <= 29
+    error_message = "api_timeout must be between 1 and 29 seconds."
+  }
 }
 
+# The stop procedure waits 5 minutes for running invocations.
 variable "sweep_timeout" {
   type    = number
   default = 300
+
+  validation {
+    condition     = var.sweep_timeout >= 1 && var.sweep_timeout <= 300
+    error_message = "sweep_timeout must be between 1 and 300 seconds."
+  }
 }
 
 # A 256 KB request of tiny objects allocated about 53 MB in a test, so 256 MB leaves room for Go's garbage collector.
@@ -121,24 +141,24 @@ variable "budget_limit_usd" {
   default = 10
 }
 
-# Name of the table Terraform manages; null means <prefix>data. Change it only as infra/README.md describes.
-variable "managed_table_name" {
-  type    = string
-  default = null
+variable "db_cluster_arn" {
+  type        = string
+  description = "The Aurora cluster the functions reach through the RDS Data API."
 
+  # No wildcard can match, because the ARN is used as an IAM resource.
   validation {
-    condition     = var.managed_table_name == null ? true : can(regex("^elastic-trainer-${var.environment}-[A-Za-z0-9_.-]+$", var.managed_table_name))
-    error_message = "managed_table_name must be a table name starting with elastic-trainer-<env>-."
+    condition     = can(regex("^arn:aws:rds:eu-west-1:[0-9]{12}:cluster:[A-Za-z][A-Za-z0-9-]*$", var.db_cluster_arn))
+    error_message = "db_cluster_arn must be the ARN of one RDS cluster in eu-west-1."
   }
 }
 
-# A restored copy of the table (see infra/README.md). Null means the table Terraform manages.
-variable "active_table_name" {
+# Set only after a restore (see ../../README.md). Null means elastic_trainer_<env>.
+variable "db_name" {
   type    = string
   default = null
 
   validation {
-    condition     = var.active_table_name == null ? true : can(regex("^elastic-trainer-${var.environment}-[A-Za-z0-9_.-]+$", var.active_table_name))
-    error_message = "active_table_name must be a table name starting with elastic-trainer-<env>-."
+    condition     = var.db_name == null ? true : can(regex("^elastic_trainer_${var.environment}(_[a-z0-9_]+)?$", var.db_name))
+    error_message = "db_name must be elastic_trainer_<env>, optionally followed by _ and lower-case letters, digits or _."
   }
 }

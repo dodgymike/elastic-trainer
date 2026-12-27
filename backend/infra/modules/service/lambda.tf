@@ -22,15 +22,14 @@ resource "aws_lambda_function" "api" {
 
   # Bare key ids: an id can appear in a public token header, and an ARN holds the account id.
   environment {
-    variables = {
-      TABLE_NAME         = local.active_table_name
+    variables = merge(local.database_environment, {
       SIGNING_KEY_ID     = aws_kms_key.signing.key_id
       MAC_KEY_ID         = aws_kms_key.mac.key_id
       ACCOUNT_MAC_KEY_ID = aws_kms_key.mac.key_id
       GOOGLE_CLIENT_ID   = var.google_client_id
       TOKEN_ISSUER       = local.token_url
       TOKEN_AUDIENCE     = local.token_url
-    }
+    })
   }
 
   tags = local.tags
@@ -61,9 +60,7 @@ resource "aws_lambda_function" "sweep" {
   }
 
   environment {
-    variables = {
-      TABLE_NAME = local.active_table_name
-    }
+    variables = local.database_environment
   }
 
   tags = local.tags

@@ -58,11 +58,40 @@ resource "aws_cloudwatch_metric_alarm" "function" {
   tags                = local.tags
 }
 
+# Separate short resumes can each put one 503 in a period, so only six periods in a row (30 minutes) raise it.
 resource "aws_cloudwatch_metric_alarm" "api_5xx" {
   alarm_name          = "${local.prefix}api-5xx"
   namespace           = "AWS/ApiGateway"
   metric_name         = "5xx"
   dimensions          = { ApiId = aws_apigatewayv2_api.main.id }
+  statistic           = "Sum"
+  period              = 300
+  evaluation_periods  = 6
+  datapoints_to_alarm = 6
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  threshold           = 1
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.alarms.arn]
+  tags                = local.tags
+}
+
+# Every storage failure is a 503, so only one whose cause names a resuming database is left out.
+resource "aws_cloudwatch_log_metric_filter" "server_errors" {
+  name           = "${local.prefix}server-errors"
+  log_group_name = aws_cloudwatch_log_group.api.name
+  pattern        = "{ $.status >= 500 && ($.status != 503 || $.cause != \"*DatabaseResumingException*\") }"
+
+  metric_transformation {
+    name      = "server-errors"
+    namespace = trimsuffix(local.prefix, "-")
+    value     = "1"
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "api_server_errors" {
+  alarm_name          = "${local.prefix}api-server-errors"
+  namespace           = aws_cloudwatch_log_metric_filter.server_errors.metric_transformation[0].namespace
+  metric_name         = aws_cloudwatch_log_metric_filter.server_errors.metric_transformation[0].name
   statistic           = "Sum"
   period              = 300
   evaluation_periods  = 1
@@ -71,39 +100,6 @@ resource "aws_cloudwatch_metric_alarm" "api_5xx" {
   treat_missing_data  = "notBreaching"
   alarm_actions       = [aws_sns_topic.alarms.arn]
   tags                = local.tags
-}
-
-# These two metrics emit by TableName alone; SystemErrors and ThrottledRequests also need Operation.
-resource "aws_cloudwatch_metric_alarm" "table_throttles" {
-  alarm_name          = "${local.prefix}table-throttles"
-  evaluation_periods  = 1
-  comparison_operator = "GreaterThanOrEqualToThreshold"
-  threshold           = 1
-  treat_missing_data  = "notBreaching"
-  alarm_actions       = [aws_sns_topic.alarms.arn]
-  tags                = local.tags
-
-  metric_query {
-    id          = "total"
-    expression  = "SUM([reads, writes])"
-    return_data = true
-  }
-
-  dynamic "metric_query" {
-    for_each = { reads = "ReadThrottleEvents", writes = "WriteThrottleEvents" }
-
-    content {
-      id = metric_query.key
-
-      metric {
-        namespace   = "AWS/DynamoDB"
-        metric_name = metric_query.value
-        dimensions  = { TableName = local.active_table_name }
-        stat        = "Sum"
-        period      = 300
-      }
-    }
-  }
 }
 
 # 26 hourly periods, so a daily run that drifts a little does not raise it.

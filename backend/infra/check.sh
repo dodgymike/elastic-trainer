@@ -6,6 +6,19 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
+# Every folder directly under modules/ and envs/ that holds .tf files, modules first, in byte order.
+export LC_ALL=C
+dirs=()
+for path in "$root"/modules/*/ "$root"/envs/*/; do
+  compgen -G "$path*.tf" >/dev/null || continue
+  path=${path%/}
+  dirs+=("${path#"$root/"}")
+done
+((${#dirs[@]})) || {
+  echo "NO TERRAFORM FOLDERS in $root" >&2
+  exit 1
+}
+
 cache=${TF_PLUGIN_CACHE_DIR:-$work/plugin-cache}
 mkdir -p "$work/home" "$work/tmp" "$cache"
 cache=$(cd "$cache" && pwd)
@@ -23,7 +36,7 @@ tf() {
 dir=.
 tf -chdir="$root" fmt -check -recursive
 
-for dir in modules/db_secrets modules/service envs/dev-secrets envs/dev; do
+for dir in "${dirs[@]}"; do
   echo "== $dir"
   tf -chdir="$root/$dir" init -backend=false -input=false -lockfile=readonly
   tf -chdir="$root/$dir" validate
@@ -31,6 +44,12 @@ for dir in modules/db_secrets modules/service envs/dev-secrets envs/dev; do
     echo "NO TESTS in $dir" >&2
     exit 1
   }
+  for file in "$root/$dir"/tests/*.tftest.hcl; do
+    grep -q '^run "' "$file" || {
+      echo "NO RUNS in $dir/tests/${file##*/}" >&2
+      exit 1
+    }
+  done
   tf -chdir="$root/$dir" test -no-color | tee "$work/test.log"
   # A test file without runs succeeds.
   if grep -q '^Success! 0 passed' "$work/test.log"; then

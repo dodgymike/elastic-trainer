@@ -30,7 +30,10 @@ the root of the zip.
 For both `envs/` directories: save the plan, show it to the owner, and apply only that saved plan after the owner's
 yes (section 10 of `../DESIGN.md`). Stop if it replaces or destroys a key or a secret, or touches anything without
 the `elastic-trainer-<env>-` prefix. The exceptions are the secret versions named in "Rotating a password" and "If
-applying the secrets fails, or the state is lost". Afterwards a second plan must show no changes.
+applying the secrets fails, or the state is lost". Another exception is the domain module (`modules/domain`, added
+later): its certificate, certificate validation, API Gateway domain name and mapping, and its two DNS records (the
+certificate's validation record and the API's CNAME) don't carry the prefix. Afterwards a second plan must show no
+changes.
 
 Whenever a plan of `envs/dev/` isn't meant to ship code, use the zips of the deployed build, and stop if
 `source_code_hash` changes.
@@ -38,7 +41,9 @@ Whenever a plan of `envs/dev/` isn't meant to ship code, use the zips of the dep
 The person applying needs AWS credentials for the account. A missing read permission leaves an apply half failed. For
 `envs/dev-secrets/` the calls are `sts:GetCallerIdentity` and, in Secrets Manager, `GetRandomPassword`, `CreateSecret`,
 `TagResource`, `DescribeSecret`, `GetResourcePolicy`, `PutSecretValue` and `ListSecretVersionIds`, plus access to the
-state bucket.
+state bucket. For `envs/dev/` they need rights, including tagging, for API Gateway, Lambda, IAM (with `iam:PassRole`),
+KMS (with `kms:PutKeyPolicy`), CloudWatch, Logs, EventBridge, SNS and Budgets, plus `DescribeSecret` and
+`GetResourcePolicy` on the app secret, and access to the state bucket.
 
 In each directory, copy `dev.tfvars.example` to `dev.tfvars` and `dev.tfbackend.example` to `dev.tfbackend`, then:
 
@@ -51,6 +56,7 @@ Both files and the saved plan are ignored by git. Access logs stay off until the
 
 Delete `dev.tfplan` after applying, and also once a plan is rejected: it holds the account id, and in `envs/dev/`
 the alarm email and the cluster ARN.
+Never save `terraform show -json` output of any plan inside the repository.
 Keep the zips of every deployed build, because a restore needs them (a rebuild changes `source_code_hash`).
 
 ## First deployment
@@ -85,7 +91,7 @@ Before the first apply, the state bucket must already exist, private and version
 
 After the first apply:
 
-- Confirm the SNS subscription email, or no alarm is delivered.
+- Confirm the SNS subscription email promptly, because it expires. Until then no alarm is delivered.
 - `sweep-missed` may alarm until the first daily run.
 - The budget counts nothing until `project` is activated as a cost allocation tag. That is an account-wide setting,
   the owner's decision, and not part of this module. Then check that the budget shows spend. It counts the project
@@ -114,6 +120,9 @@ secret under `AWSPREVIOUS`.
 These steps are for `envs/dev-secrets/`. The steps for a failed apply and a lost state were tested against a fake
 server, not AWS, except the one for `errored.tfstate`.
 
+If any recovery plan creates or replaces the app secret's version while the service is live, do step 1 of "Rotating a
+password" before applying it, unless the limits are already 0, and steps 3 and 4 after.
+
 - If Terraform leaves `errored.tfstate`, run `terraform state push errored.tfstate` before any new plan, then delete
   the file. This step is not tested.
 - After a failed apply, set no database password yet. Make the next plan with `-refresh=false`, apply it, then run a
@@ -130,7 +139,8 @@ server, not AWS, except the one for `errored.tfstate`.
       terraform untaint 'module.db_secrets.aws_secretsmanager_secret.db["owner"]'
 
 - `ResourceExistsException`: the secret exists but isn't in the state. Import that one secret with its command below,
-  then follow the `-refresh=false` steps above.
+  then follow the `-refresh=false` steps above. That plan also updates the imported secret in place
+  (`recovery_window_in_days`, `force_overwrite_replica_secret`).
 - If a password did reach the state, rotate it and delete the old versions of the state object.
 - If the state is lost, first bring back the previous version of the state object, and make the first plan with
   `-refresh=false` too. If there is none, import both secrets, by their ARNs, and never the versions:
@@ -139,8 +149,8 @@ server, not AWS, except the one for `errored.tfstate`.
       terraform import -var-file=dev.tfvars 'module.db_secrets.aws_secretsmanager_secret.db["app"]' APP_SECRET_ARN
 
   The next plan updates both secrets in place (`recovery_window_in_days`, `force_overwrite_replica_secret`) and creates
-  both versions. It must not replace or destroy a secret. Applying it gives both logins new passwords, so follow
-  "Rotating a password" for both.
+  both versions. It must not replace or destroy a secret. Applying it gives both logins new passwords: do steps 3
+  and 4 of "Rotating a password" for both, and skip step 2, because raising the numbers would change them again.
 - Don't set `TF_LOG` here, and don't save or share `terraform show -json` output.
 - After any provider upgrade, repeat the check with a fake server, including a failure right after the password is
   written.
@@ -156,7 +166,9 @@ A restore ends by pointing the functions at a new database. Each apply follows "
 2. Restore a copy of the cluster from its backups. The restore point is at most 7 days back, and the copy is in
    eu-west-1 and encrypted. The copy may need its Data API turned on. Set the copy's login passwords to those in the
    current secrets, by the same rule as in "First deployment".
-3. On the copy, before anything is taken from it, with the tool from task BE-6:
+3. On the copy, first run `dbsetup migrate` (as in "First deployment") with the copy's cluster ARN and the database
+   name now in use, because the restore point may be older than the last schema change. Then, before anything is taken
+   from the copy, with the tool from task BE-6:
    - delete every account in the live database's deletion records;
    - copy those records in;
    - delete every token family, so that revoked sessions stay revoked and everyone signs in again.

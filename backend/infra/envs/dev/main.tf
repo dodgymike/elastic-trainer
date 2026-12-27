@@ -16,6 +16,6 @@ module "service" {
   api_reserved_concurrency     = var.api_reserved_concurrency
   sweep_reserved_concurrency   = var.sweep_reserved_concurrency
   disable_execute_api_endpoint = var.disable_execute_api_endpoint
-  active_table_name            = var.active_table_name
-  managed_table_name           = var.managed_table_name
+  db_cluster_arn               = var.db_cluster_arn
+  db_name                      = var.db_name
 }

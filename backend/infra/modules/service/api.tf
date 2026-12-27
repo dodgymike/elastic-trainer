@@ -11,6 +11,8 @@ resource "aws_apigatewayv2_integration" "api" {
   integration_method     = "POST"
   integration_uri        = aws_lambda_function.api.invoke_arn
   payload_format_version = "2.0"
+  # The maximum. AWS says a resume takes about 15 s, longer after a long pause; the code answers 503 before this.
+  timeout_milliseconds = 30000
 }
 
 resource "aws_apigatewayv2_route" "default" {

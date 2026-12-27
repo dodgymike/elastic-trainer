@@ -22,14 +22,8 @@ mock_provider "aws" {
     values = { arn = "arn:aws:sns:eu-west-1::alarms" }
   }
   override_data {
-    target = module.service.data.aws_dynamodb_table.active
-    values = {
-      hash_key                    = "pk"
-      range_key                   = "sk"
-      deletion_protection_enabled = true
-      ttl                         = [{ attribute_name = "expiresAt", enabled = true }]
-      point_in_time_recovery      = [{ enabled = true, recovery_period_in_days = 7 }]
-    }
+    target = module.service.data.aws_secretsmanager_secret.db_app
+    values = { arn = "arn:aws:secretsmanager:eu-west-1::secret:db-app" }
   }
   mock_resource "aws_iam_role" {
     defaults = { arn = "arn:aws:iam:::role/mock" }
@@ -47,8 +41,9 @@ variables {
   aws_account_id   = format("%012d", 0)
   api_zip_path     = "../../modules/service/tests/fixtures/api.txt"
   sweep_zip_path   = "../../modules/service/tests/fixtures/sweep.txt"
-  google_client_id = "client-id-placeholder"
-  alarm_email      = "owner@example.com"
+  google_client_id = "fake-client-id.apps.googleusercontent.com"
+  alarm_email      = "owner@mail.example"
+  db_cluster_arn   = "arn:aws:rds:eu-west-1:${format("%012d", 0)}:cluster:example-cluster"
 }
 
 run "dev_environment_and_outputs" {
@@ -59,8 +54,7 @@ run "dev_environment_and_outputs" {
       api_id              = output.api_id
       stage_id            = output.stage_id
       api_endpoint        = output.api_endpoint
-      table_name          = output.table_name
-      active_table_name   = output.active_table_name
+      db_name             = output.db_name
       api_function_name   = output.api_function_name
       sweep_function_name = output.sweep_function_name
       signing_key_id      = output.signing_key_id
@@ -69,8 +63,7 @@ run "dev_environment_and_outputs" {
       api_id              = "api-id"
       stage_id            = "stage-id"
       api_endpoint        = "https://endpoint.example.com"
-      table_name          = "elastic-trainer-dev-data"
-      active_table_name   = "elastic-trainer-dev-data"
+      db_name             = "elastic_trainer_dev"
       api_function_name   = "elastic-trainer-dev-api"
       sweep_function_name = "elastic-trainer-dev-sweep"
       signing_key_id      = "signing-key-id"
@@ -93,8 +86,8 @@ run "dev_environment_and_outputs" {
   assert {
     condition = var.aws_account_id != "" && jsonencode({ for m in regexall("(?m)^  (\\w+)\\s*=\\s*var\\.(\\w+)\\s*$", regex("(?ms)^module \"service\" \\{.*?^\\}", file("main.tf"))) : m[0] => m[1] }) == jsonencode({
       for n in [
-        "access_logs_enabled", "active_table_name", "alarm_email", "api_reserved_concurrency", "api_zip_path",
-        "disable_execute_api_endpoint", "google_client_id", "managed_table_name", "sweep_reserved_concurrency", "sweep_zip_path",
+        "access_logs_enabled", "alarm_email", "api_reserved_concurrency", "api_zip_path", "db_cluster_arn", "db_name",
+        "disable_execute_api_endpoint", "google_client_id", "sweep_reserved_concurrency", "sweep_zip_path",
       ] : n => n
     })
     error_message = "A variable is not passed to the module under its own name."
@@ -110,36 +103,64 @@ run "dev_environment_and_outputs" {
   }
 
   assert {
+    condition = var.aws_account_id != "" && (
+      sort([for m in regexall("(?m)^\\s*output\\s+\"([^\"]+)\"", join("\n", [for f in fileset(".", "*.tf") : file(f)])) : m[0]]) == sort([
+        "api_endpoint", "api_function_name", "api_id", "db_name", "mac_key_id", "signing_key_id", "stage_id", "sweep_function_name",
+      ])
+    )
+    error_message = "An output was added or removed."
+  }
+
+  # The topic ARN holds the account id, so no output here may carry it, under any name.
+  assert {
+    condition     = var.aws_account_id != "" && length(regexall("alarm_topic_arn", join("\n", flatten([for f in fileset(".", "*.tf") : regexall("(?ms)^output .*?^\\}", file(f))])))) == 0
+    error_message = "The environment must not output the alarm topic ARN."
+  }
+
+  assert {
     condition = var.aws_account_id != "" && alltrue([for k in ["encrypt", "use_lockfile"] :
     length(regexall("(?m)^\\s*${k}\\s*=\\s*true\\s*$", regex("(?ms)^  backend \"s3\" \\{.*?^  \\}", file("versions.tf")))) == 1])
     error_message = "The backend must encrypt the state and lock it."
   }
-}
 
-run "restored_table_is_passed_on" {
-  command = plan
-
-  variables {
-    active_table_name = "elastic-trainer-dev-restored"
-  }
-
+  # A failed root validation would print the tfvars line that holds the address.
   assert {
-    condition     = output.active_table_name == "elastic-trainer-dev-restored" && output.table_name == "elastic-trainer-dev-data"
-    error_message = "active_table_name did not reach the module."
+    condition     = var.aws_account_id != "" && length(regexall("\\bvalidation\\b", regex("(?ms)^variable \"alarm_email\" \\{.*?^\\}", file("variables.tf")))) == 0
+    error_message = "The root alarm_email variable must have no validation; the module has it."
   }
 }
 
-run "managed_table_name_is_passed_on" {
+run "db_name_is_passed_on" {
   command = plan
 
   variables {
-    managed_table_name = "elastic-trainer-dev-restored"
+    db_name = "elastic_trainer_dev_restored"
   }
 
   assert {
-    condition     = output.table_name == "elastic-trainer-dev-restored"
-    error_message = "managed_table_name did not reach the module."
+    condition     = output.db_name == "elastic_trainer_dev_restored"
+    error_message = "db_name did not reach the module."
   }
+}
+
+run "db_cluster_arn_of_another_account" {
+  command = plan
+
+  variables {
+    db_cluster_arn = "arn:aws:rds:eu-west-1:${format("%012d", 1)}:cluster:example-cluster"
+  }
+
+  expect_failures = [var.db_cluster_arn]
+}
+
+run "db_cluster_arn_placeholder" {
+  command = plan
+
+  variables {
+    db_cluster_arn = "REPLACE_WITH_DB_CLUSTER_ARN"
+  }
+
+  expect_failures = [var.db_cluster_arn]
 }
 
 run "account_id_too_short" {
@@ -147,6 +168,7 @@ run "account_id_too_short" {
 
   variables {
     aws_account_id = format("%011d", 0)
+    db_cluster_arn = "arn:aws:rds:eu-west-1:${format("%011d", 0)}:cluster:example-cluster"
   }
 
   expect_failures = [var.aws_account_id]
@@ -157,7 +179,18 @@ run "account_id_not_digits" {
 
   variables {
     aws_account_id = "REPLACE_WITH_ACCOUNT_ID"
+    db_cluster_arn = "arn:aws:rds:eu-west-1:REPLACE_WITH_ACCOUNT_ID:cluster:example-cluster"
   }
 
   expect_failures = [var.aws_account_id]
+}
+
+run "google_client_id_placeholder" {
+  command = plan
+
+  variables {
+    google_client_id = "REPLACE_WITH_WEB_CLIENT_ID"
+  }
+
+  expect_failures = [var.google_client_id]
 }

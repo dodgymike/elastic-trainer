@@ -22,19 +22,8 @@ resource "aws_iam_role_policy" "api" {
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = concat(
+      local.database_statements,
       [
-        {
-          Sid    = "Table"
-          Effect = "Allow"
-          Action = [
-            "dynamodb:ConditionCheckItem",
-            "dynamodb:DeleteItem",
-            "dynamodb:GetItem",
-            "dynamodb:PutItem",
-            "dynamodb:UpdateItem",
-          ]
-          Resource = local.active_table_arn
-        },
         {
           Sid      = "Logs"
           Effect   = "Allow"
@@ -60,26 +49,13 @@ resource "aws_iam_role_policy" "sweep" {
 
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
-      {
-        Sid    = "Table"
-        Effect = "Allow"
-        Action = [
-          "dynamodb:DeleteItem",
-          "dynamodb:GetItem",
-          "dynamodb:PutItem",
-          "dynamodb:Query",
-          "dynamodb:Scan",
-          "dynamodb:UpdateItem",
-        ]
-        Resource = local.active_table_arn
-      },
+    Statement = concat(local.database_statements, [
       {
         Sid      = "Logs"
         Effect   = "Allow"
         Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
         Resource = "${aws_cloudwatch_log_group.sweep.arn}:*"
       },
-    ]
+    ])
   })
 }
