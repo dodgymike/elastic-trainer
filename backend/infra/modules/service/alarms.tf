@@ -22,6 +22,7 @@ resource "aws_sns_topic_policy" "alarms" {
         "cloudwatch.amazonaws.com" = "arn:aws:cloudwatch:${local.region}:${local.account_id}:alarm:${local.prefix}*"
         "budgets.amazonaws.com"    = "arn:aws:budgets::${local.account_id}:budget/${local.prefix}monthly"
         } : {
+        Sid       = trimsuffix(service, ".amazonaws.com") # SNS refuses statements without unique ids
         Effect    = "Allow"
         Principal = { Service = service }
         Action    = "sns:Publish"

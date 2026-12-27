@@ -606,9 +606,10 @@ run "alarms_and_budget" {
       Version = "2012-10-17"
       Statement = [
         for s in [
-          ["budgets.amazonaws.com", "arn:aws:budgets::ACCOUNT:budget/elastic-trainer-dev-monthly"],
-          ["cloudwatch.amazonaws.com", "arn:aws:cloudwatch:eu-west-1:ACCOUNT:alarm:elastic-trainer-dev-*"],
+          ["budgets.amazonaws.com", "arn:aws:budgets::ACCOUNT:budget/elastic-trainer-dev-monthly", "budgets"],
+          ["cloudwatch.amazonaws.com", "arn:aws:cloudwatch:eu-west-1:ACCOUNT:alarm:elastic-trainer-dev-*", "cloudwatch"],
           ] : {
+          Sid       = s[2]
           Effect    = "Allow"
           Principal = { Service = s[0] }
           Action    = "sns:Publish"
