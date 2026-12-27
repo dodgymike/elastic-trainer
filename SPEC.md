@@ -108,8 +108,9 @@
 
 ### EPIC POSTRUN — Post-run routine
 
-- [~] ET-69 · UI: ask what the user wants to do when the app opens — in progress
+- [x] ET-69 · UI: ask what the user wants to do when the app opens
   Owner decision 2026-12-27. A start screen shown on every fresh app open (not when returning to a running timer) with four choices: todays training, post-run full, post-run short, just look at progress. A way back to the choices from the home screen.
+  _Proof: (cd android && ./gradlew testDebugUnitTest)_
 - [x] ET-68 · Content: post-run routine data and figures
   Owner decision 2026-12-27. Built-in programme post-run-v1 with sessions full (12 moves, about 14 min) and short (about 5 min): fixed exercise codes, doses, cues, easier options, safety text and a wrist-guard tip (wrist guards cut snowboarding wrist injuries by about three-quarters; one line in the safety notes). Figure poses for the new moves. Research summary with sources in docs/research/post-run.md. DECISIONS entry.
   _Proof: (cd android && ./gradlew testDebugUnitTest)_
