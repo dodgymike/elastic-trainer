@@ -114,8 +114,9 @@
 - [x] ET-68 · Content: post-run routine data and figures
   Owner decision 2026-12-27. Built-in programme post-run-v1 with sessions full (12 moves, about 14 min) and short (about 5 min): fixed exercise codes, doses, cues, easier options, safety text and a wrist-guard tip (wrist guards cut snowboarding wrist injuries by about three-quarters; one line in the safety notes). Figure poses for the new moves. Research summary with sources in docs/research/post-run.md. DECISIONS entry.
   _Proof: (cd android && ./gradlew testDebugUnitTest)_
-- [~] ET-70 · UI: run the post-run routine — in progress
+- [x] ET-70 · UI: run the post-run routine
   Owner decision 2026-12-27. Depends on ET-68 and ET-69. Reuse the exercise cards, timers, spoken reps and Run whole day for post-run-v1. Finished post-run sessions are logged separately in How it went and never tick programme days or count toward N of 28. Wrist-guard tip in the safety notes.
+  _Proof: (cd android && ./gradlew testDebugUnitTest)_
 - [ ] ET-71 · Upload: send the activity type
   Owner decision 2026-12-27. BLOCKED on the backend. Optional result field activity (training | post_run); the app sends it only after the backend dev deploy accepts it. Add to the upload allow-list (ResultExport.UPLOAD_FIELDS), DECISIONS entry, contract section 4, privacy text.
 
