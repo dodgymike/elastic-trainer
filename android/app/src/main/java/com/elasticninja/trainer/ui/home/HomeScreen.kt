@@ -121,7 +121,7 @@ fun HomeScreen(
     var backLeaves by rememberSaveable { mutableStateOf(initialTab == HomeTab.SETTINGS && !openToday) }
     val tab = HomeTab.from(tabName)
     HomeScaffold(
-        tab, onTab = { tabName = it.name; backLeaves = false }, ready = ready != null, snackbar = snackbar, backLeaves = backLeaves,
+        tab, onTab = { if (it != tab) backLeaves = false; tabName = it.name }, ready = ready != null, snackbar = snackbar, backLeaves = backLeaves,
         // D39: hidden while a timer or Run whole day is open, so the running timer is not left by accident.
         onChooseActivity = onChooseActivity.takeIf { timer == null },
         panels = {
