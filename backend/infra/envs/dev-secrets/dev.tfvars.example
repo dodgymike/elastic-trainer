@@ -1,0 +1,6 @@
+# Copy to dev.tfvars (ignored by git) and fill in.
+aws_account_id = "REPLACE_WITH_ACCOUNT_ID"
+
+# Raise one to rotate that password, and keep the raised number.
+owner_password_version = 1
+app_password_version   = 1
