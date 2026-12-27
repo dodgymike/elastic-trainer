@@ -807,7 +807,7 @@ Numbered, dated, append-only.
   - "Do something else" (a labelled action at the end of a row under the top edge, on home and on the 5-week screen;
     a swap icon, never a back arrow or the Back slot, so it is not mistaken for Back) clears the stack down to the
     chooser, so back from there always leaves. It is hidden while a timer or "Run whole day" is open. If the chooser is
-    reached anyway (system back from home's Progress tab), a first card, "Timer running — go back to it", returns to
+    reached anyway (system back from home's Progress tab), a first card, "Back to the running timer" (larger, accent-outlined), returns to
     home, where the timer's panel shows on every tab.
   - "Today's training" does what Progress' start button does (today, else the next day to do) and its subtitle says
     what that is: "Day N · about M min", "Rest day" or "Done for today" for a dated today, "Next: Day N" without a

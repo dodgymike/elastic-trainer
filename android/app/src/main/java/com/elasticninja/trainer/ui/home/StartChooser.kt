@@ -133,10 +133,10 @@ private fun TimerRunningCard(onClick: () -> Unit) {
         colors = CardDefaults.cardColors(containerColor = TrainerColors.Surface, contentColor = TrainerColors.Text),
         border = BorderStroke(2.dp, TrainerColors.AccentFill),
     ) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 20.dp, vertical = 12.dp),
+        Row(Modifier.fillMaxWidth().heightIn(min = 80.dp).padding(horizontal = 20.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Icon(Icons.Filled.Timer, contentDescription = null, tint = TrainerColors.AccentFill, modifier = Modifier.size(28.dp))
-            Text(stringResource(R.string.start_timer_running), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = TrainerColors.Text)
+            Text(stringResource(R.string.start_timer_running), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, color = TrainerColors.Text)
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = TrainerColors.TextMuted, modifier = Modifier.size(28.dp))
         }
     }

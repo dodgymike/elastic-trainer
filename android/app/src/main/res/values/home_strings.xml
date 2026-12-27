@@ -148,6 +148,6 @@
     <string name="start_post_run_short">Quick stretch</string>
     <string name="start_post_run_short_time">About 5 min</string>
     <string name="start_progress">See my progress</string>
-    <string name="start_timer_running">Timer running — go back to it</string>
+    <string name="start_timer_running">Back to the running timer</string>
     <string name="start_choose_activity">Do something else</string>
 </resources>
