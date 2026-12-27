@@ -1,22 +1,35 @@
 # Backend design (AWS)
 
-Status: v0.5. Approved by the owner on 2026-12-26, then revised after a security and a privacy review. This is the
-public version: operational and security-review notes are kept outside the repo. Nothing here is built or deployed.
-Covers ET-20 (results upload) and ET-21 (sign-in; the offline queue itself is in the app). The app-facing contract is
-`docs/backend-api.md` (v0.2); section 4 explains the choices behind it.
+Status: v0.6. Approved by the owner on 2026-12-26, then revised after a security and a privacy review, and again on
+2026-12-27 when the owner moved the data to PostgreSQL (Aurora). This is the public version: operational and
+security-review notes are kept outside the repo. Covers ET-20 (results upload) and ET-21 (sign-in; the offline queue
+itself is in the app). The app-facing contract is `docs/backend-api.md` (v0.2); section 4 explains the choices behind
+it.
+
+**Nothing is deployed.** On feature branches so far:
+- Built and joined into one service: health, nonce, Google sign-in and results upload. This service still uses the
+  earlier DynamoDB store.
+- Built but not joined yet: the PostgreSQL store, the schema command, and the rules for refresh and logout.
+- Not built: the refresh, logout and `DELETE /v1/me` routes, the daily sweep and the restore tool.
+- Written but never applied: the Terraform for `dev`. It has no custom domain, certificate or DNS yet.
+
+The rest of this document describes the design with PostgreSQL.
 
 ## 1. Summary
 
-A small HTTPS API: an API Gateway HTTP API in front of one Go Lambda function, with one DynamoDB table. Terraform
-creates everything. AWS KMS holds the signing keys, so there are no secrets to store, deploy or leak from this public
-repo. It should cost about $2-4 a month per environment at low traffic.
+A small HTTPS API: an API Gateway HTTP API in front of one Go Lambda function, with its data in PostgreSQL (Aurora).
+Terraform creates everything except the database. AWS KMS holds the signing keys and Secrets Manager holds the database
+passwords, so this public repo has no secrets in it.
 
 ```
-Android app --HTTPS--> API Gateway (HTTP API) --> Lambda "api" (Go) --> DynamoDB (one table)
+Android app --HTTPS--> API Gateway (HTTP API) --> Lambda "api" (Go) --> RDS Data API --> PostgreSQL (Aurora)
                                                    |-> KMS (sign and MAC)
                                                    '-> Google public keys (JWKS)
-EventBridge, daily -----------------------------> Lambda "sweep" (same code) --> DynamoDB
+EventBridge, daily -----------------------------> Lambda "sweep" (Go) --> RDS Data API --> PostgreSQL (Aurora)
 ```
+
+The database can pause when idle, and a request then wakes it. So the first request after a quiet spell can be slow or
+get a 503 with `Retry-After`, and the app tries again.
 
 ## 2. Decisions
 
@@ -25,9 +38,9 @@ EventBridge, daily -----------------------------> Lambda "sweep" (same code) -->
 | Language | Go, latest stable | Google publishes an ID-token library for Go. One static binary starts quickly and has few dependencies to patch. Python would also work, but needs more third-party packages for JWTs and strict validation. |
 | Compute | Lambda, `provided.al2023`, arm64 | Nothing runs when nobody uses it. Containers or a VM would cost more and need patching. |
 | Front door | API Gateway HTTP API | Cheaper and simpler than a REST API. |
-| Database | DynamoDB, on-demand, one table | Every lookup is by user, so SQL adds nothing. No server or connections to manage. |
+| Database | PostgreSQL (Aurora), through the RDS Data API | The owner's choice (section 13). It makes deleting an account one transaction, and constraints check the data. DynamoDB, the first choice, would also have worked: every lookup is by user. The price of the change is a wait while the database resumes, and passwords to look after. |
 | Sign-in | Google ID token, then our own tokens | As in the contract. Cognito was rejected: it adds a second user store, and we want to hold as little as possible. |
-| Keys | KMS: one P-256 signing key, one HMAC key | Private keys never leave KMS or enter Terraform state. |
+| Keys | KMS: one P-256 signing key, one HMAC key | The keys never leave KMS or enter Terraform state. |
 | Infrastructure | Terraform, including the DNS records | State is remote, encrypted and locked, and never in git. |
 | Address | `api.trainer.elasticninja.com`, `api.trainer-dev.elasticninja.com` | See section 10. |
 | Region | `eu-west-1` (Ireland) | Keeps the data in the EU. |
@@ -41,15 +54,17 @@ EventBridge, daily -----------------------------> Lambda "sweep" (same code) -->
    the issuer and also accepts ES256 tokens signed with Google's IAP keys, so our code must also require:
    `iss` is `accounts.google.com` or `https://accounts.google.com`; `alg` is RS256; `sub` is present; the nonce has
    our HMAC and has not expired.
-4. Only after all of those pass is the nonce recorded as used, with a conditional write, so an ID token works once.
-5. The user is found or created by a keyed hash of `sub` (see MACs), in one transaction so that two sign-ins cannot
-   create two users.
+4. Only after all of those pass is the nonce recorded as used. The insert does nothing if it is already there, and the
+   sign-in is then refused, so an ID token works once.
+5. The user is found or created by a keyed hash of `sub` (see MACs), in one statement on a unique column, so two
+   sign-ins cannot create two users.
 
 Google's token also carries the email, name and picture by default. Only `sub` and the fields needed for checking are
 used; the rest is dropped at once, and `sub` itself is never stored. A test with a made-up email, name and `sub` shows
 that none of them reaches the database or logs, only the keyed hash of `sub`.
 
-Sign-in and refresh are refused while an account is being deleted, and a new sign-in never attaches to one.
+A sign-in never attaches to a deleted account: it waits for a deletion in progress, then creates a new user. The deleted
+account's own tokens get a 401, with the code `account_gone` while its deletion record is kept.
 
 If the reply is lost, the app asks for a new nonce and signs in again.
 
@@ -62,7 +77,7 @@ the family record, so logout and account deletion take effect at once.
 
 ### Refresh token
 Format: `v1.<key id>.<userId>.<familyId>.<generation>.<MAC>`. The MAC comes from the KMS HMAC key. The database stores
-only the current generation, never the token or a hash of it, so a leaked table cannot be used to sign in.
+only the current generation, never the token or a hash of it, so a leaked database cannot be used to sign in.
 
 **Rotation rule (the exact wording for the contract)**
 1. A bad MAC, unknown family or expired family returns 401 and changes nothing.
@@ -80,28 +95,33 @@ would then be signed out. "Until the new pair is used" survives any outage, and 
 normal case.
 
 **How it is applied**
-- Moving to the next generation is one conditional update: the family exists, its generation is the expected one and it
-  has not expired. If the condition fails, read again and apply the rule afresh.
-- Marking a pair as used is conditional on the same generation and on it not being marked already.
-- Every update to a user or family requires the item to exist, so nothing is recreated after an account is deleted.
-- Logout with a valid MAC revokes the family at any generation. Anything else also returns 204 and changes nothing.
+- Moving to the next generation is one conditional `UPDATE`: the family exists, its generation is the expected one and
+  it has not expired. If the condition fails, read again and apply the rule afresh.
+- Marking a pair as used is conditional on the same generation, and is safe to repeat.
+- No update creates a missing user or family, so nothing is recreated after an account is deleted.
+- Logout with a valid MAC revokes the family at any generation and returns 204. A bad token also returns 204 and
+  changes nothing. If the server can't confirm the logout, it returns 503 and the app tries again.
 
 ### MACs
-HMAC-SHA-256 through KMS (`GenerateMac`, `VerifyMac`), with the full 32-byte tag in base64url. The input starts with its
-purpose, so a nonce can never pass as a refresh token:
+HMAC-SHA-256 through KMS, with the full 32-byte tag in base64url. A MAC is checked by computing it again with
+`GenerateMac` and comparing in constant time; `VerifyMac` is not used, and the function has no right to call it. The
+input starts with its purpose, so a nonce can never pass as a refresh token:
 - `et-nonce-v1|<random>|<expiry>`
 - `et-refresh-v1|<key id>|<userId>|<familyId>|<generation>`
-- `et-google-sub-v1|<sub>`, whose tag is stored in place of the Google account id
+- `et-google-sub-v1|<sub>`, whose tag makes the `googleKey` stored in place of the Google account id
 
 No field may contain the separator. Length, number of parts and generation are bounded before KMS is called.
 
 ### Key rotation
-The key id is in every token. To rotate: add the new key, sign with it, accept both, then retire the old key once its
-tokens have expired (15 minutes for access tokens, up to 365 days for refresh tokens). If a signing or
-token key is suspected of misuse, retire it at once; everyone signs in again.
+The key id is in every token. `cmd/api` takes one key of each kind today, so accepting two is still to be added. To
+rotate: add the new key, sign with it, accept both, then retire the old key once its tokens have expired (15 minutes for
+access tokens, up to 365 days for refresh tokens). If a signing or token key is suspected of misuse, retire it at once;
+everyone signs in again.
 
 The key behind `googleKey` is the exception. It is the same HMAC key today, but has its own setting, because replacing
-it would cut every user off from their account. That key is never deleted.
+it would cut every user off from their account. `googleKey` is `1.` plus the tag, where `1` is the version of the key.
+Moving to a new version needs a relinking step first, which gives every account its new `googleKey`. That step isn't
+built. So that key is never deleted.
 
 ## 4. Choices behind the contract
 
@@ -118,22 +138,30 @@ it would cut every user off from their account. That key is never deleted.
 
 ## 5. Data
 
-One table, keys `pk` and `sk`, encrypted at rest, with TTL on `expiresAt`.
+The tables are in the schema `trainer`. The full definition is `internal/pgstore/schema/sql/0001_init.sql`.
 
-| Item | pk | sk | Attributes |
+| Table | Key | Holds | Removed |
 |---|---|---|---|
-| Google account | `GOOGLE#<googleKey>` | `USER` | `userId` |
-| User | `USER#<userId>` | `PROFILE` | `googleKey`, `createdAt`, `lastSeenAt` (to the day), `status` |
-| Token family | `USER#<userId>` | `FAMILY#<familyId>` | `generation`, `used`, `createdAt`, `expiresAt` |
-| Result | `USER#<userId>` | `RESULT#<resultId>` | the upload fields, `receivedAt` |
-| Used nonce | `NONCE#<hash>` | `USED` | `expiresAt` |
-| Deleted account | `DELETED#<userId>` | `TOMBSTONE` | `deletedAt`, `expiresAt` (14 days) |
-| Rate counter | `USER#<userId>` | `RATE#<minute>` | `count`, `expiresAt` |
+| `users` | `id`; `google_key` is unique | `created_at`, `last_seen_on` (a date) | On deletion, or after 24 months unused |
+| `families` | `user_id`, `id` | `generation`, `used`, `created_at`, `expires_at` | On logout or revocation, or once expired |
+| `results` | `user_id`, `id` (the `resultId`) | The upload fields, with `exercises` as `jsonb`, and `received_at` | With the user |
+| `rate_counters` | `user_id` | `minute`, `count`: one row per user, reused each minute | Once over an hour old |
+| `nonces` | `hash` (SHA-256 of the nonce's random part) | `expires_at`, an hour after the nonce itself expires | Once expired |
+| `deletion_records` | `user_id` | `deleted_at`, `expires_at` (14 days later) | Once expired |
 
-- DynamoDB may delete expired items days late, so the code always checks `expiresAt` itself.
-- **Upload:** remove repeats within the batch, then write it in one transaction: a check that the user is active, plus
-  up to 50 conditional puts. That is within DynamoDB's limit of 100 actions. If some results already exist, report
-  them as duplicates and retry the rest. The user check stops an upload from recreating data during a deletion.
+`families`, `results` and `rate_counters` have a foreign key to `users` with `ON DELETE CASCADE`. `deletion_records` has
+none, because it outlives the user. `schema_migrations` records which schema files were applied.
+
+- **Expiry:** the daily sweep removes expired rows. Until then the code treats them as missing.
+- **Races:** every store operation is one SQL statement with its conditions inside it, so there is no gap between a
+  check and a write. Creating a family, storing results and counting a request first lock the user's row. They wait for
+  a deletion in progress and then find no user, so they can't recreate data.
+- **Lost replies:** if the database is resuming or a call fails, the outcome is unknown and the API replies 503. It is
+  never reported as a success or as a refused token. Repeating the request is safe, though a sign-in may then need a new
+  nonce.
+- **Upload:** remove repeats within the batch, then insert up to 50 results in one statement that never overwrites. If
+  some already exist, normally nothing is written; report those as duplicates and retry the rest. An automatic retry
+  of the same call recognises its own rows.
 - **Validation:** the contract's limits, plus: field names are case-sensitive, repeated fields are refused, and counts
   have an upper bound. Fractions and numbers above 2^53 are refused. Names are checked at every level: request, result
   and exercise. Go's standard JSON decoder is lenient about names, so this needs explicit tests. The 256 KB limit is
@@ -141,32 +169,49 @@ One table, keys `pk` and `sk`, encrypted at rest, with TTL on `expiresAt`.
 
 ## 6. Privacy
 
-- Stored about a person: a random user id, a keyed hash of the Google account id, dates and the uploaded
-  results. No name, email, IP
-  address or device identifier.
-- **Logs** hold the request id, route, status, duration and error code; nothing
-  else. API Gateway logs only a fixed list: request id, route, status, response size, latency and error code, with no IP
-  address or user agent. Terraform creates every log group, kept for 14 days. Tracing is off, and no user id is used in
-  metrics. A test checks that tokens and request bodies never reach the logs, including after a crash.
-- **Deletion:** `DELETE /v1/me` marks the user as deleting, which blocks new writes, then removes results, families
-  and counters, then the Google link and the profile. If it is interrupted, the daily sweep finishes it.
-  Used nonces are not linked to a user and expire after 10 minutes. A small record of the deleted random user id is kept
-  for 14 days, for the reason below.
-- **Backups:** point-in-time recovery is set to 7 days, so deleted data remains recoverable for up to 7 days. The
-  privacy notice must say so. A restored copy only knows about deletions made before the restore point. So before it
-  goes live, the deletion records are read from the current table and every account in them is deleted from the copy,
-  including those removed for inactivity. The restore steps and a test cover this. There are no other backups or
-  exports of the table.
-- **Inactive accounts:** the sweep deletes accounts unused for 24 months. A test with a fake clock checks that it
-  removes every kind of item.
+- Stored about a person: a random user id, a keyed hash of the Google account id, dates, a request count for the last
+  active minute and the uploaded results. No name, email, IP address or device identifier.
+- **Logs** hold the request id, route, status, duration and error code. A 503 may add `cause`: fixed text, or an
+  operation name with the service's error code and request id. If the last-seen date can't be written, a warning holds
+  the request id and a cause. A failed start logs a fixed reason or the names of missing settings, never values. Nothing
+  else is logged. Database errors keep only a code and request id, never SQL, values or the database's message. API
+  Gateway access logs are off by default. If the owner turns them on, they hold only a fixed list: request id, route,
+  status, response size, latency and error code, with no IP address or user agent. Terraform creates every log group,
+  kept for 14 days. Tracing is off, and no user id is used in metrics. A test checks that tokens and request bodies
+  never reach the logs, including after a crash.
+- **Deletion:** `DELETE /v1/me` is one transaction. It deletes the user, and with it their results, families and
+  counter, and writes a deletion record: the random user id and the dates. It either all happens or none of it does. The
+  record is kept for 14 days, for restores and for `account_gone`. Used nonces are not linked to a user.
+- **Backups:** they are kept for 7 days, so deleted data remains recoverable for up to 7 days. The privacy notice must
+  say so.
+- **Restoring:** a restored copy only knows about deletions made before the restore point. So:
+  1. Stop the functions, and restore the backup to a separate copy, never over the live database.
+  2. Before the copy is used, delete from it every account in the live deletion records, including those removed for
+     inactivity, and copy those records in. Delete every token family too, so that no revoked session comes back;
+     everyone signs in again.
+  3. Point the functions at the restored database and check it. Then, on the same day, delete the old database and any
+     other copy: later deletions don't reach them, so keeping them would break the 7-day limit above.
+
+  The store can list the live records. The tool for step 2 and its test are not built yet.
+- **Daily sweep:** deletes accounts unused for 24 months, in the same way and with the same record, and removes expired
+  rows. The store operations are built and tested with a fake clock; the job that runs them is not.
 - Programme, session and exercise ids come from the imported plan. The app limits their characters, but a plan's author
   could still put a revealing word in one. The import guide should warn about this.
 
 ## 7. Security
 
-- Each function has its own least-privilege role. No wildcards. The API may read and write this table, sign with the
-  signing key, and make and check MACs with the HMAC key. The sweep has no access to keys.
-- Requests are limited overall, more tightly on `/v1/auth/*`, and per user. Every 429 carries `Retry-After`.
+- Each function has its own least-privilege role. Both may call the RDS Data API and read the app login's secret. The
+  API may also sign with the signing key and compute MACs with the HMAC key. The sweep has no access to keys.
+- **Database access** is through the RDS Data API: HTTPS calls allowed by IAM, plus a database login kept in Secrets
+  Manager. There are two logins:
+  - The owner login changes the schema. Only a person uses it, by running `cmd/dbsetup`; the functions can't read it.
+  - The app login, used by the functions, can only read and write rows in our tables, with no more rights on each than
+    the code needs. `dbsetup verify` checks that its rights are exactly those.
+- Terraform generates the passwords and writes them straight to Secrets Manager, so they are never in its state or
+  plans.
+- Every value reaches the database as a parameter. No SQL is built from input.
+- Requests are limited overall, more tightly on `/v1/auth/*`, and per user. Every 429 from our code carries
+  `Retry-After`; API Gateway's own may not.
 - HTTPS only, TLS 1.2 or later.
 - Alarms go to the owner by email. The address is not in git.
 - Deploys run from a trusted machine with the owner's own credentials. No cloud keys go in GitHub.
@@ -188,27 +233,34 @@ Fixtures use values that are obviously made up.
 backend/
   DESIGN.md
   go.mod
-  cmd/api/  cmd/sweep/  cmd/local/     entry points; cmd/local never ships
-  internal/auth/  results/  store/  httpapi/
-  infra/modules/service/               everything in section 1
-  infra/envs/dev/  infra/envs/prod/
+  cmd/api/  cmd/sweep/                 the two functions (sweep: not built yet)
+  cmd/dbsetup/                         applies and checks the schema; run by a person
+  cmd/local/                           local server; never ships
+  internal/httpapi/  app/              routes, and the joining of the parts
+  internal/auth/  session/  results/   tokens and sign-in, refresh and logout, uploads
+  internal/pgstore/                    the PostgreSQL store, its schema and the Data API driver
+  internal/store/                      the earlier DynamoDB store; goes once pgstore is joined
+  infra/modules/db_secrets/            the two database logins
+  infra/modules/service/               the rest of what Terraform creates
+  infra/envs/dev-secrets/  dev/        separate state for each; prod comes later
 ```
 
-Environment-specific values go in gitignored `*.tfvars` and
-`*.tfbackend` files, with `.example` versions in git. The `.gitignore` entries land before any Terraform does.
-Provider lock files are committed.
+Environment-specific values go in gitignored `*.tfvars` and `*.tfbackend` files, with `.example` versions in git. The
+`.gitignore` entries land before any Terraform does. Provider lock files are committed.
 
 ## 9. Testing
 
 - **Google tokens:** test RSA keys and a fake key server behind the library's HTTP client. Cases: valid, wrong `aud`,
   wrong `iss`, expired, bad signature, unknown key, ES256, missing `sub`, and a bad, expired or reused nonce.
 - **Refresh rule:** a table test for each numbered rule, plus two refreshes at once.
-- **Storage:** against DynamoDB Local, including repeat uploads, an upload during a deletion, and an interrupted
-  deletion.
+- **Storage:** against a real PostgreSQL server on the same machine, signed in as the app login. Cases include repeat
+  and overlapping uploads, writes and sign-ins during a deletion, lost replies, every constraint, and the app login's
+  rights. The Data API driver is tested with a fake client. Nothing has run against Aurora yet.
 - **Contract:** a synthetic export, made by an app test from an example plan, is used as a fixture on both sides, so
   the field lists cannot drift apart.
 - **Local runs:** `cmd/local` serves plain HTTP with keys made in memory at start-up and a fake Google issuer. The app
-  uses `-Pbackend.url`; from the emulator that is `http://10.0.2.2:<port>`.
+  uses `-Pbackend.url`; from the emulator that is `http://10.0.2.2:<port>`. It needs DynamoDB Local until the
+  PostgreSQL store is joined.
 - **After each deploy:** a smoke test of health, a refused sign-in and a refused upload. One real sign-in, upload and
   deletion on the owner's phone comes before any release.
 - Every suite runs under `memcap` with a timeout.
@@ -216,8 +268,13 @@ Provider lock files are committed.
 ## 10. Deploying
 
 `terraform plan` is saved and shown to the owner, and only that saved plan is applied, after the owner's yes. Stop if a
-plan replaces or destroys the table or a key. The table has deletion protection, and both have `prevent_destroy`.
-Afterwards, a second plan must show no changes. To roll back code, deploy the previous commit's build.
+plan replaces or destroys a key or a secret; both have `prevent_destroy`. The one exception is a planned password
+change, which replaces that secret's version. Afterwards, a second plan must show no changes. To roll back code, deploy
+the previous commit's build.
+
+Order for a new environment: apply the secrets; create the database and its two logins; run `dbsetup migrate`, then
+`dbsetup verify`, with the owner login; apply the service; run the smoke test. A schema file is never edited once it has
+been applied: add a new one.
 
 ### Domain and DNS
 - The Cloudflare provider (`~> 4.52`) reads the `elasticninja.com` zone through a data source and manages only our own
@@ -242,27 +299,32 @@ Rough figures from published US prices; Ireland may differ slightly. Excludes ta
 |---|---|
 | Two KMS keys | $2.00 |
 | API Gateway, about 100,000 requests | $0.10 |
-| Lambda, DynamoDB, logs, KMS requests, backups | under $1 |
 | Alarms | $0 to $1 |
+| Database, RDS Data API, Secrets Manager | Not known yet |
+| Lambda, logs, KMS requests | Not re-estimated: functions now also wait for the database |
 
-100,000 requests is roughly 1,000 people uploading once a day.
+There is no total until the unknown rows have real figures from `dev`. 100,000 requests is roughly 1,000 people
+uploading once a day.
 
 ## 12. Work, in order
 
-Each line is one task for the Spec Server, to be filed now that this is approved.
+Task state is on the Spec Server; the status at the top says what is built.
 
 1. Skeleton: Go module, health route, strict JSON, error format, log rules, `cmd/local`, ignore rules.
-2. Store: table access, users, conditional writes, DynamoDB Local tests.
+2. Store: PostgreSQL schema, users, conditional writes, `dbsetup`, tests against a local server. Then join it to the
+   service and remove the DynamoDB store.
 3. Auth: nonce, Google verification, access tokens.
 4. Refresh and logout, with the rotation rule.
 5. Results upload.
-6. Account deletion and the sweep.
-7. Terraform: service module and `dev`. Plan only.
-8. First `dev` deploy and smoke test (needs the owner's yes).
+6. Account deletion, the sweep and the restore tool.
+7. Terraform: secrets and service modules, and `dev`. Plan only.
+8. First `dev` deploy, with its database, and smoke test (needs the owner's yes).
 9. Certificate, custom domain and DNS for `dev` (needs the owner's yes).
 10. End-to-end test with the app on the owner's phone.
 
-## 13. Owner decisions (2026-12-26)
+## 13. Owner decisions
+
+Made on 2026-12-26 unless a date is given.
 
 | # | Question | Decision |
 |---|---|---|
@@ -272,18 +334,25 @@ Each line is one task for the Spec Server, to be filed now that this is approved
 | 4 | Environments | `dev` first, `prod` later |
 | 5 | DNS records | Terraform |
 | 6 | Google account id | Stored only as a keyed hash |
+| 7 | Database | PostgreSQL (Aurora) instead of DynamoDB (2026-12-27) |
 
-Every resource name starts with `elastic-trainer-<env>-` and is tagged with the project and environment. Stop if a plan
-touches anything else.
+Every AWS resource that Terraform names starts with `elastic-trainer-<env>-` and is tagged with the project and
+environment. Stop if a plan touches anything else.
 
 Only the owner can create the Google Cloud project, consent screen and OAuth clients.
 
 ## Sources
 
-- [KMS pricing](https://aws.amazon.com/kms/pricing/), [DynamoDB pricing](https://aws.amazon.com/dynamodb/pricing/)
+- [KMS pricing](https://aws.amazon.com/kms/pricing/)
 - [HTTP APIs compared with REST APIs](https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-vs-rest.html)
   and [throttling](https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-throttling.html)
-- [DynamoDB transactions](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_TransactWriteItems.html)
-  and [TTL](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/TTL.html)
+- [RDS Data API](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/data-api.html) and
+  [its errors](https://docs.aws.amazon.com/rdsdataservice/latest/APIReference/API_ExecuteStatement.html), including the
+  one for a database that is resuming
+- [Auto-pause](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-serverless-v2-auto-pause.html)
+- [Restoring to a point in time](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-pitr.html), which
+  makes a new copy
+- [PostgreSQL row locks](https://www.postgresql.org/docs/16/explicit-locking.html)
+- [Terraform write-only arguments](https://developer.hashicorp.com/terraform/language/resources/ephemeral/write-only)
 - [Sign in with Google on Android](https://developer.android.com/identity/sign-in/credential-manager-siwg-implementation)
 - `google.golang.org/api/idtoken` v0.319.0, `validate.go`, read directly
