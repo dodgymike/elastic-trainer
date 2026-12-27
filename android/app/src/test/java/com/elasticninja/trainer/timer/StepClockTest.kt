@@ -1,7 +1,9 @@
 package com.elasticninja.trainer.timer
 
+import com.elasticninja.trainer.engine.DosePlanner
 import com.elasticninja.trainer.engine.Step
 import com.elasticninja.trainer.engine.TimerPlan
+import com.elasticninja.trainer.model.ExerciseLog
 import com.elasticninja.trainer.timer.TimerCue.Beep
 import com.elasticninja.trainer.timer.TimerCue.Finished
 import com.elasticninja.trainer.timer.TimerCue.StepChange
@@ -515,5 +517,84 @@ class StepClockTest {
         assertEquals(listOf(Finished), c.start(9_000))
         assertTrue(c.isFinished)
         assertEquals(none, c.tick(10_000))
+    }
+
+    // --- results (a timed card's run to the end is saved, D43) ---
+
+    @Test fun aTimedPlanRunToTheEndGivesExactlyOneResult() {
+        val clock = StepClock(fourBy30, groupId = "day1.item0", exerciseId = "aa")
+        clock.start(0)
+        clock.run(200, 185_000)
+        assertTrue(clock.isFinished)
+        val r = clock.takeResult()!!
+        assertEquals("day1.item0", r.groupId)
+        assertEquals("aa", r.exerciseId)
+        assertEquals(185, r.activeSeconds)
+        assertTrue(r.completed)
+        assertEquals(listOf(ExerciseLog("aa", setsCompleted = 4, repsCompleted = 0, workSeconds = 120, skipped = false)), r.exercises)
+        assertNull(r.startedAtClockMs)
+        assertNull(clock.takeResult())
+        clock.tick(190_000)
+        assertNull(clock.takeResult())
+    }
+
+    @Test fun anIntermediateBeepOrStepChangeGivesNoResult() {
+        val clock = StepClock(fourBy30, "g", "aa")
+        clock.start(0)
+        val cues = clock.run(200, 184_800)
+        assertTrue(cues.any { it.second is Beep })
+        assertTrue(cues.any { it.second is StepChange })
+        assertFalse(clock.isFinished)
+        assertNull(clock.takeResult())
+    }
+
+    @Test fun bothSidesOfASetCountAsOneSetAndOnlyWorkTimeIsWorkSeconds() {
+        val each = StepClock(DosePlanner.plan("bb", "3 × 30 sec each")!!, "g", "bb")
+        each.start(0)
+        each.tick(1_000_000)
+        assertEquals(listOf(ExerciseLog("bb", 3, 0, 180, skipped = false)), each.takeResult()!!.exercises)
+        val hard = StepClock(DosePlanner.plan("cc", "4 × 20 sec, 40 sec easy")!!, "g", "cc")
+        hard.start(0)
+        hard.tick(1_000_000)
+        val r = hard.takeResult()!!
+        assertEquals(listOf(ExerciseLog("cc", 4, 0, 80, skipped = false)), r.exercises)
+        assertEquals(5 + 4 * 60, r.activeSeconds)
+    }
+
+    @Test fun aRunClosedOrResetBeforeTheEndGivesNothingAndAgainGivesAFreshResult() {
+        val clock = StepClock(fourBy30, "g", "aa")
+        clock.start(0)
+        clock.tick(100_000)
+        clock.stop(100_000) // paused part way, then closed: no result, as EngineCore
+        assertNull(clock.takeResult())
+        clock.reset()
+        assertNull(clock.takeResult())
+        clock.start(0)
+        clock.tick(185_000)
+        assertTrue(clock.takeResult()!!.completed)
+        clock.start(200_000) // Do it again: starts from zero with its own result
+        assertNull(clock.takeResult())
+        clock.tick(385_000)
+        assertTrue(clock.takeResult()!!.completed)
+        assertNull(clock.takeResult())
+    }
+
+    @Test fun noResultWithoutAnExerciseOrForACountUp() {
+        val bare = StepClock(fourBy30)
+        bare.start(0); bare.tick(185_000)
+        assertTrue(bare.isFinished)
+        assertNull(bare.takeResult())
+        val test = StepClock(TimerPlan.CountUp(5, "tw"), "g", "tw")
+        test.start(0); test.tick(5_000)
+        assertTrue(test.isFinished)
+        assertNull(test.takeResult()) // a test is saved by hand (Save), not as a run
+    }
+
+    @Test fun timerCoreOfGivesATimedCardsIds() {
+        val core = TimerCore.of(fourBy30, groupId = "day2.item3", exerciseId = "aa")
+        core.start(0); core.tick(185_000)
+        val r = core.takeResult()!!
+        assertEquals("day2.item3", r.groupId)
+        assertEquals("aa", r.exerciseId)
     }
 }

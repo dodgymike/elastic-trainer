@@ -341,7 +341,7 @@ class TimerService : Service() {
             // A whole-day run can hand over more than one finished exercise at once.
             while (true) {
                 val run = TimerHub.reportIfFinished(c, runStartedEpochMs, System.currentTimeMillis(), programmeId, now()) ?: break
-                debugLog("completed $run")
+                debugLog("completed ${run.runId}")
             }
         }
     }

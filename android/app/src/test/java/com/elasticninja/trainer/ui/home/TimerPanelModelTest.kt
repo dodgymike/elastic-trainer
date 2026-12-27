@@ -50,6 +50,12 @@ class TimerPanelModelTest {
         assertTrue(r.core() is StepClock)
         assertEquals(DosePlanner.plan("aa", "4 × 30 sec"), r.plan)
         assertEquals("day4.item0", r.groupId)
+        assertEquals("aa", r.exerciseKey)
+        val core = r.core()
+        core.start(0); core.tick(200_000)
+        val result = core.takeResult()!!
+        assertEquals("day4.item0" to "aa", result.groupId to result.exerciseId)
+        assertEquals(4, result.exercises.single().setsCompleted)
     }
 
     @Test fun repItemCountsOutLoudWithTheSavedPaceAndRest() {

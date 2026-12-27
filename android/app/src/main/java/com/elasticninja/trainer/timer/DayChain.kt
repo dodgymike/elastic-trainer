@@ -154,7 +154,7 @@ class DayChain(private val links: List<ChainLink>) : TimerCore {
         return PaceAdjustment(a.edit, pre + inner(a.cues))
     }
 
-    /** One finished exercise's result per call (rep exercises give one; timed StepClock ones give none). */
+    /** One finished exercise's result per call; an exercise skipped or not reached gives none. */
     override fun takeResult(): RunResult? = results.removeFirstOrNull()
 
     override fun saveValue(nowMs: Long): Int? = null

@@ -99,9 +99,9 @@ interface TimerCore {
         }
 
         /**
-         * Count-up plans, and Steps without an [exercise], run on StepClock. Steps with an exercise and
-         * Reps run on [EngineCore]; Reps needs the [exercise] (IllegalArgumentException otherwise) and
-         * uses the saved pace and rest from [overrides] (SessionPlanner.override lookup).
+         * Count-up plans, and Steps without an [exercise], run on StepClock ([exerciseId] lets a timed card's
+         * run report its result). Steps with an exercise and Reps run on [EngineCore]; Reps needs the [exercise]
+         * (IllegalArgumentException otherwise) and uses the saved pace and rest from [overrides] (SessionPlanner.override lookup).
          */
         fun of(
             plan: TimerPlan,
@@ -109,14 +109,15 @@ interface TimerCore {
             overrides: Map<String, TimingOverride> = emptyMap(),
             programmeId: String? = null,
             groupId: String? = null,
+            exerciseId: String? = null,
         ): TimerCore = when {
-            exercise == null || plan is TimerPlan.CountUp -> StepClock(plan)
+            exercise == null || plan is TimerPlan.CountUp -> StepClock(plan, groupId, exerciseId ?: exercise?.id)
             plan is TimerPlan.Steps -> EngineCore(StepCompiler.compile(exercise, plan, groupId), readyMs = 0)
             plan is TimerPlan.Reps -> EngineCore(
                 StepCompiler.compile(exercise, plan, SessionPlanner.override(overrides, programmeId, exercise.id), groupId),
                 readyMs = EngineCore.REP_READY_MS,
             )
-            else -> StepClock(plan)
+            else -> StepClock(plan, groupId, exerciseId ?: exercise.id)
         }
     }
 }
