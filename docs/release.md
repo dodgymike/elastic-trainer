@@ -1,7 +1,7 @@
 # Release build
 
 The release build is shrunk and obfuscated by R8 (`isMinifyEnabled`, `isShrinkResources`; rules in
-`app/proguard-rules.pro`) and is about a tenth the size of the debug APK. See D27 in DECISIONS.md.
+`android/app/proguard-rules.pro`) and is about a tenth the size of the debug APK. See D27 in DECISIONS.md.
 
 ## Read this first: your own key deletes the app's data
 
@@ -15,10 +15,10 @@ with the same debug key, which installs over the debug build with `adb install -
 
 ```
 GRADLE_ARGS=-Prelease.debugSign=true scripts/release.sh /path/to/design/handover/index.html
-adb install -r app/build/outputs/apk/release/app-release.apk
+adb install -r android/app/build/outputs/apk/release/app-release.apk
 ```
 
-To go back from that to a debug build, use `adb install -r -d app/build/outputs/apk/debug/app-debug.apk`:
+To go back from that to a debug build, use `adb install -r -d android/app/build/outputs/apk/debug/app-debug.apk`:
 debug builds are always versionCode 1, so `-d` (allow downgrade) is needed.
 
 ### Keep a private copy of the data first
@@ -55,11 +55,11 @@ be signed with the same key. Never put the keystore in the repo; the build refus
 ## 2. Fill in keystore.properties
 
 ```
-cp keystore.properties.example keystore.properties   # gitignored
+cp android/keystore.properties.example android/keystore.properties   # gitignored
 ```
 
 Set `storeFile` (an absolute path outside the repo), `storePassword`, `keyAlias` and `keyPassword`. A build
-from a git worktree also finds the file in the main checkout. A missing key or a bad `storeFile` fails the
+from a git worktree also finds the file in the main checkout's `android/`. A missing key or a bad `storeFile` fails the
 release build with the key's name (never its value). Without the file the release APK is unsigned
 (`app-release-unsigned.apk`) and cannot be installed.
 
@@ -73,7 +73,7 @@ It prints the APK path, its size, the R8 mapping file and the signing state (the
 SHA-256, never a password). The release build needs the handover page: without one it fails rather than ship
 without the 28-day programme.
 
-Keep a copy of `app/build/outputs/mapping/release/mapping.txt` for each build you install (outside the repo,
+Keep a copy of `android/app/build/outputs/mapping/release/mapping.txt` for each build you install (outside the repo,
 next to the backup): it is the only way to read a crash stack trace from that build.
 
 Versions: release `versionCode` is the number of commits in `HEAD`, so a build from a newer commit updates the
@@ -88,7 +88,7 @@ Only after reading the section at the top and keeping a copy of the data:
 ```
 adb devices
 adb uninstall com.elasticninja.trainer        # first switch only: DELETES the app's data
-adb install app/build/outputs/apk/release/app-release.apk
+adb install android/app/build/outputs/apk/release/app-release.apk
 ```
 
 After that, `adb install -r` with the same key keeps the data.

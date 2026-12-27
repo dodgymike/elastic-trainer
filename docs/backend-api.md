@@ -1,11 +1,11 @@
 # Backend API contract (v0.2)
 
-The contract between the Android app (`android/` after the move, `app/` today) and the backend
+The contract between the Android app (`android/`) and the backend
 (`backend/`). Agreed 2026-12-26 between the Android session and the backend session; the backend's
 own design is `backend/DESIGN.md`. Changes need both sides to agree, and anything that changes what
 leaves the phone needs a DECISIONS.md entry.
 
-Hosting (backend design): AWS eu-west-1, Go on Lambda behind API Gateway, DynamoDB, KMS for token
+Hosting (backend design): AWS eu-west-1, Go on Lambda behind API Gateway, PostgreSQL (Aurora), KMS for token
 signing, Terraform. Base URLs: `https://api.trainer.elasticninja.com` (live) and
 `https://api.trainer-dev.elasticninja.com` (testing); neither exists yet.
 
@@ -22,7 +22,7 @@ signing, Terraform. Base URLs: `https://api.trainer.elasticninja.com` (live) and
 No passwords. The app uses Android Credential Manager ("Sign in with Google"); the backend checks the
 Google ID token and then issues its own tokens.
 
-1. `POST /v1/auth/nonce` (no auth) → `{ "nonce", "expiresIn" }`. Valid 10 minutes, single use.
+1. `POST /v1/auth/nonce` (no auth) → `{ "nonce", "expiresIn" }`. Valid 10 minutes, single use. `expiresIn` and `accessTokenExpiresIn` are in seconds.
 2. The app asks Credential Manager for a Google ID token with `serverClientId` = the backend's **Web**
    OAuth client ID and `setNonce(nonce)`.
 3. `POST /v1/auth/google { "idToken" }` → `{ "accessToken", "accessTokenExpiresIn", "refreshToken", "userId" }`.
@@ -32,6 +32,8 @@ Google ID token and then issues its own tokens.
 5. Every API call sends `Authorization: Bearer <accessToken>` (short-lived, about 15 minutes).
 
 ### Refreshing: `POST /v1/auth/refresh { "refreshToken" }`
+
+Replies with the same four fields as sign-in: `accessToken`, `accessTokenExpiresIn`, `refreshToken`, `userId`.
 
 Refresh tokens are opaque and never stored; the server keeps only the family's current generation. They rotate in generations within a family.
 
@@ -51,7 +53,10 @@ means "signed out".
 
 ### Other account endpoints
 
-- `POST /v1/auth/logout { "refreshToken" }` → revokes the family. 204.
+- `POST /v1/auth/logout { "refreshToken" }` → revokes the family. 204, or 503 with `Retry-After` when the server
+  could not confirm it. The app clears its tokens at once either way; on a 503 or no network it retries the logout
+  in the background a few times, keeping the refresh token only for that. If it never gets through, the family
+  ends by itself after 60 days without a refresh.
 - `DELETE /v1/me` → deletes the account and all its results, revokes all tokens. 204.
 
 ## 3. What the backend stores about a person
@@ -128,6 +133,15 @@ and `EXERCISE_UPLOAD_FIELDS` leave the phone.
   method; sends `Allow`), 409, 413, 429, 5xx. A wrong content type is a 400. API Gateway sends some errors
   itself (throttling, oversized requests) without this body or `Retry-After`, so the app decides by status
   code and treats the body as optional. A 204 has no body.
+- Account gone: when the token belongs to an account that is being deleted or was deleted (a deletion
+  record, kept 14 days), every signed-in call, refresh, and Google sign-in during a deletion reply
+  `401 { "error": "account_gone" }`, including `DELETE /v1/me`, where the app treats it as success (an
+  earlier delete got through). An account that is simply not found gets an ordinary 401. The app purges
+  that account's queued results only on status 401 with exactly this code, never on a 404 or a bare 401
+  (API Gateway sends 404s of its own). Logout replies 204 (or 503, see section 2).
+- Waking up: the first request after a quiet spell can take several seconds or get `503` with
+  `Retry-After: 5`. The app treats a 503 as "try again later" (honouring `Retry-After` when present) on
+  sign-in, refresh and upload; a 503 from refresh never signs anyone out.
 - Rate limits: per user, plus an overall limit on `/v1/auth/*`, both 429. No per-IP limit in v1.
 - `GET /v1/health` (no auth) for monitoring.
 - The app reads the base URL from the gradle property `-Pbackend.url=`; empty means uploads are off.

@@ -20,7 +20,7 @@ If you cannot spawn agents, stop and say so.
 1. implementer: the smallest change that does the task.
 2. test-engineer: tests, plus emulator screenshots for UI. The `trainer` emulator is shared: see `_lease-protocol.md`.
    Run the full unit suite once the edits are finished; later edits mean running it again.
-   Where `memcap` is installed, use `memcap -m 8G -t 10m ./gradlew testDebugUnitTest`. If the suite cannot run
+   Where `memcap` is installed, use `memcap -m 8G -t 10m sh -c 'cd android && ./gradlew testDebugUnitTest'`. If the suite cannot run
    (no JDK or SDK), report NOT RUN; never imply that it passed.
 3. All gates in one message: reviewer and security, plus ui-reviewer for screens or copy, plus privacy-reviewer for
    user data (its file lists when). Give them the task and the diff, not your own conclusion.

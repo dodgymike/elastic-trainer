@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings "Account" section (ET-59, D30). Shown only when the build has a backend. -->
+<resources>
+    <string name="account_title">Account</string>
+    <string name="account_help">Optional. Signing in uses your Google account. It doesn\'t upload anything by itself; you can switch uploads on later.</string>
+    <string name="account_help_server">For your account, our server keeps only a scrambled code and when you created the account and last used it, not your email, name or photo. Servers are in Ireland. Accounts unused for 24 months are deleted.</string>
+    <string name="account_sign_in">Sign in</string>
+    <string name="account_signing_in">Signing in…</string>
+    <string name="account_signed_in">Signed in with Google.</string>
+    <string name="account_signed_in_help">This app doesn\'t keep which account. To switch, sign out and sign in again.</string>
+    <string name="account_loading">Checking…</string>
+    <string name="account_sign_out">Sign out</string>
+    <string name="account_signing_out">Signing out…</string>
+    <string name="account_delete">Delete my online account</string>
+    <string name="account_deleting">Deleting your account…</string>
+    <string name="account_delete_title">Delete your online account?</string>
+    <string name="account_delete_body">This deletes your account and every result saved with it on our server, then signs you out. Copies in the server\'s backups are removed within 7 days. Your progress on this phone stays. To clear this phone too, use Delete all progress. You can\'t undo this.</string>
+    <string name="account_delete_yes">Delete account</string>
+    <string name="account_delete_no">Keep my account</string>
+    <string name="account_done_sign_in">Signed in.</string>
+    <string name="account_done_sign_out">Signed out.</string>
+    <string name="account_done_delete">Online account deleted. You\'re signed out.</string>
+    <string name="account_no_google">There\'s no Google account on this phone. Add one in your phone\'s Settings, then try again.</string>
+    <string name="account_offline">Couldn\'t reach the server. Check your connection and try again.</string>
+    <string name="account_waking">The server is waking up. Try again in a moment.</string>
+    <string name="account_busy">Too many tries. Wait a few minutes, then try again.</string>
+    <string name="account_session_ended">You\'ve been signed out. Sign in again to manage your account.</string>
+    <string name="account_failed">That didn\'t work. Try again later.</string>
+</resources>

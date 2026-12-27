@@ -287,7 +287,15 @@ Numbered, dated, append-only.
   - The day run has its own panel (`DayRunPanel`; it reuses the timer panel's bar, steppers and buttons): the place
     ("Exercise 2 of 5") and the name come first, a get-ready shows "Get ready · 0:07" without the per-item figures, and
     the end shows "Day run over", the total session time, how many were ticked and Close. Its one TalkBack live region
-    changes once per exercise ("Exercise 2 of 5: <name>") and at the end. Large fonts and landscape use one session line.
+    changes once per exercise ("Exercise 2 of 5: <name>") and at the end.
+    The session's time sits above the tip and leads with what is left: "About 14:10 left" (larger), then
+    "0:03 done" (smaller, muted), in every layout; one TalkBack phrase, "About 15 minutes left, 3 seconds done"
+    (whole minutes rounded up, seconds only under a minute), read on focus and never live. Landscape uses 4dp gaps,
+    and puts PAUSED in the header row beside Close, so the time left clears the scroll fade at font 2.0 on a
+    360dp-tall screen; only the time left must show there: "done" and the tip may sit under the fade by design.
+    In that compact layout the get-ready countdown (titleMedium) is briefly outranked by the time left (titleLarge).
+    A day over an hour fits one line at font 1.3 on 360dp (the figure gives way); a longer line wraps after
+    "About" (ET-60).
   - Only exercises that ran to their end are listed in `finishedPositions`; the home ticks those (same run tag and
     programme checks as a card) and nothing for skipped ones. Rep results are queued one per exercise with their own
     start time (`RunResult.startedAtClockMs`) and drained through `RecordGate`, so the preview (record = false) still
@@ -565,3 +573,105 @@ Numbered, dated, append-only.
     `UploadSettingsStore.onAccountRemoved` turns the switch off if it was given for that account.
   - Part one has no caller for `purgeExpired`, `signOut` or `accountGone`; part two runs the purge at app start and
     from the upload job.
+
+- **D30 (2026-12-26) Google sign-in and the backend-token client (ET-59, part one).** Contract v0.2
+  (`docs/backend-api.md` sections 2, 3 and 6); the backend and the Web OAuth client do not exist yet.
+  - Config: gradle properties `backend.url` and `google.webClientId` (`-P`, else a gitignored `backend.properties` in
+    the checkout or the main checkout) become `BuildConfig.BACKEND_URL` / `GOOGLE_WEB_CLIENT_ID`. Blank (the default)
+    hides the account features; only plain URL and client-id characters are accepted (any build fails otherwise),
+    and release builds fail on a non-https URL (`preReleaseBuild`). At run time `account/BackendConfig` again allows
+    only https, or `http://10.0.2.2:<port>` in a debug build (whose debug-only network config permits cleartext to
+    that host alone). Real values are never committed.
+  - Permission: `android.permission.INTERNET`, added for this. It is a normal permission (no prompt). The app makes
+    no network call unless the build has both values and the user taps "Sign in". Every request carries a fixed
+    `User-Agent: elastic-trainer/<versionName>` in place of the platform default, which names the device model and
+    build. The server necessarily sees the phone's IP address; per the backend design it does not store it.
+  - Dependencies: `androidx.credentials:credentials` and `credentials-play-services-auth` 1.3.0 plus
+    `com.google.android.libraries.identity.googleid:googleid` 1.1.1, the libraries Google documents for "Sign in
+    with Google" through Credential Manager (the older Play services sign-in API is deprecated). An R8 keep rule
+    from the Credential Manager guide keeps its reflectively loaded provider. HTTP uses the platform
+    `HttpURLConnection` (no OkHttp): five small JSON calls do not justify another library, and tests use a fake
+    `HttpTransport` instead of MockWebServer.
+  - Sign-in: `POST /v1/auth/nonce`, then Credential Manager with `GetSignInWithGoogleOption` (the option Google pairs
+    with a user-tapped button: it always shows the account chooser; `serverClientId` = the Web client id, `setNonce`),
+    then `POST /v1/auth/google { idToken }`. No account on the phone and a setup problem get different messages.
+    The button is outlined and labelled "Sign in" without Google's "G" mark (its official asset was not added); the
+    help text says it uses your Google account. Leaves the phone at sign-in: the Google ID token and (inside it, and earlier from the server) the
+    nonce; nothing else. The credential's email, display name and photo are never read, stored or logged; only
+    `idToken` is taken from it. Replies are parsed into the token fields and `userId`; any other field is dropped.
+  - Tokens: the access token stays in memory only. The refresh token and `userId` are one AES-256-GCM sealed file,
+    `noBackupFilesDir/account.v1`, with a non-exportable Android Keystore key (`et_account_v1`), written by
+    temp + fsync + rename. `noBackupFilesDir` is outside every backup rule (`BackupRulesTest` checks no rule
+    could reach it). A file that definitely will not decrypt or parse (new phone, key lost, tampering) counts as signed
+    out and is deleted; a transient read or Keystore error leaves it for the next start. Any failure to save
+    (IO, `GeneralSecurityException`, `ProviderException`, ...) counts as not saved: sign-in then fails and revokes
+    the new session with logout. An encrypt that hits an invalid key (`KeyPermanentlyInvalidatedException`) deletes
+    the key and makes a new one, once. If sign-out or deletion cannot delete the file, the key is destroyed so the
+    leftover can never be read, and the next start removes it.
+    Tokens and bodies are never logged (`toString` of requests, replies and stored state leaves them out).
+  - Refresh: one at a time (a `Mutex`); a caller that waited gets the token the other just fetched. The new refresh
+    token is saved durably before the new access token is used; if the save fails the new access token is dropped
+    and the old refresh token is kept (it still works under rule c). A lost reply keeps the old token and the retry
+    gets the same new one (rule c). A bare 401 from refresh signs out (`AccountEvents.signedOut`); 429 (Retry-After as
+    seconds or a date, capped at 24 h, optional) and 5xx keep the session. A 401 on a normal call refreshes once and
+    retries. Errors are decided by status; the JSON error body is optional (API Gateway errors have none).
+  - Account gone (contract section 6): only status 401 with error exactly `account_gone`, on any call or on refresh,
+    signs out and fires `accountGone`; on `DELETE /v1/me` (or its refresh) it means an earlier delete got through and
+    fires `accountDeleted`. A 404 is never "gone", including one from refresh during a delete: it is a failure.
+  - Waking up (contract section 6): a 503 on nonce, sign-in, refresh or delete means the backend is waking; it is
+    "try again later" (`ServerWaking`, with Retry-After when sent), Settings says "The server is waking up. Try
+    again in a moment.", and a refresh 503 keeps the session. The 20 s read timeout leaves room for a slow first reply.
+  - Cancellation: the Settings actions run on the application scope (`AccountController`), so rotating or leaving
+    Settings does not cancel them, and their result is shown when the screen is back. Once the server has replied,
+    the local commit (save, state, event) runs `NonCancellable`. Sign-in keeps only a weak reference to the Activity
+    and uses it just for the account chooser step (if the screen is gone by then, sign-in ends as cancelled).
+    Connect and read timeouts are 20 s each; there is no overall coroutine timeout, since it cannot interrupt a
+    blocking `HttpURLConnection` read.
+  - Account events: `AccountEvents { signedIn, signedOut, accountDeleted, accountGone }` with `NoAccountEvents` as
+    the default in `AppContainer`; the outbox task wires it. Sign out calls `POST /v1/auth/logout` (best effort) and
+    clears local state. "Delete my online account" (confirmed) calls `DELETE /v1/me`: 204 fires `accountDeleted`.
+  - Settings: an "Account" section, only when both values are set: "Sign in", or "Signed in with Google" (which
+    account is not kept or shown) with "Sign out" and, on its own line, "Delete my online account". Buttons show
+    "Signing in…" etc. with a spinner while working; the status text is a polite live region. No upload switch here
+    (another task). Debug builds can show the section over an invented in-memory account
+    (`HomePreviewActivity --es account signedin`) for screenshots.
+- **D31 (2026-12-26) Upload runner retry rules (ET-62).** `UploadRunner.runOnce` drains the signed-in account's due
+  outbox entries through `POST /v1/results`. Pure Kotlin; network, tokens, results, id swap and saving are injected.
+  - Nothing is sent, and no token is asked for, with uploads off, nobody signed in, or nothing due. Before every
+    request consent is checked again and the token is asked for with the account it belongs to; a token for another
+    account (or none) stops the run before anything more is sent.
+  - Exceptions from the sender count as no reply, except cancellation, which propagates with nothing saved. The
+    reply, its body and exception messages are never logged; the real sender stops reading after about 1 MB.
+  - Bodies come only from `UploadPrep.prepare` (the app passes `prepareUpload`), so imported ids are always swapped.
+  - 200: accepted and duplicate ids leave the outbox, rejected ones are held with their reason (accepted wins over
+    rejected). A missing or malformed 200 body, or a batch id the reply leaves out, is a retryable server failure.
+  - 401 with `error` exactly `account_gone`, or a refresh that says the account is gone: purge that account and stop.
+    Any other 401 refreshes the token once per run and retries the batch once; a second 401 backs off and stops.
+    A refresh that says signed out marks the sign-out (30-day rule) and stops, entries kept.
+  - 429 waits for `Retry-After` (Outbox caps and defaults it). A 503 honours `Retry-After` when present (the
+    backend waking up), with the same cap; other 5xx, no reply, a failed refresh or an unexpected status back off
+    and stop. 400 holds the batch with the server's code and stops.
+  - Any other 4xx (403, 404, 405, 409, ...) holds nothing: the run stops, entries stay as they were, and the next-run
+    hint is at least 1 h away. A gateway 404 from a wrong address or an undeployed stage must never park the whole
+    queue. So D29's "keep it held" for a 4xx now applies only to 400 (and to a single result still too large).
+  - 413 sends each half again, down to one result, which is then held locally as `too_large`.
+  - Results missing from the store are held as `result_missing`; local check failures are held with their reason.
+    If building the bodies fails for any reason except cancellation, nothing is sent and the run backs off.
+  - Each answered batch is saved before the next is sent. The save takes a change, not a whole state, so results
+    queued during a run are not overwritten; a failed save stops the run. The app's adapter must apply the change
+    under OutboxStore's lock and return the saved state.
+
+- **D32 (2026-12-27) Backend storage moves to PostgreSQL (Aurora).** Confirmed by the owner directly in the Android
+  session, after the backend session proposed it. The API contract's requests and replies don't change. Because the
+  database pauses when idle, the first request after a quiet spell can be slow or get `503` with `Retry-After`; the
+  app retries later and a 503 from refresh never signs out (contract section 6). The privacy wording (deleted data
+  stays in backups for up to 7 days) holds unless the backend session reports otherwise.
+
+- **D33 (2026-12-27) Monorepo layout: the Android project lives in `android/` (ET-57).** `android/` holds the Gradle
+  project (settings, root build, `gradle.properties`, `gradle/` with the wrapper and `libs.versions.toml`, `gradlew`,
+  `app/`, `keystore.properties.example`). `backend/`, `docs/`, `design/`, `scripts/` and the agent files stay at the
+  root. Gradle runs as `(cd android && ./gradlew …)`; scripts `cd` there themselves and work from any cwd. The build
+  finds `design/` and `scripts/` one level up; `-Phandover.page=` is absolute or relative to `android/`
+  (`../design/handover/index.html`). The gitignored `local.properties`, `keystore.properties` and `backend.properties`
+  now live in `android/` (a worktree build still falls back to the main checkout's `android/` copy). The move was a
+  pure `git mv` commit, separate from the path fixes, so rename detection follows the files in later merges.

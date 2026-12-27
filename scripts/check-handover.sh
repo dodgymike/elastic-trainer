@@ -7,5 +7,5 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 html="${1:-$(main_checkout "$root")/design/handover/index.html}"
 out="$(mktemp -d)"; trap 'rm -rf "$out"' EXIT
 poses_into "$html" "$out" >/dev/null || exit 2
-diff -u "$root/app/src/main/assets/diagrams/first-chair-poses.json" "$out/diagrams/first-chair-poses.json" || exit 1
+diff -u "$root/android/app/src/main/assets/diagrams/first-chair-poses.json" "$out/diagrams/first-chair-poses.json" || exit 1
 echo "committed poses match the sandboxed extraction"

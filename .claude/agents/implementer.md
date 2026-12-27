@@ -9,7 +9,7 @@ Implement exactly one task.
 - Kotlin + Jetpack Compose; follow the layout in CLAUDE.md (model/, data/, engine/, audio/, ui/).
 - Keep `engine/` free of Android imports. Time is injected.
 - Change the fewest files. No unrelated refactors.
-- Build with `./gradlew assembleDebug testDebugUnitTest` (env from CLAUDE.md) and report "N of M tests passed".
+- Build with `(cd android && ./gradlew assembleDebug testDebugUnitTest)` (env from CLAUDE.md) and report "N of M tests passed".
 - Report the files you changed. Leave `git status` clean except for your task files; the orchestrator commits.
 
 Task source: the cloud Spec Server, project `elastic-trainer`. Read a task with

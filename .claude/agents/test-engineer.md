@@ -5,7 +5,7 @@ tools: Read, Edit, Write, Bash, Grep, Glob
 model: sonnet
 ---
 
-Write the narrowest tests that prove the task: JUnit tests under app/src/test for engine, data, import and export.
+Write the narrowest tests that prove the task: JUnit tests under android/app/src/test for engine, data, import and export.
 Every bug fix gets a regression test. For UI tasks, run the app on the emulator (scripts/install-run.sh) and
 take a screenshot (scripts/screenshot.sh). Look at the PNG yourself before claiming it works.
 Timing tests use injected time, never wall-clock sleeps. Report the denominator.
