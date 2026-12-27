@@ -64,7 +64,7 @@
   POST /v1/results, idempotent on (user, resultId), keep-list fields only, with the limits and error rules in docs/backend-api.md. Uses the app's real export JSON as a fixture. Server side of ET-20. Depends on BE-4.
 - [~] BE-4 · Backend: refresh and logout — P1, in progress
   POST /v1/auth/refresh and /v1/auth/logout with the rotation rule in docs/backend-api.md, one table test per rule plus concurrent refreshes. Depends on BE-3.
-- [ ] ET-57 · Repo: move the Android project into android/ for a monorepo with backend/ — build, P1
+- [~] ET-57 · Repo: move the Android project into android/ for a monorepo with backend/ — build, P1, in progress
   Owner request 2026-12-26: the backend is built by the elastic-trainer-melk session in backend/. Move the Gradle project (app/, gradle/, gradlew*, settings/build.gradle.kts, gradle.properties, keystore.properties.example) into android/ in one atomic commit; update scripts/, CLAUDE.md, README, docs and the handover path logic; tests, release build and the content guard still pass.
 - [ ] BE-6 · Backend: account deletion and the daily clean-up — P1
   DELETE /v1/me, finishing interrupted deletions, and deleting accounts unused for 24 months. Depends on BE-5.
@@ -83,6 +83,8 @@
   Apply the saved dev plan after the owner's yes, then run the smoke test. Depends on BE-7.
 - [~] BE-11 · Backend: move storage to PostgreSQL — P1, in progress
   Replace the DynamoDB store with PostgreSQL (Aurora) behind the same interface: schema, one-transaction account deletion, a one-time database setup tool, and the same behaviour tests. Replaces the storage part of BE-2.
+- [~] ET-64 · Upload: 'Upload my results' switch and background upload job — app, P1, in progress
+  Per-account upload switch in Settings (shown when signed in, off by default, kept out of backup per D28/D29); results saved while the switch is on are queued; a WorkManager job runs UploadRunner with a network constraint and the runner's next-run hint; AccountEvents wired to the outbox (sign-out keeps 30 days, account gone/deleted purge) and to UploadSettingsStore.onAccountRemoved; real results sender over HttpTransport with a ~1 MB reply cap; OutboxSaver applied under OutboxStore's lock. Depends on ET-59, ET-62.
 - [x] ET-61 · Upload: swap imported plans' ids for random codes before upload — P3
   Owner decision 2026-12-26 (D28): programmeId, sessionId and exerciseId from a plan loaded from a file are replaced with stable random ids, kept on the phone (excluded from upload, included or excluded from backup deliberately), before any upload; built-in programmes upload their fixed codes. Needs a mapping store, tests, privacy review.
   _Proof: ./gradlew testDebugUnitTest lintVitalRelease_
