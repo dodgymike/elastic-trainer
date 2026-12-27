@@ -24,7 +24,7 @@ RULES = {
     "Cloudflare token or id": r"\bcf(?:at|ut|k)_\w{10,}|(?i:zone_?id|account_?id)\W{1,8}[0-9a-f]{32}\b"
                               r"|(?i:cloudflare|cf_api)[\w-]*\W{1,8}(?=[\w-]*\d)[\w-]{37,40}(?![\w-])",
     "enrolment link": r"enroll#token=[\w-]{8,}",
-    "assigned secret": KEYWORD + r"[\w-]*[\"']?\s*[:=]+\s*(?:[\"'][^\"'\s$<{]{12,}[\"']"
+    "assigned secret": KEYWORD + r"[\w-]*[\"']?\s*[:=]+\s*(?:[\"'](?!https://[\w.-]+/?[\"'])[^\"'\s$<{]{12,}[\"']"
                                  r"|(?=[^\s\"']*\d)(?=[^\s\"']*[A-Za-z])[\w+/=-]{16,}(?![\w.(\[]))",
     "bearer token": r"(?i:bearer)\s+[\w.-]{20,}",
     "API Gateway address": r"\b[a-z0-9]{10}\.execute-api\.",
