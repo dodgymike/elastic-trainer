@@ -121,21 +121,31 @@ fun DayRunPanel(timer: TimerState, keepScreenOn: Boolean, modifier: Modifier = M
     ) {
         Row(verticalAlignment = Alignment.Top) {
             // The run's one live region: the place and name, announced once per exercise (never per second).
-            Column(
-                Modifier.weight(1f).padding(top = 8.dp)
-                    .clearAndSetSemantics { contentDescription = announcement; liveRegion = LiveRegionMode.Polite; heading() },
-            ) {
-                if (ui.phase != DayRunPhase.DONE) Text(
-                    stringResource(if (ui.phase == DayRunPhase.READY) R.string.dayrun_next_up else R.string.dayrun_position, ui.number, ui.count),
-                    color = OnInk, style = MaterialTheme.typography.titleMedium,
-                )
-                Text(
-                    if (ui.phase == DayRunPhase.DONE) stringResource(R.string.dayrun_over) else ui.name,
-                    color = OnInk, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold,
-                )
+            val live = Modifier.clearAndSetSemantics { contentDescription = announcement; liveRegion = LiveRegionMode.Polite; heading() }
+            val position = ui.phase != DayRunPhase.DONE
+            val nameText = if (ui.phase == DayRunPhase.DONE) stringResource(R.string.dayrun_over) else ui.name
+            if (landscape && position) {
+                // The chip shares the count line only, so a long name keeps the full width (ET-66); it stays outside the semantics.
+                Column(Modifier.weight(1f).padding(top = 8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            stringResource(if (ui.phase == DayRunPhase.READY) R.string.dayrun_next_up else R.string.dayrun_position, ui.number, ui.count),
+                            live, color = OnInk, style = MaterialTheme.typography.titleMedium,
+                        )
+                        if (ui.paused) PausedChip()
+                    }
+                    Text(nameText, Modifier.clearAndSetSemantics { }, color = OnInk, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                }
+            } else {
+                Column(Modifier.weight(1f).padding(top = 8.dp).then(live)) {
+                    if (position) Text(
+                        stringResource(if (ui.phase == DayRunPhase.READY) R.string.dayrun_next_up else R.string.dayrun_position, ui.number, ui.count),
+                        color = OnInk, style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(nameText, color = OnInk, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                }
+                if (ui.paused && landscape) PausedChip(Modifier.padding(top = 8.dp))
             }
-            // In landscape the chip sits here, so it never pushes the time left below the fold (ET-60).
-            if (ui.paused && landscape) PausedChip(Modifier.padding(top = 8.dp))
             // The done screen has one way out, its Close button.
             if (ui.phase != DayRunPhase.DONE) {
                 IconButton(onClick = { if (ui.closeAsk == CloseAsk.NONE) TimerService.close(context) else asking = Ask.END }, Modifier.size(48.dp)) {
