@@ -189,6 +189,7 @@ python3 backend/scripts/check-no-secrets.py
 - `internal/session`: refresh and logout.
 - `internal/deletion`: the daily clean-up, and repeating deletions on a restored copy.
 - `cmd/dbsetup`: applies and checks the schema, run by a person.
+- `cmd/redelete`: repeats deletions on a restored copy, run by a person. See [infra](infra/README.md).
 - `cmd/smoke`: checks a deployed API from outside.
 - `scripts`: the Lambda build, the Terraform plan checker and the secrets check.
 

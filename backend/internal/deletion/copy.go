@@ -53,9 +53,6 @@ SELECT CAST(pg_catalog.count(*) AS bigint) FROM d`
 	// Midnight UTC of the latest day any account was seen.
 	sqlLastSeen = `SELECT CAST(extract(epoch FROM CAST(pg_catalog.max(last_seen_on) AS timestamp) AT TIME ZONE 'UTC') AS bigint)
 FROM trainer.users`
-
-	sqlCountDeletedAfter = `SELECT CAST(pg_catalog.count(*) AS bigint) FROM trainer.deletion_records
-WHERE deleted_at > pg_catalog.to_timestamp(CAST(:after AS bigint))`
 )
 
 // Extra runs those operations on one database, as the app login.
@@ -123,11 +120,6 @@ func (x Extra) LastSeenEnd(ctx context.Context) (time.Time, bool, error) {
 		return day, false, err
 	}
 	return day.Add(24 * time.Hour), true, nil
-}
-
-// CountDeletedAfter returns how many deletion records are dated later than after, to the second.
-func (x Extra) CountDeletedAfter(ctx context.Context, after time.Time) (int64, error) {
-	return x.number(ctx, sqlCountDeletedAfter, db.Args{"after": after.Unix()})
 }
 
 // instant runs a query that returns seconds since the epoch, or null.

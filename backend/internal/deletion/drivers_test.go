@@ -140,9 +140,6 @@ func TestThroughTheDataAPIDriver(t *testing.T) {
 	if _, found, err := NewExtra(copied).LastSeenEnd(t.Context()); !found || err != nil {
 		t.Error("last seen", found, err)
 	}
-	if n, err := NewExtra(copied).CountDeletedAfter(t.Context(), point); n != 5 || err != nil {
-		t.Error("records after the point", n, err)
-	}
 	// An empty database gives a null.
 	empty := throughDataAPI(t, pgtest.New(t), seen)
 	if _, found, err := NewExtra(empty).NewestActivity(t.Context()); found || err != nil {
@@ -155,7 +152,7 @@ func TestThroughTheDataAPIDriver(t *testing.T) {
 	sweeper := NewSweeper(Config{Store: storeAt(copied, later), DB: copied, Now: clockAt(later)})
 	_, err := sweeper.Run(t.Context())
 	must(t, err)
-	for _, k := range []string{"now", "countInactive", "deleteInactive", "deleteExpired", "list", "newest", "lastSeen", "deletedAfter",
+	for _, k := range []string{"now", "countInactive", "deleteInactive", "deleteExpired", "list", "newest", "lastSeen",
 		"countFamilies", "deleteFamilies", "getUser", "deleteUser", "countMissing", "import"} {
 		if !seen[k] {
 			t.Error("not run:", k)
@@ -299,7 +296,7 @@ func TestSQLFunctionsAreQualified(t *testing.T) {
 		}
 	}
 	all := statements(t)
-	if len(all) != 9 {
+	if len(all) != 8 {
 		t.Fatalf("found %d statements: change this count with the statements", len(all))
 	}
 	for where, sql := range all {
@@ -372,9 +369,6 @@ func TestPlantedFunctionsHaveNoEffect(t *testing.T) {
 			t.Error(c.what, n, err)
 		}
 	}
-	if n, err := x.CountDeletedAfter(t.Context(), point.Add(-time.Second)); n != 1 || err != nil {
-		t.Error("deleted after", n, err)
-	}
 	if got := records(t, e)[gone[0].UserID]; got != gone[0] {
 		t.Errorf("record %+v", got)
 	}
@@ -385,7 +379,7 @@ func TestPlantedFunctionsHaveNoEffect(t *testing.T) {
 
 func TestSQLRules(t *testing.T) {
 	all := statements(t)
-	if len(all) != 9 {
+	if len(all) != 8 {
 		t.Fatalf("found %d statements: change this count with the statements", len(all))
 	}
 	for where, sql := range all {

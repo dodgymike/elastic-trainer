@@ -209,8 +209,6 @@ func kind(sql string) string {
 		return "newest"
 	case sql == sqlLastSeen:
 		return "lastSeen"
-	case sql == sqlCountDeletedAfter:
-		return "deletedAfter"
 	case strings.Contains(sql, "ORDER BY last_seen_on"):
 		return "deleteInactive"
 	case strings.Contains(sql, "DELETE FROM trainer.nonces"):

@@ -171,14 +171,15 @@ A restore ends by pointing the functions at a new database. Each apply follows "
    current secrets, by the same rule as in "First deployment".
 3. On the copy, first run `dbsetup migrate` (as in "First deployment") with the copy's cluster ARN and the database
    name now in use, because the restore point may be older than the last schema change. Then, before anything is taken
-   from the copy, with the tool from task BE-6:
+   from the copy, with `go run ./cmd/redelete` from `backend/` (read its `-h` first):
    - delete every account in the live database's deletion records;
    - copy those records in;
    - delete every token family, so that revoked sessions stay revoked and everyone signs in again.
 
-   This procedure can't be used until the tool does all three. The tool is a dry run without `-delete`. This step is
-   done only when the tool reports nothing left to delete, no token family remains, and every live deletion record is
-   in the copy. If the live deletion records can't be read, stop: the copy must not go live.
+   It does all three, and is a dry run without `-delete`. Run it without, with, and again without `-delete`. This step
+   is done only when that last run shows 0 for every count of the copy. Copy `-restored-to` from the restore itself,
+   run this promptly, and don't use the copy for anything before. If the live deletion records can't be read, stop: the
+   copy must not go live.
 4. Copy the database from there into a new one named `elastic_trainer_<env>_<suffix>` (lower-case letters, digits and
    `_`), owned by the owner login. Give it the same rights as in the first deployment. Then, before `db_name` is
    switched, run `dbsetup migrate` and then `verify` on it, because the restore point may be older than the last schema
@@ -193,7 +194,7 @@ A restore ends by pointing the functions at a new database. Each apply follows "
    previous values, plan, apply, and run a smoke test that reaches the database. If the test fails, set the limits back
    to 0. Once the new database has taken requests, never go back to the old one without first setting the limits to 0,
    waiting 5 minutes, and running step 3 on the old one with the new one as the live database. The time given to the
-   BE-6 tool is then when the old database stopped taking requests.
+   `redelete` tool is then when the old database stopped taking requests.
 8. Straight after the smoke test passes, drop the old database, the same day: account deletions no longer reach it, so
    its backups would keep deleted data longer than promised. Until it is dropped, going back works as in step 7. Once it
    is gone, going back means a new restore from step 1. From then on, keep `db_name` in the tfvars file, or the

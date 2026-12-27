@@ -11,7 +11,7 @@ Google Web client id. So far:
 - Built and joined on PostgreSQL: every route in the contract, and the daily sweep.
 - In place for `dev`: the secrets, the database and its tables, and the service. The outside checks pass, and the sweep
   has run once against the empty database.
-- Not joined yet: the restore tool.
+- Built, and never used on a real restore: the restore tool.
 - Written but never applied: the Terraform module for the custom domain, certificate and DNS.
 
 ## 1. Summary
@@ -196,7 +196,7 @@ none, because it outlives the user. `schema_migrations` records which schema fil
      restored copy and the old database: later deletions don't reach them, so keeping them would break the 7-day limit
      above.
 
-  The exact steps are in `infra/README.md`. The tool for step 2 is not joined yet. An account deleted again in the copy
+  The exact steps are in `infra/README.md`. The tool for step 2 is `cmd/redelete`. An account deleted again in the copy
   gets a new 14-day record, so after a restore a record can last almost 28 days from the original deletion.
 - **Daily sweep:** deletes accounts last used more than 24 months ago, in the same way and with the same record, and
   removes expired rows. If more than 50 accounts are due in one run, it deletes none of them and fails, so that a person
@@ -241,6 +241,7 @@ backend/
   go.mod
   cmd/api/  cmd/sweep/                 the two functions
   cmd/dbsetup/                         applies and checks the schema; run by a person
+  cmd/redelete/                        cleans a restored copy; run by a person
   cmd/local/                           local server; never ships
   cmd/smoke/                           checks a deployed API from outside
   internal/httpapi/  app/              routes, and the joining of the parts

@@ -38,7 +38,7 @@ type Copy interface {
 	DeleteFamilies(ctx context.Context, limit int) (int64, error)
 	NewestActivity(ctx context.Context) (time.Time, bool, error)
 	LastSeenEnd(ctx context.Context) (time.Time, bool, error)
-	CountDeletedAfter(ctx context.Context, after time.Time) (int64, error)
+	ListDeletionRecords(ctx context.Context, after string, limit int) ([]pgstore.DeletionRecord, error)
 	Clock(ctx context.Context) (time.Time, error)
 }
 
@@ -64,11 +64,12 @@ type RedeleteReport struct {
 	RecordsCopied   int64
 	Indistinct      bool // the live side has no activity after the restore point either
 	Wrote           bool // the checks passed and a write to the copy was sent
-	// CopyQuiet: the copy's newest activity is over 24 hours before the restore point, or it has none, and
-	// no earlier run has left a deletion record there.
+	// The copy is old if its newest activity is over 24 hours before the restore point, or it has none. That
+	// is CopyQuiet, which -delete needs CopyIsQuiet for, unless QuietSkipped: see Redeleter.repeats.
 	CopyQuiet    bool
+	QuietSkipped bool
 	CopyEmpty    bool  // the copy has no activity at all
-	CopyGapHours int64 // at least this many whole hours from that activity to the restore point, if CopyQuiet
+	CopyGapHours int64 // if old, at least this many whole hours from that activity to the restore point
 }
 
 // Redeleter repeats on a restored copy the deletions recorded on the live side. A zero field means the default.
@@ -223,28 +224,37 @@ func (d Redeleter) check(ctx context.Context, live Records, restored Copy, o Red
 		return &Error{Part: "copy", Code: "NewerThanRestore", kind: ErrCopyInUse}
 	}
 	r.CopyEmpty = !found
-	if err := d.quiet(ctx, restored, o.RestoredTo, at, found, r); err != nil {
+	old, err := d.old(ctx, restored, o.RestoredTo, at, found, r)
+	if err != nil {
 		return err
-	}
-	if r.CopyQuiet && o.Apply && !o.CopyIsQuiet {
-		return &Error{Part: "copy", Code: "CopyIsQuiet", kind: ErrCopyQuiet}
 	}
 	at, found, err = newest("live", live.NewestActivity)
 	if err != nil {
 		return err
 	}
 	r.Indistinct = !found || !at.After(latest)
+	if old {
+		// Never with an indistinct live side: an unused copy in its place must not pass.
+		if !r.Indistinct {
+			if r.QuietSkipped, err = d.repeats(ctx, live, restored, o.RestoredTo); err != nil {
+				return err
+			}
+		}
+		r.CopyQuiet = !r.QuietSkipped
+	}
+	if r.CopyQuiet && o.Apply && !o.CopyIsQuiet {
+		return &Error{Part: "copy", Code: "CopyIsQuiet", kind: ErrCopyQuiet}
+	}
 	if r.Indistinct && o.Apply && !o.NoActivitySince {
 		return &Error{Part: "live", Code: "NoActivitySince", kind: ErrIndistinct}
 	}
 	return nil
 }
 
-// quiet sets r.CopyQuiet and r.CopyGapHours. A run must not refuse its own repeat: it deletes families and
-// accounts, but leaves last-seen days and writes records dated after the restore point.
-func (d Redeleter) quiet(ctx context.Context, restored Copy, restoredTo, newest time.Time, found bool, r *RedeleteReport) error {
+// old reports whether the copy's newest activity is long before the restore point, and sets r.CopyGapHours.
+func (d Redeleter) old(ctx context.Context, restored Copy, restoredTo, newest time.Time, found bool, r *RedeleteReport) (bool, error) {
 	if found && restoredTo.Sub(newest) <= quietAfter {
-		return nil
+		return false, nil
 	}
 	if found {
 		// A day counts to its end: a sign-in late on it must not look older once its family is gone. An end
@@ -256,29 +266,58 @@ func (d Redeleter) quiet(ctx context.Context, restored Copy, restoredTo, newest 
 			return err
 		})
 		if err != nil {
-			return fail("copy", err, ended)
+			return false, fail("copy", err, ended)
 		}
 		if seen && end.After(newest) {
 			newest = end
 		}
 		if restoredTo.Sub(newest) <= quietAfter {
-			return nil
+			return false, nil
 		}
-	}
-	// Only an earlier run of this can have written a record dated after the restore point.
-	var later int64
-	err, ended := d.call(ctx, func(ctx context.Context) (err error) {
-		later, err = restored.CountDeletedAfter(ctx, restoredTo)
-		return err
-	})
-	if err != nil {
-		return fail("copy", err, ended)
-	}
-	r.CopyQuiet = later == 0
-	if r.CopyQuiet && found {
 		r.CopyGapHours = int64(restoredTo.Sub(newest) / time.Hour)
 	}
-	return nil
+	return true, nil
+}
+
+// repeats reports whether the copy has deletion records dated after the restore point, to the second, and
+// the live side has every one of them. An earlier run leaves that; the sweep or the app on the copy would
+// add others. A swapped live side can have such records too.
+func (d Redeleter) repeats(ctx context.Context, live Records, restored Copy, restoredTo time.Time) (bool, error) {
+	later := map[string]bool{}
+	err := d.eachRecord(ctx, "copy", restored.ListDeletionRecords, func(record pgstore.DeletionRecord) {
+		if record.DeletedAt.Unix() > restoredTo.Unix() {
+			later[record.UserID] = true
+		}
+	})
+	if err != nil || len(later) == 0 {
+		return false, err
+	}
+	err = d.eachRecord(ctx, "live", live.ListDeletionRecords, func(record pgstore.DeletionRecord) {
+		delete(later, record.UserID)
+	})
+	return err == nil && len(later) == 0, err
+}
+
+// eachRecord pages through one side's deletion records.
+func (d Redeleter) eachRecord(ctx context.Context, part string,
+	list func(context.Context, string, int) ([]pgstore.DeletionRecord, error), f func(pgstore.DeletionRecord)) error {
+	for after := ""; ; {
+		var page []pgstore.DeletionRecord
+		err, ended := d.call(ctx, func(ctx context.Context) (err error) {
+			page, err = list(ctx, after, d.Page)
+			return err
+		})
+		if err != nil {
+			return fail(part, err, ended)
+		}
+		for _, record := range page {
+			f(record)
+		}
+		if len(page) < d.Page {
+			return nil
+		}
+		after = page[len(page)-1].UserID
+	}
 }
 
 const familiesPart = "families"

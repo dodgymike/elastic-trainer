@@ -3,11 +3,13 @@ package deletion
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/dodgymike/elastic-trainer/backend/internal/pgstore"
 	"github.com/dodgymike/elastic-trainer/backend/internal/pgstore/db"
+	"github.com/dodgymike/elastic-trainer/backend/internal/pgstore/pgtest"
 )
 
 // sessions makes n token families of one account in the copy.
@@ -106,6 +108,37 @@ func TestRestoreFamiliesOutOfTime(t *testing.T) {
 	}
 }
 
+// onceOnly deletes one family, and then nothing. It gives up in the end, so that a loop that never stops fails.
+type onceOnly struct {
+	database
+	calls *int
+}
+
+func (o onceOnly) DeleteFamilies(ctx context.Context, _ int) (int64, error) {
+	switch *o.calls++; {
+	case *o.calls == 1:
+		return o.database.DeleteFamilies(ctx, 1)
+	case *o.calls > 20:
+		return 0, errors.New("called too often")
+	}
+	return 0, nil
+}
+
+// Progress is measured from the last count, not the first.
+func TestRestoreFamiliesThatStopGoing(t *testing.T) {
+	parallel(t)
+	s := newSides(t)
+	sessions(t, s, 3)
+	w := &waits{}
+	d := small
+	d.Wait = w.wait
+	calls := 0
+	r, err := d.Redelete(t.Context(), side(s.liveSpy, now), onceOnly{side(s.copySpy, now), &calls}, forced)
+	if !errors.Is(err, ErrFamiliesLeft) || r.FamiliesDeleted != 1 || w.seconds() != "1 2 5" || calls != 5 {
+		t.Errorf("%+v, waited %q, %d calls, %v", r, w.seconds(), calls, err)
+	}
+}
+
 // A session made after the families went is seen by the last count.
 func TestRestoreCountsFamiliesAtTheEnd(t *testing.T) {
 	parallel(t)
@@ -189,30 +222,57 @@ func TestRestoreQuietCopy(t *testing.T) {
 	}
 }
 
-// Only a record dated after the restore point shows an earlier run; the copy's older ones do not.
+// The quiet check is skipped only if every record the copy has from after the restore point is on the live
+// side too, however many pages that takes.
 func TestRestoreQuietCopyRecords(t *testing.T) {
 	parallel(t)
 	s := newSides(t)
 	userSeen(t, s.copy, point.Add(-96*time.Hour))
 	userSeen(t, s.live, point.Add(time.Hour))
-	add := func(deleted time.Time) {
-		_, err := NewExtra(s.copy.App).ImportDeletionRecords(t.Context(), []pgstore.DeletionRecord{
-			{UserID: newID(), DeletedAt: deleted, ExpiresAt: now.Add(time.Hour)}})
+	add := func(e *pgtest.Env, deleted time.Time, id string) {
+		_, err := NewExtra(e.App).ImportDeletionRecords(t.Context(), []pgstore.DeletionRecord{
+			{UserID: id, DeletedAt: deleted, ExpiresAt: now.Add(time.Hour)}})
 		must(t, err)
 	}
-	add(point.Add(-time.Hour))
-	add(point)
-	before := dump(t, s.copy)
-	r, err := s.run(t.Context(), small, apply)
-	if !errors.Is(err, ErrCopyQuiet) || !r.CopyQuiet || r.Wrote {
-		t.Errorf("%+v, %v", r, err)
+	check := func(what string, skipped bool) {
+		t.Helper()
+		before := dump(t, s.copy)
+		r, err := s.run(t.Context(), small, dryRun)
+		must(t, err)
+		if r.QuietSkipped != skipped || r.CopyQuiet == skipped || r.CopyGapHours == 0 {
+			t.Errorf("%s: %+v", what, r)
+		}
+		r, err = s.run(t.Context(), small, apply)
+		if skipped {
+			if err != nil || !r.QuietSkipped {
+				t.Errorf("%s: %+v, %v", what, r, err)
+			}
+			return
+		}
+		if !errors.Is(err, ErrCopyQuiet) || r.Wrote {
+			t.Errorf("%s: %+v, %v", what, r, err)
+		}
+		unchanged(t, what, before, dump(t, s.copy))
 	}
-	unchanged(t, "refused", before, dump(t, s.copy))
-	add(point.Add(time.Second))
-	r, err = s.run(t.Context(), small, apply)
-	if err != nil || r.CopyQuiet || r.CopyGapHours != 0 {
-		t.Errorf("%+v, %v", r, err)
+	// Neither an older record nor one dated at the restore point counts, though the live side has them.
+	for _, at := range []time.Time{point.Add(-time.Hour), point} {
+		id := newID()
+		add(s.copy, at, id)
+		add(s.live, at, id)
 	}
+	check("no later record", false)
+	for range 5 {
+		id := newID()
+		add(s.copy, point.Add(time.Second), id)
+		add(s.live, point.Add(time.Hour), id)
+	}
+	check("all on the live side", true)
+	// The last in the order of ids: only the last page shows it.
+	only := strings.Repeat("f", 32)
+	add(s.copy, point.Add(time.Second), only)
+	check("one only on the copy", false)
+	add(s.live, point.Add(time.Hour), only)
+	check("that one on the live side too", true)
 }
 
 // Both databases' clocks are compared with ours before anything else is done.
