@@ -565,3 +565,20 @@ Numbered, dated, append-only.
     `UploadSettingsStore.onAccountRemoved` turns the switch off if it was given for that account.
   - Part one has no caller for `purgeExpired`, `signOut` or `accountGone`; part two runs the purge at app start and
     from the upload job.
+
+- **D31 (2026-12-26) Upload runner retry rules (ET-62).** `UploadRunner.runOnce` drains the signed-in account's due
+  outbox entries through `POST /v1/results`. Pure Kotlin; network, tokens, results, id swap and saving are injected.
+  - Nothing is sent, and no token is asked for, with uploads off, nobody signed in, or nothing due. Consent is checked
+    again before every request, so switching it off stops the run at once.
+  - Bodies come only from `UploadPrep.prepare` (the app passes `prepareUpload`), so imported ids are always swapped.
+  - 200: accepted and duplicate ids leave the outbox, rejected ones are held with their reason (accepted wins over
+    rejected). A missing or malformed 200 body, or a batch id the reply leaves out, is a retryable server failure.
+  - 401 with `error` exactly `account_gone`, or a refresh that says the account is gone: purge that account and stop.
+    Any other 401 refreshes the token once per run and retries the batch once; a second 401 backs off and stops.
+    A refresh that says signed out marks the sign-out (30-day rule) and stops, entries kept.
+  - 429 waits for `Retry-After` (Outbox caps and defaults it). 5xx, no reply, a failed refresh or an unexpected
+    status back off and stop. 400 holds the batch with the server's code and stops; any other 4xx holds and stops.
+  - 413 sends each half again, down to one result, which is then held locally as `too_large`.
+  - Results missing from the store are held as `result_missing`; local check failures are held with their reason.
+  - Each answered batch is saved before the next is sent. The save takes a change, not a whole state, so results
+    queued during a run are not overwritten; a failed save stops the run.
