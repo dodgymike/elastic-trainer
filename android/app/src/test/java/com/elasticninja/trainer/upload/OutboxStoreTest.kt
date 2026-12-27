@@ -117,10 +117,10 @@ class OutboxStoreTest {
         repo.load()
         val programmes = ProgrammeStore(File(filesDir, StorageLayout.PROGRAMMES_DIR), root = filesDir)
         val logouts = FilePendingLogoutStore(noBackup, FakeCipher())
-        logouts.save(listOf(PendingLogout("refresh-demo")))
+        logouts.save(listOf(PendingLogout("refresh-demo", 1L)))
         val ids = UploadIdStore(UploadIdStore.location(noBackup, filesDir))
         assertTrue(clearAllProgress(programmes, repo, confirm = true, outbox = store(), uploadIds = ids))
-        assertEquals(listOf(PendingLogout("refresh-demo")), logouts.load())
+        assertEquals(listOf(PendingLogout("refresh-demo", 1L)), logouts.load())
     }
 
     @Test fun theOutboxNeverLivesUnderFilesDir() {

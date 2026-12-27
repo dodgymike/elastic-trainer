@@ -167,20 +167,24 @@ class AccountSession(
      * Ends the session here at once and on the backend. A 503, 429, other 5xx or no reply leaves the old refresh token
      * with [pendingLogouts] to retry; any other answer needs nothing more.
      */
-    suspend fun signOut(): AccountOutcome = mutex.withLock {
-        val a = account ?: return@withLock AccountOutcome.Done
-        val r = api.logout(a.refreshToken)
-        withContext(NonCancellable) {
-            val done = endLocally(a, events::signedOut)
-            val retryAfter = when {
-                r is ApiResult.NoReply -> null
-                r is ApiResult.RateLimited -> r.retryAfterMs
-                r is ApiResult.Failed && r.status in 500..599 -> r.retryAfterMs
-                else -> return@withContext done
+    suspend fun signOut(): AccountOutcome {
+        var unconfirmed: Pair<String, Long?>? = null
+        val done = mutex.withLock {
+            val a = account ?: return@withLock AccountOutcome.Done
+            val r = api.logout(a.refreshToken)
+            withContext(NonCancellable) {
+                unconfirmed = when {
+                    r is ApiResult.NoReply -> a.refreshToken to null
+                    r is ApiResult.RateLimited -> a.refreshToken to r.retryAfterMs
+                    r is ApiResult.Failed && r.status in 500..599 -> a.refreshToken to r.retryAfterMs
+                    else -> null
+                }
+                endLocally(a, events::signedOut)
             }
-            guarded { pendingLogouts.pend(a.refreshToken, retryAfter) }
-            done
         }
+        // After the session lock is released, so a sign-out never holds it while waiting on the retry lock.
+        unconfirmed?.let { (token, retryAfter) -> withContext(NonCancellable) { guarded { pendingLogouts.pend(token, retryAfter) } } }
+        return done
     }
 
     private suspend fun guarded(block: suspend () -> Unit) = try {

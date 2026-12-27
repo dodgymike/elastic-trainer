@@ -177,6 +177,7 @@ class AppContainer(context: Context) {
             store = FilePendingLogoutStore(app.noBackupFilesDir, KeystoreCipher(FilePendingLogoutStore.KEY_ALIAS)),
             api = AuthApi(transport, System::currentTimeMillis),
             scheduler = WorkLogoutScheduler(app),
+            nowMs = System::currentTimeMillis,
             log = { Log.w("Account", it) },
         )
     }

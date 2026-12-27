@@ -14,9 +14,12 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 
-/** An old refresh token kept only to retry `POST /v1/auth/logout`, and how many retries it has had (D34). */
+/**
+ * An old refresh token kept only to retry `POST /v1/auth/logout`, when it was kept ([sinceEpochMs]) and how many
+ * retries it has had (D34).
+ */
 @Serializable
-data class PendingLogout(val refreshToken: String, val attempts: Int = 0) {
+data class PendingLogout(val refreshToken: String, val sinceEpochMs: Long, val attempts: Int = 0) {
     override fun toString() = "PendingLogout(attempts=$attempts)"
 }
 
@@ -40,7 +43,7 @@ class FilePendingLogoutStore(private val dir: File, private val cipher: TokenCip
     override fun load(): List<PendingLogout> {
         val f = file
         if (!f.isFile) return emptyList()
-        val list = try {
+        val list = if (f.length() > MAX_FILE_BYTES) null else try {
             val plain = cipher.decrypt(Base64.getDecoder().decode(files.readText(f).trim()))
             AuthApi.json.decodeFromString(serializer, plain.toString(Charsets.UTF_8))
                 .takeIf { l -> l.all { AuthApi.validToken(it.refreshToken) && it.attempts >= 0 } }
@@ -48,7 +51,7 @@ class FilePendingLogoutStore(private val dir: File, private val cipher: TokenCip
             null
         }
         if (list == null) runCatching { files.delete(f) }
-        return list.orEmpty()
+        return list.orEmpty().takeLast(LogoutRetry.MAX_PENDING) // the newest
     }
 
     override fun save(pending: List<PendingLogout>) {
@@ -68,6 +71,8 @@ class FilePendingLogoutStore(private val dir: File, private val cipher: TokenCip
     companion object {
         const val FILE = "logout-pending.v1"
         const val KEY_ALIAS = "et_logout_v1"
+        /** Ten sealed entries are a few KB; anything larger is not ours. */
+        const val MAX_FILE_BYTES = 64L * 1024
     }
 }
 
@@ -87,52 +92,72 @@ val NoPendingLogouts = PendingLogouts { _, _ -> }
 /**
  * Retries logouts the server could not confirm (503, 429, 5xx or no reply), each at most [MAX_ATTEMPTS] times,
  * waiting for Retry-After or a doubling backoff. A token is deleted only on success, on a 401 or any other final
- * answer, or after its last attempt: it survives a new sign-in and Clear all, since each logout revokes only its own
- * family. Never logs a token or a reply. No Android imports.
+ * answer, after its last attempt, or once older than [MAX_AGE_MS] (its family has ended by then): it survives a new
+ * sign-in and Clear all, since each logout revokes only its own family. The lock is never held across a request, so
+ * signing out never waits on the network. Never logs a token or a reply. No Android imports.
  */
 class LogoutRetry(
     private val store: PendingLogoutStore,
     private val api: AuthApi,
     private val scheduler: LogoutScheduler,
+    private val nowMs: () -> Long,
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val log: (String) -> Unit = {},
 ) : PendingLogouts {
     private val mutex = Mutex()
 
     override suspend fun pend(refreshToken: String, retryAfterMs: Long?) = mutex.withLock {
-        val kept = load().filter { it.refreshToken != refreshToken }.takeLast(MAX_PENDING - 1)
-        if (!disk { store.save(kept + PendingLogout(refreshToken)) }) return@withLock
+        val kept = current().filter { it.refreshToken != refreshToken }.takeLast(MAX_PENDING - 1)
+        if (!disk { store.save(kept + PendingLogout(refreshToken, nowMs())) }) return@withLock
         scheduler.schedule(delay(0, retryAfterMs))
     }
 
     /** At app start: make sure a job exists while anything is pending (WorkManager may not have been ready). */
     suspend fun resume() = mutex.withLock {
-        if (load().isNotEmpty()) scheduler.schedule(0, keep = true)
+        if (current().isNotEmpty()) scheduler.schedule(0, keep = true)
     }
 
-    /** One pass over every pending logout (the job). True when nothing is left to retry. */
-    suspend fun runOnce(): Boolean = mutex.withLock {
-        val left = ArrayList<PendingLogout>()
-        var wait = 0L
-        for (p in load()) {
-            val r = api.logout(p.refreshToken)
-            val retryAfter = when {
-                r is ApiResult.NoReply -> null
-                r is ApiResult.RateLimited -> r.retryAfterMs
-                r is ApiResult.Failed && r.status in 500..599 -> r.retryAfterMs
-                else -> continue // 204, 401 or another answer: done with this token
+    /**
+     * One pass over every pending logout (the job): requests go out without the lock, then each answer is applied
+     * to the entries saved by then, so one added meanwhile is kept. True when nothing is left to retry.
+     */
+    suspend fun runOnce(): Boolean {
+        val snapshot = mutex.withLock { current() }
+        val answers = snapshot.associate { it.refreshToken to api.logout(it.refreshToken) }
+        return mutex.withLock {
+            val left = ArrayList<PendingLogout>()
+            var wait: Long? = null
+            for (p in current()) {
+                val r = answers[p.refreshToken]
+                if (r == null) { // added during this pass: its own pend scheduled a job
+                    left += p
+                    continue
+                }
+                val retryAfter = when {
+                    r is ApiResult.NoReply -> null
+                    r is ApiResult.RateLimited -> r.retryAfterMs
+                    r is ApiResult.Failed && r.status in 500..599 -> r.retryAfterMs
+                    else -> continue // 204, 401 or another answer: done with this token
+                }
+                val attempts = p.attempts + 1
+                if (attempts >= MAX_ATTEMPTS) continue
+                left += p.copy(attempts = attempts)
+                wait = maxOf(wait ?: 0L, delay(attempts, retryAfter))
             }
-            val attempts = p.attempts + 1
-            if (attempts >= MAX_ATTEMPTS) continue
-            left += p.copy(attempts = attempts)
-            wait = maxOf(wait, delay(attempts, retryAfter))
+            if (!disk { store.save(left) }) return@withLock true
+            wait?.let { scheduler.schedule(it) }
+            left.isEmpty()
         }
-        if (!disk { store.save(left) }) return@withLock true
-        if (left.isNotEmpty()) scheduler.schedule(wait)
-        left.isEmpty()
     }
 
-    private suspend fun load(): List<PendingLogout> = withContext(io) { runCatching { store.load() }.getOrDefault(emptyList()) }
+    /** The saved entries without those older than [MAX_AGE_MS] (removed from the file too). Call under the lock. */
+    private suspend fun current(): List<PendingLogout> {
+        val all = withContext(io) { runCatching { store.load() }.getOrDefault(emptyList()) }
+        val now = nowMs()
+        val fresh = all.filter { now - it.sinceEpochMs < MAX_AGE_MS }
+        if (fresh.size != all.size) disk { store.save(fresh) }
+        return fresh
+    }
 
     private suspend fun disk(block: () -> Unit): Boolean = withContext(io) {
         try {
@@ -152,6 +177,8 @@ class LogoutRetry(
         const val MAX_PENDING = 10
         const val BASE_DELAY_MS = 30_000L
         const val MAX_DELAY_MS = 60L * 60 * 1000
+        /** A refresh-token family ends after 60 days without a refresh (contract section 2): nothing left to revoke. */
+        const val MAX_AGE_MS = 60L * 24 * 60 * 60 * 1000
 
         /** Retry-After when given (already capped at a day), else 30 s doubling per attempt up to an hour. */
         fun delay(attempts: Int, retryAfterMs: Long?): Long =

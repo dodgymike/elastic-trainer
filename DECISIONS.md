@@ -683,7 +683,9 @@ Numbered, dated, append-only.
     reps, time and whether you skipped it; never names, notes, pain scores, test scores or weights) and that switching
     off stops uploads and keeps results not yet sent on the phone until it is switched back on. A line shows "N results
     waiting to upload" or "Nothing waiting to upload" while on, "N results not uploaded…" while off (nothing while off
-    and empty). Signing out with results waiting says they stay 30 days, then are deleted.
+    and empty). These counts, and the sign-out message, count only results that can still be sent; held ones (refused
+    by the server, too large, or no longer stored) get their own line, "N couldn't be uploaded". Signing out with
+    results waiting says they stay 30 days, then are deleted, and how to send them.
   - Queueing: `FileTrainerRepository` offers each durably saved result (timer runs and v1 sessions) to
     `UploadCoordinator.onResultSaved`, which queues it only for the signed-in account with the switch on. Default:
     results saved before the switch went on are not backfilled. The owner can change this default.
@@ -718,7 +720,10 @@ Numbered, dated, append-only.
     or no reply, the old refresh token goes to `noBackupFilesDir/logout-pending.v1`, sealed with its own Keystore key
     (`KeystoreCipher("et_logout_v1")`, never backed up or logged), and WorkManager unique work `logout` (network
     CONNECTED) retries `POST /v1/auth/logout` at most 5 times, waiting for Retry-After or 30 s doubling. The file holds
-    one entry per signed-out token family (at most 10). A token is deleted only on success, on a 401 or another final
+    one entry per signed-out token family (at most 10, the newest; a file over 64 KB is discarded), and an entry older
+    than 60 days is dropped, since its family has ended by itself by then (contract section 2). Requests go out without
+    the retry lock, and sign-out hands the token over after releasing the session lock, so signing out never waits on
+    the network or the retry job. A token is deleted only on success, on a 401 or another final
     answer, or after its last attempt. (review) It is kept through a new sign-in and through Clear all progress, since
     a logout revokes only its own family and forgetting it would leave that family alive for 60 days. At app start the
     job is scheduled (KEEP) whenever the file holds anything, in case WorkManager was not ready when it was written.

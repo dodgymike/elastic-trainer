@@ -76,7 +76,7 @@ Settings, then **Load a plan from a file**. The format and limits are in
 ## Backend (in progress)
 
 A results backend is being specified in [docs/backend-api.md](docs/backend-api.md): sign in with Google,
-and upload only the fields on the keep-list. **Nothing is uploaded yet.** The repo holds the app in `android/`
+and upload only the fields on the keep-list. Results upload only when you're signed in and have switched on "Upload my results"; builds without `backend.url` never connect. The repo holds the app in `android/`
 and the service in `backend/` (ET-57, D33).
 
 Signing in is optional. The app now has the INTERNET permission for it, plus `ACCESS_NETWORK_STATE` and

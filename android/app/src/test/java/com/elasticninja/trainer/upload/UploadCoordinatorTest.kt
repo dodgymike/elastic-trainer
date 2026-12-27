@@ -214,6 +214,20 @@ class UploadCoordinatorTest {
         assertEquals(2, outbox.state().entries.size) // kept for the 30 days
     }
 
+    @Test fun heldResultsAreCountedApartFromThoseWaiting() = runBlocking {
+        val c = coordinator()
+        settings.enable("u1")
+        c.onResultSaved(saved("r1").id)
+        reply = { UploadHttpReply(400, "{\"error\":\"invalid_request\"}") } // the server refuses the batch: held
+        c.runNow()
+        assertEquals(UploadStatus(enabled = true, waiting = 0, held = 1), c.status.value)
+        reply = { body -> accept(body) }
+        c.onResultSaved(saved("r2").id)
+        assertEquals(UploadStatus(enabled = true, waiting = 1, held = 1), c.status.value)
+        c.setUploads(false); c.flush()
+        assertEquals(UploadStatus(enabled = false, waiting = 1, held = 1), c.status.value)
+    }
+
     @Test fun appStartKeepsAJobTheLastProcessScheduled() = runBlocking {
         settings.enable("u1")
         outbox.enqueue("r1", "u1", UploadSettings("u1"))

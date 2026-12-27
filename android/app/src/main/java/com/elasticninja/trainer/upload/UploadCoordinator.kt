@@ -99,8 +99,12 @@ object UploadSchedule {
     }
 }
 
-/** What the Settings switch shows: on for the signed-in account, and how many results wait for it. */
-data class UploadStatus(val enabled: Boolean = false, val waiting: Int = 0)
+/**
+ * What the Settings switch shows: on for the signed-in account, how many of its results can still be sent
+ * ([waiting]) and how many are held and never retried by themselves ([held]: refused by the server, too large, or no
+ * longer stored).
+ */
+data class UploadStatus(val enabled: Boolean = false, val waiting: Int = 0, val held: Int = 0)
 
 /** The "Upload my results" switch as the screen sees it. */
 interface UploadSwitch {
@@ -286,7 +290,8 @@ class UploadCoordinator(
     private suspend fun refreshStatus() {
         val userId = signedInUser()
         val enabled = settings.get().uploadEnabledFor(userId)
-        _status.value = UploadStatus(enabled, userId?.let { outbox.pendingFor(it).size } ?: 0)
+        val pending = userId?.let { outbox.pendingFor(it) }.orEmpty()
+        _status.value = UploadStatus(enabled, pending.count { !it.held }, pending.count { it.held })
     }
 
     companion object {
