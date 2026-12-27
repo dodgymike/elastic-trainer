@@ -23,6 +23,11 @@
         <item quantity="one">Signed out. %d result not uploaded stays on this phone for 30 days, then is deleted. To send it, sign in again with the same Google account and switch uploads on.</item>
         <item quantity="other">Signed out. %d results not uploaded stay on this phone for 30 days, then are deleted. To send them, sign in again with the same Google account and switch uploads on.</item>
     </plurals>
+    <!-- D36: used when some results are kept because the server account is full, so signing in again would not send them. -->
+    <plurals name="account_done_sign_out_kept">
+        <item quantity="one">Signed out. %d result not uploaded stays on this phone for 30 days, then is deleted.</item>
+        <item quantity="other">Signed out. %d results not uploaded stay on this phone for 30 days, then are deleted.</item>
+    </plurals>
     <string name="account_done_delete">Online account deleted. You\'re signed out.</string>
     <string name="account_no_google">There\'s no Google account on this phone. Add one in your phone\'s Settings, then try again.</string>
     <string name="account_offline">Couldn\'t reach the server. Check your connection and try again.</string>
