@@ -11,20 +11,20 @@ Adapted from `~/source/agent-harness` (software pack only: no AWS/Miro/PCB/slide
 
 ```
 . scripts/env.sh                     # JDK 17 + ~/Library/Android/sdk on PATH
-./gradlew testDebugUnitTest          # JVM unit tests (engine, repository, import, export)
-./gradlew assembleDebug              # build APK
+(cd android && ./gradlew testDebugUnitTest)   # JVM unit tests (engine, repository, import, export)
+(cd android && ./gradlew assembleDebug)       # build APK
 scripts/emulator.sh                  # boot the 'trainer' AVD headless (API 35, arm64)
 scripts/install-run.sh               # build, install and launch on the running emulator
 scripts/screenshot.sh <name>         # save docs/screenshots/<name>.png
 scripts/check-no-health-text.sh design/handover/denylist.txt   # required before merging to feat/mvp or main
 ```
-`-Phandover.page=<index.html>` points the build at the local designer page; `-Phandover.page=` (blank) means none:
+`-Phandover.page=<index.html>` (absolute, or relative to `android/`, e.g. `../design/handover/index.html`) points the build at the local designer page; `-Phandover.page=` (blank) means none:
 17 tests skip and the app falls back to the 5-week plan. See `docs/architecture.md`.
 Toolchain: `brew install --cask android-commandlinetools` + `brew install openjdk@17`, then
 `android sdk install platform-tools emulator platforms/android-35 build-tools/35.0.0
 system-images/android-35/google_apis/arm64-v8a` (the new `android` CLI; sdkmanager is deprecated).
 
-## Architecture (one module, `app/`)
+## Architecture (Gradle project `android/`, one module `android/app/`; `backend/` is the service)
 
 - `model/` — serializable domain types (v1 plan in `Models.kt`, day-based plan in `model/v2/`).
 - `data/` — `TrainerRepository`/`FileTrainerRepository` and `ProgrammeStore`: JSON files in app storage (atomic
