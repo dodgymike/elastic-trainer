@@ -51,7 +51,7 @@ import kotlinx.coroutines.flow.first
 /**
  * Debug builds only: the home screen on an INVENTED demo plan held in memory, for committed screenshots
  * (D9: no real programme text in git). `adb shell am start -n com.elasticninja.trainer/.ui.home.HomePreviewActivity
- * [--es tab progress|exercises|went|settings] [--ez done true] [--ei timer N] [--ez dayrun true] [--ez notice true] [--ei longname 1|2] [--ei page N] [--es account signedin|signedout|slow] [--ez uploads true] [--ei waiting N] [--ei held N]`; `uploads`, `waiting` and `held` set the in-memory upload switch; `page` opens that Exercises page (0 first, 6 the summary); `tab` opens that tab first; `dayrun` starts "Run whole day" on today; `longname` gives the first exercise a long (1) or a longer, wrapping (2) invented name; `notice` offers the lock-screen notice again (in memory); `done` shows weeks 1 and 2 done, with today on week 2's rest day; `timer` starts the
+ * [--es tab progress|exercises|went|settings] [--ez done true] [--ei timer N] [--ez dayrun true] [--ez notice true] [--ei longname 1|2] [--ei page N] [--es account signedin|signedout|slow] [--ez uploads true] [--ei waiting N] [--ei held N] [--ei storagefull N]`; `uploads`, `waiting`, `held` and `storagefull` set the in-memory upload switch; `page` opens that Exercises page (0 first, 6 the summary); `tab` opens that tab first; `dayrun` starts "Run whole day" on today; `longname` gives the first exercise a long (1) or a longer, wrapping (2) invented name; `notice` offers the lock-screen notice again (in memory); `done` shows weeks 1 and 2 done, with today on week 2's rest day; `timer` starts the
  * timer for today's item N (0 timed, 1 reps, 3 sets, 5 a count-up test). Its runs and pace/rest edits are never stored.
  * `--ez chooser true [--ez postrun true]` opens on the start chooser first (ET-69); `postrun` shows the two post-run
  * choices that StartFeatures.POST_RUN still hides (tapping them does nothing here).
@@ -74,7 +74,7 @@ class HomePreviewActivity : ComponentActivity() {
         val demoAccount = intent.getStringExtra("account")?.let { demoAccountController(it != "signedout", slow = it == "slow") }
         val chooserFirst = intent.getBooleanExtra("chooser", false)
         val postRun = intent.getBooleanExtra("postrun", false)
-        val demoUploads = demoAccount?.let { DemoUploadSwitch(intent.getBooleanExtra("uploads", false), intent.getIntExtra("waiting", 0), intent.getIntExtra("held", 0)) }
+        val demoUploads = demoAccount?.let { DemoUploadSwitch(intent.getBooleanExtra("uploads", false), intent.getIntExtra("waiting", 0), intent.getIntExtra("held", 0), intent.getIntExtra("storagefull", 0)) }
         setContent {
             TrainerTheme {
                 CompositionLocalProvider(LocalAccountController provides demoAccount, LocalUploadSwitch provides demoUploads) {
@@ -117,8 +117,8 @@ private fun ComponentActivity.demoAccountController(signedIn: Boolean, slow: Boo
 }
 
 /** The upload switch over memory only: nothing is queued, stored or sent. */
-private class DemoUploadSwitch(on: Boolean, waiting: Int, held: Int) : UploadSwitch {
-    override val status = MutableStateFlow(UploadStatus(on, waiting.coerceAtLeast(0), held.coerceAtLeast(0)))
+private class DemoUploadSwitch(on: Boolean, waiting: Int, held: Int, storageFull: Int) : UploadSwitch {
+    override val status = MutableStateFlow(UploadStatus(on, waiting.coerceAtLeast(0), held.coerceAtLeast(0), storageFull.coerceAtLeast(0)))
     override fun setUploads(on: Boolean) { status.value = status.value.copy(enabled = on) }
     override fun refresh() = Unit
 }

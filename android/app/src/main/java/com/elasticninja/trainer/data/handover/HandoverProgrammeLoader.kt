@@ -85,19 +85,5 @@ class AssetProgrammeSource(private val open: (String) -> InputStream?) : Program
         return HandoverProgrammeLoader.load(programme, readCapped(HandoverProgrammeLoader.POSES_ASSET))
     }
 
-    private fun readCapped(path: String): String? = try {
-        open(path)?.use { s ->
-            // InputStream.readNBytes needs API 33; minSdk is 26.
-            val buf = ByteArray(MAX_HANDOVER_ASSET_BYTES + 1)
-            var n = 0
-            while (n < buf.size) {
-                val r = s.read(buf, n, buf.size - n)
-                if (r < 0) break
-                n += r
-            }
-            if (n > MAX_HANDOVER_ASSET_BYTES) null else buf.decodeToString(0, n)
-        }
-    } catch (e: java.io.IOException) {
-        null
-    }
+    private fun readCapped(path: String): String? = CappedAssets.read(open, path)
 }

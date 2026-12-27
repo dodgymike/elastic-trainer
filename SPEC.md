@@ -87,8 +87,9 @@
 - [x] ET-59 · App: Google sign-in with Credential Manager and secure token storage — app, P1
   Sign in with Google (serverClientId = the backend Web client ID), exchange the ID token at POST /v1/auth/google, store backend tokens encrypted with an Android Keystore key, excluded from backup; refresh on 401; sign out; delete account. Adds the INTERNET permission (DECISIONS entry). Depends on: ET-58 (the contract task).
   _Proof: ./gradlew testDebugUnitTest lintVitalRelease_
-- [~] ET-67 · Upload: handle the server's storage cap (storage_full) and daily cap — in progress
+- [x] ET-67 · Upload: handle the server's storage cap (storage_full) and daily cap
   The backend will cap each account at 5,000 stored results and 500 new results a day (owner decision 2026-12-27). POST /v1/results: a batch that crosses the total cap gets 200 with the overflow rejected as storage_full; an account already at the cap gets 403 storage_full for the whole request; the daily cap gets 429 with Retry-After (at most 24 h). The app holds storage_full results on the phone and says so plainly; contract section 4 and a DECISIONS entry record it.
+  _Proof: (cd android && ./gradlew testDebugUnitTest)_
 - [x] BE-8 · Backend: first dev deploy and smoke test — P1
   Apply the saved dev plan after the owner's yes, then run the smoke test. Depends on BE-7.
   _Proof: cd backend && go run ./cmd/smoke (with the dev address)_
@@ -104,6 +105,18 @@
 - [x] BE-1 · Backend: Go service skeleton with a health check, running locally — P1
   Go module in backend/ with cmd/api (Lambda entry point), cmd/local (plain HTTP server for development) and internal/httpapi. GET /v1/health returns 200. Strict JSON reading, the contract's error format and request logging without bodies or tokens. No AWS resources. Done when the server runs locally, the tests pass and backend/scripts/check-no-secrets.py is clean. See backend/DESIGN.md.
   _Proof: cd backend && go test -race ./..._
+
+### EPIC POSTRUN — Post-run routine
+
+- [~] ET-69 · UI: ask what the user wants to do when the app opens — in progress
+  Owner decision 2026-12-27. A start screen shown on every fresh app open (not when returning to a running timer) with four choices: todays training, post-run full, post-run short, just look at progress. A way back to the choices from the home screen.
+- [x] ET-68 · Content: post-run routine data and figures
+  Owner decision 2026-12-27. Built-in programme post-run-v1 with sessions full (12 moves, about 14 min) and short (about 5 min): fixed exercise codes, doses, cues, easier options, safety text and a wrist-guard tip (wrist guards cut snowboarding wrist injuries by about three-quarters; one line in the safety notes). Figure poses for the new moves. Research summary with sources in docs/research/post-run.md. DECISIONS entry.
+  _Proof: (cd android && ./gradlew testDebugUnitTest)_
+- [ ] ET-70 · UI: run the post-run routine
+  Owner decision 2026-12-27. Depends on ET-68 and ET-69. Reuse the exercise cards, timers, spoken reps and Run whole day for post-run-v1. Finished post-run sessions are logged separately in How it went and never tick programme days or count toward N of 28. Wrist-guard tip in the safety notes.
+- [ ] ET-71 · Upload: send the activity type
+  Owner decision 2026-12-27. BLOCKED on the backend. Optional result field activity (training | post_run); the app sends it only after the backend dev deploy accepts it. Add to the upload allow-list (ResultExport.UPLOAD_FIELDS), DECISIONS entry, contract section 4, privacy text.
 
 ### EPIC REDESIGN — Redesign from the designer handover
 

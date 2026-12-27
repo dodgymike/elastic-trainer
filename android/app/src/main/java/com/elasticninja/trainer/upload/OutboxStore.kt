@@ -60,6 +60,7 @@ class OutboxStore(
 
     suspend fun signOut(userId: String): Boolean = update { Outbox.signOut(it, userId, nowMs()) }
     suspend fun signIn(userId: String): Boolean = update { Outbox.signIn(it, userId) }
+    suspend fun releaseStorageFull(): Boolean = update { Outbox.releaseStorageFull(it) }
     suspend fun accountGone(userId: String): Boolean = update { Outbox.accountGone(it, userId) }
     suspend fun accountDeleted(userId: String): Boolean = update { Outbox.accountDeleted(it, userId) }
     suspend fun purgeExpired(): Boolean = update { Outbox.purgeExpired(it, nowMs()) }

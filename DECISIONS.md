@@ -741,7 +741,8 @@ Numbered, dated, append-only.
   the backend at 2095c12.
   - A refresh with the previous generation while the new pair is unused returns the current pair (contract rule c).
     It covers lost replies on poor signal; the cost is that a stolen previous token works until the new pair is used,
-    when reuse revokes the family. Accepted, also recorded in backend/DESIGN.md.
+    when reuse revokes the family. Accepted, also recorded in backend/DESIGN.md. Superseded by D37: the owner chose a
+    bounded window for this grace.
   - Expired sign-in records and deletion records go on a daily sweep, so the contract and README say "within a day"
     after the stated limits.
   - Each stored result also keeps the server's receipt time, used to spot recent activity on a restored copy; the
@@ -763,3 +764,48 @@ Numbered, dated, append-only.
     progress" opens the Progress tab. The 5-week plan opens its own screen for both.
   - The two post-run choices call one hook, `onPostRun(PostRunSession.FULL | SHORT)`, and stay hidden behind
     `StartFeatures.POST_RUN` (off) until ET-70 adds the routine screen, so no choice leads to an empty screen.
+- **D36 (2026-12-27) Backend caps and what the app does at them (ET-67).**
+  - Each account holds at most 5,000 stored results (about two years of daily training) and accepts at most 500 new
+    results a day, so one account cannot fill the store.
+  - Codes (contract section 4): a batch crossing the total cap gets 200 with the rest rejected as `storage_full`; an
+    account already full gets a whole-request 403 `{"error":"storage_full"}` unless the batch is all duplicates
+    (normal 200); the daily cap is a 429 with Retry-After of at most 24 h, which the app already honours (capped at
+    24 h, `Outbox.MAX_RETRY_AFTER_MS`).
+  - App: `storage_full` results get their own outbox state (`OutboxEntry.storageFull`), apart from held ones. They
+    stay on the phone and are removed by Clear all, the account-gone purge and the 30-day sign-out purge like any
+    other entry. While an account has any, nothing more is sent for it, and Settings shows one storage-full line
+    counting them plus any saved since (no "waiting" line, as those will not upload either). They are released when
+    the user opens the app (`UploadCoordinator.appOpened`, from MainActivity, skipped while a run is in flight; not on
+    the upload job's cold start) and on a new sign-in, so a still-full server costs one request per opening, never a
+    tight retry. A 403 without that code keeps the generic 4xx behaviour.
+
+- **D37 (2026-12-27) Owner decisions for the backend.**
+  - The refresh grace of D35 (contract rule c) gets a bound of 24-72 h (backend change); rule c is updated when the
+    backend gives the exact window.
+  - A per-address request limit (CloudFront + WAF) goes in front of the API, so one sender cannot block sign-in for
+    everyone. WAF and CloudFront logging stay off (or exclude client IPs), so the README's "does not store your IP
+    address" stays true.
+  - The inactive-account cleanup deletes up to 50 accounts a day and raises an alarm for the rest, instead of
+    deleting none.
+
+- **D38 (2026-12-27) Built-in post-run routine (ET-68).** A committed routine, `post-run-v1`
+  (`assets/programmes/post-run-v1.json`), with two sessions. `full` has 12 moves and about 14 minutes of exercise:
+  an optional 2-minute walk, straight-knee and bent-knee calf stretches, kneeling hip, lying hamstring,
+  lying buttock and side-lying thigh stretches, open book, glute bridge, bird dog, side plank on the knees and one-leg
+  balance. `short` has 6 moves and about 5 minutes. Exercise codes are fixed (`pr-…`). Rests between sets are 10 s
+  (the low end of the 10-15 s range) and rep paces are 3 s for bridges and 5 s for bird dog and open book. With
+  rests and the 8 s side switches the timer runs about 18 and 5.5 minutes; the 14 and 5 minute labels count
+  exercise time. New figures are in `assets/diagrams/post-run-poses.json`; bridge, bird dog and one-leg balance
+  reuse the programme's figures.
+  - The owner approved the routine and the safety text as written. The copy never claims that stretching stops
+    soreness or injury: the evidence doesn't support it (see `docs/research/post-run.md` for sources).
+  - The owner also decided that the "What do you want to do?" screen shows on every app open (ET-69/ET-70), that a
+    finished post-run routine is logged separately and never ticks programme days, and that the safety notes carry
+    a one-line wrist-guard tip.
+  - `Routine` is its own model, not a `Programme`, because it has sessions rather than weeks of days. It reuses the
+    v2 `Exercise`, which gains optional `equipment` and `why` fields. `DosePlanner.plan` and the rep
+    `StepCompiler.compile` take an optional rest, with defaults that keep the 28-day programme's 20 s.
+  - The routine and safety text are general advice for any adult, not specific to the owner, so committing them is
+    consistent with D9, which keeps the designer's handover and the owner's details out of git.
+  - Bundled assets share one capped reader (`CappedAssets`). The routine loader also rejects rep paces outside
+    0-60 s, rests outside 0-120 s and doses with no timer.
