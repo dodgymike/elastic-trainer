@@ -87,8 +87,9 @@
 - [x] ET-59 · App: Google sign-in with Credential Manager and secure token storage — app, P1
   Sign in with Google (serverClientId = the backend Web client ID), exchange the ID token at POST /v1/auth/google, store backend tokens encrypted with an Android Keystore key, excluded from backup; refresh on 401; sign out; delete account. Adds the INTERNET permission (DECISIONS entry). Depends on: ET-58 (the contract task).
   _Proof: ./gradlew testDebugUnitTest lintVitalRelease_
-- [~] ET-67 · Upload: handle the server's storage cap (storage_full) and daily cap — in progress
+- [x] ET-67 · Upload: handle the server's storage cap (storage_full) and daily cap
   The backend will cap each account at 5,000 stored results and 500 new results a day (owner decision 2026-12-27). POST /v1/results: a batch that crosses the total cap gets 200 with the overflow rejected as storage_full; an account already at the cap gets 403 storage_full for the whole request; the daily cap gets 429 with Retry-After (at most 24 h). The app holds storage_full results on the phone and says so plainly; contract section 4 and a DECISIONS entry record it.
+  _Proof: (cd android && ./gradlew testDebugUnitTest)_
 - [x] BE-8 · Backend: first dev deploy and smoke test — P1
   Apply the saved dev plan after the owner's yes, then run the smoke test. Depends on BE-7.
   _Proof: cd backend && go run ./cmd/smoke (with the dev address)_
