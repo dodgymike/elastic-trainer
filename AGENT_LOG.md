@@ -44,3 +44,4 @@ Append-only. One line per gate decision or skipped step, with a justification.
 - 2026-12-27 ET-65: security gate skipped. Error wording only (no data, storage, permissions or network); the reviewer confirmed nothing from the file or parser is echoed and nothing new is logged.
 - 2026-12-27 ET-66: security gate skipped. Compose layout and semantics only (no data, storage, permissions or network); the ui-reviewer covered accessibility over two rounds.
 - 2026-12-27 ET-67: reviewer re-review of the round-3 sign-out notice fix (902384f) skipped; the coordinator checked the diff against both reviewers' asks and SignOutNoticeTest covers it (981 of 981).
+- 2026-12-27 ET-68: security and privacy gates skipped; the change is bundled routine content, figures and a capped asset loader, with no user data, storage, network or permissions. ui-reviewer copy changes were applied verbatim (no re-review); the coordinator restored two safety cues the round had trimmed (5eecdeb).
