@@ -6,12 +6,13 @@ security-review notes are kept outside the repo. Covers ET-20 (results upload) a
 itself is in the app). The app-facing contract is `docs/backend-api.md` (v0.2); section 4 explains the choices behind
 it.
 
-**The API is not deployed.** So far:
+**Deployed to `dev` on 2026-12-27**, on API Gateway's default address. Nobody can sign in yet: that needs the owner's
+Google Web client id. So far:
 - Built and joined on PostgreSQL: every route in the contract, and the daily sweep.
-- In place for `dev`: the two database logins' secrets, the database and its tables.
+- In place for `dev`: the secrets, the database and its tables, and the service. The outside checks pass, and the sweep
+  has run once against the empty database.
 - Not joined yet: the restore tool.
-- Written but never applied: the Terraform for the `dev` service, and a separate module for the custom domain,
-  certificate and DNS.
+- Written but never applied: the Terraform module for the custom domain, certificate and DNS.
 
 ## 1. Summary
 
@@ -263,7 +264,8 @@ Environment-specific values go in gitignored `*.tfvars` and `*.tfbackend` files,
 - **Refresh rule:** a table test for each numbered rule, plus two refreshes at once.
 - **Storage:** against a real PostgreSQL server on the same machine, signed in as the app login. Cases include repeat
   and overlapping uploads, writes and sign-ins during a deletion, lost replies, every constraint, and the app login's
-  rights. The Data API driver is tested with a fake client; only `dbsetup` has run against Aurora so far.
+  rights. The Data API driver is tested with a fake client; only `dbsetup` and the sweep have run
+  against Aurora so far.
 - **Contract:** a synthetic export, made by an app test from an example plan, is used as a fixture on both sides, so
   the field lists cannot drift apart.
 - **Local runs:** `cmd/local` serves plain HTTP with keys made in memory at start-up and a fake Google issuer. It needs

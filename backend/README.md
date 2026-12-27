@@ -1,6 +1,6 @@
 # elastic-trainer backend
 
-The Go service that the Android app signs in to and uploads results to. It is not deployed.
+The Go service that the Android app signs in to and uploads results to. Only `dev` is deployed, without Google sign-in yet.
 
 - Design: [DESIGN.md](DESIGN.md)
 - Contract with the app: [`docs/backend-api.md`](../docs/backend-api.md)
