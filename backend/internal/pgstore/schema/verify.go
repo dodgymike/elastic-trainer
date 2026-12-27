@@ -116,9 +116,9 @@ WHERE r.rolname = CAST(:login AS text) AND pg_catalog.has_schema_privilege(r.oid
     WHERE n.nspname = 'public' AND r.rolname <> current_user AND r.rolname <> 'pg_database_owner' AND NOT r.rolsuper
 ) g`
 
-	// The value each logging setting has for the app login: its own for this database, else its own, else
-	// the database's, else every login's. With none stored it is this session's, unless that was set for
-	// this login or session: then it is empty, which counts as unknown.
+	// The value each logging setting has for the app login and for the one running this: the login's own for
+	// this database, else its own, else the database's, else every login's. With none stored it is this
+	// session's, unless that was set for this login or session: then it is empty, which counts as unknown.
 	sqlLogging = `SELECT CAST(s.name AS text), CAST(coalesce((
     SELECT pg_catalog.split_part(i.item, '=', 2)
     FROM pg_catalog.pg_db_role_setting t CROSS JOIN LATERAL pg_catalog.unnest(t.setconfig) AS i(item)
@@ -126,13 +126,15 @@ WHERE r.rolname = CAST(:login AS text) AND pg_catalog.has_schema_privilege(r.oid
         AND pg_catalog.lower(pg_catalog.split_part(i.item, '=', 1)) = s.name
     ORDER BY t.setrole = r.oid DESC, t.setdatabase = d.oid DESC LIMIT 1
 ), CASE WHEN p.source IN ('user', 'database user', 'client', 'session') THEN ''
-    ELSE pg_catalog.current_setting(s.name) END) AS text)
+    ELSE pg_catalog.current_setting(s.name) END) AS text),
+    CAST(r.rolname = CAST(:login AS text) AS boolean), CAST(r.rolname = current_user AS boolean)
 FROM pg_catalog.pg_roles r
 JOIN pg_catalog.pg_database d ON d.datname = pg_catalog.current_database()
 CROSS JOIN (VALUES ('log_parameter_max_length_on_error'), ('log_parameter_max_length'), ('log_statement'),
-    ('log_min_duration_statement'), ('log_min_duration_sample'), ('log_transaction_sample_rate')) AS s(name)
+    ('log_min_duration_statement'), ('log_min_duration_sample'), ('log_transaction_sample_rate'),
+    ('log_error_verbosity')) AS s(name)
 JOIN pg_catalog.pg_settings p ON p.name = s.name
-WHERE r.rolname = CAST(:login AS text)`
+WHERE r.rolname = CAST(:login AS text) OR r.rolname = current_user`
 )
 
 // roleChecks names the columns of sqlRole.
@@ -252,7 +254,7 @@ func verify(ctx context.Context, database db.Querier, appLogin string) ([]Check,
 	if err != nil {
 		return nil, err
 	}
-	onError, statements, err := logging(ctx, database, login)
+	logs, err := logging(ctx, database, login)
 	if err != nil {
 		return nil, err
 	}
@@ -261,33 +263,50 @@ func verify(ctx context.Context, database db.Querier, appLogin string) ([]Check,
 		Check{"PUBLIC has no rights on the schema", public == 0},
 		Check{"only the owner can create in schemas public and trainer", creators == 0},
 		Check{"no other login has rights on the schema", others == 0},
-		Check{"log_parameter_max_length_on_error keeps the login's values out of the log", onError},
+		Check{"log_parameter_max_length_on_error keeps the login's values out of the log", logs.onError},
 		Check{"log_parameter_max_length, or log_statement, log_min_duration_statement, log_min_duration_sample " +
-			"and log_transaction_sample_rate, keep the login's values out of the log", statements}), nil
+			"and log_transaction_sample_rate, keep the login's values out of the log", logs.statements},
+		Check{"log_error_verbosity is terse for the login", logs.appTerse},
+		Check{"log_error_verbosity is terse for the owner login", logs.ownerTerse}), nil
 }
 
-// logging reports whether a failed statement, and a logged one, leave the app login's parameters out.
-// A value in a form it does not know counts as one that records them.
-func logging(ctx context.Context, q db.Querier, login db.Args) (onError, statements bool, err error) {
+// logSettings says which logging settings are as they must be.
+type logSettings struct {
+	onError, statements  bool // a failed statement, and a logged one, leave the app login's parameters out
+	appTerse, ownerTerse bool // an error's detail, which can quote a row, is left out
+}
+
+// logging reads the logging settings. A value in a form it does not know counts as one that records values.
+func logging(ctx context.Context, q db.Querier, login db.Args) (logSettings, error) {
 	rows, err := q.Query(ctx, sqlLogging, login)
 	if err != nil {
-		return false, false, err
+		return logSettings{}, err
 	}
-	value := map[string]string{}
+	app, owner := map[string]string{}, map[string]string{}
 	for _, r := range rows {
 		name, ok1 := r.Text(0)
 		v, ok2 := r.Text(1)
-		if !ok1 || !ok2 {
-			return false, false, ErrReply
+		isApp, ok3 := r.Bool(2)
+		isOwner, ok4 := r.Bool(3)
+		if !ok1 || !ok2 || !ok3 || !ok4 {
+			return logSettings{}, ErrReply
 		}
-		value[name] = v
+		if isApp {
+			app[name] = v
+		}
+		if isOwner {
+			owner[name] = v
+		}
 	}
 	is := func(name string, want float64) bool {
-		n, err := strconv.ParseFloat(value[name], 64)
+		n, err := strconv.ParseFloat(app[name], 64)
 		return err == nil && n == want
 	}
-	onError = is("log_parameter_max_length_on_error", 0)
-	statements = is("log_parameter_max_length", 0) || strings.EqualFold(value["log_statement"], "none") &&
-		is("log_min_duration_statement", -1) && is("log_min_duration_sample", -1) && is("log_transaction_sample_rate", 0)
-	return onError, statements, nil
+	return logSettings{
+		onError: is("log_parameter_max_length_on_error", 0),
+		statements: is("log_parameter_max_length", 0) || strings.EqualFold(app["log_statement"], "none") &&
+			is("log_min_duration_statement", -1) && is("log_min_duration_sample", -1) && is("log_transaction_sample_rate", 0),
+		appTerse:   strings.EqualFold(app["log_error_verbosity"], "terse"),
+		ownerTerse: strings.EqualFold(owner["log_error_verbosity"], "terse"),
+	}, nil
 }

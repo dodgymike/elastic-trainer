@@ -53,7 +53,9 @@ const (
 	checkOnError = "log_parameter_max_length_on_error keeps the login's values out of the log"
 	checkLogged  = "log_parameter_max_length, or log_statement, log_min_duration_statement, log_min_duration_sample " +
 		"and log_transaction_sample_rate, keep the login's values out of the log"
-	checkCount = 20
+	checkTerse      = "log_error_verbosity is terse for the login"
+	checkOwnerTerse = "log_error_verbosity is terse for the owner login"
+	checkCount      = 22
 )
 
 // names returns the owner login and the database of env.
@@ -174,8 +176,8 @@ func TestVerifySuperuserMissingLoginAndSchema(t *testing.T) {
 		t.Fatalf("no schema: %q of %d", got, total)
 	}
 	got, total = failed(t, env, "nobody_at_all")
-	// Only what is not about the login is left ok: with no schema yet, that is three checks.
-	if len(got) != total-3 || slices.Contains(got, checkPublic) || slices.Contains(got, checkCreator) || slices.Contains(got, checkOthers) {
+	// Only what is not about the login is left ok: with no schema yet, that is four checks.
+	if len(got) != total-4 || slices.Contains(got, checkOwnerTerse) || slices.Contains(got, checkPublic) || slices.Contains(got, checkCreator) || slices.Contains(got, checkOthers) {
 		t.Fatalf("no login: %d of %d not ok", len(got), total)
 	}
 	run(t, env.Admin, "ALTER ROLE "+env.AppLogin+" SUPERUSER")
@@ -244,6 +246,19 @@ func TestVerifyLogSettings(t *testing.T) {
 		{"safe on the owner only", []string{role + "log_statement = 'all'", owners + "log_parameter_max_length = 0"},
 			[]string{checkLogged}},
 		{"on error, safe on the owner only", []string{owners + "log_parameter_max_length_on_error = 0"}, []string{checkOnError}},
+		{"error detail", []string{role + "log_error_verbosity = 'default'"}, []string{checkTerse}},
+		{"error detail, verbose", []string{role + "log_error_verbosity = 'verbose'"}, []string{checkTerse}},
+		{"error detail, the owner's", []string{owners + "log_error_verbosity = 'default'"}, []string{checkOwnerTerse}},
+		{"error detail, the database's", []string{database + "log_error_verbosity = 'verbose'"}, []string{checkTerse, checkOwnerTerse}},
+		{"error detail, terse for one login", []string{database + "log_error_verbosity = 'default'",
+			role + "log_error_verbosity = 'TERSE'"}, []string{checkOwnerTerse}},
+		{"error detail, terse for the owner only", []string{database + "log_error_verbosity = 'default'",
+			owners + "log_error_verbosity = 'terse'"}, []string{checkTerse}},
+		{"error detail, terse for both", []string{database + "log_error_verbosity = 'default'",
+			role + "log_error_verbosity = 'terse'", owners + "log_error_verbosity = 'terse'"}, nil},
+		{"error detail, here over the login's", []string{role + "log_error_verbosity = 'terse'",
+			here + "log_error_verbosity = 'default'"}, []string{checkTerse}},
+		{"error detail, never set", []string{"ALTER DATABASE DB RESET log_error_verbosity"}, []string{checkTerse, checkOwnerTerse}},
 		// A sample threshold no statement reaches, so that the owner's own statements are not logged.
 		{"unsafe on the owner only", []string{owners + "log_min_duration_sample = 100000000"}, []string{checkLogged}},
 	} {

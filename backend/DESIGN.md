@@ -253,7 +253,7 @@ backend/
   infra/modules/service/               the rest of what Terraform creates
   infra/modules/domain/                certificate, custom domain and DNS
   infra/envs/dev-secrets/  dev/        separate state for each; prod comes later
-  scripts/                             Lambda build, plan checker, secrets check
+  scripts/                             Lambda build, plan checker, cluster check, secrets check
 ```
 
 Environment-specific values go in gitignored `*.tfvars` and `*.tfbackend` files, with `.example` versions in git. The

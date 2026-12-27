@@ -353,6 +353,7 @@ func TestRaceOverlappingUploads(t *testing.T) {
 }
 
 // Uploads keep arriving while the account is deleted: each landed whole before it, or was refused.
+// Paced: uploads that always overlap, over a thousand a second, can keep a deletion waiting for its lock.
 func TestRaceUploadStreamAgainstDeleteUser(t *testing.T) {
 	e := newEnv(t)
 	e.warm()
@@ -374,6 +375,7 @@ func TestRaceUploadStreamAgainstDeleteUser(t *testing.T) {
 				if err != nil {
 					return err
 				}
+				time.Sleep(5 * time.Millisecond)
 			}
 			return errors.New("never refused")
 		}) {

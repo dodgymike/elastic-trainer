@@ -103,7 +103,7 @@ func (s *Service) Refresh(ctx context.Context, refreshToken string) (auth.Sessio
 			return auth.Session{}, unavailable(err)
 		}
 		now, end := s.clock(), family.CreatedAt.Add(auth.SessionLifetime)
-		if !now.Before(end) {
+		if end.Unix() <= now.Unix() { // in whole seconds, as the store compares them
 			return auth.Session{}, s.refuse(ctx, userID)
 		}
 

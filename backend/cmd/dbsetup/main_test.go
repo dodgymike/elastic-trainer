@@ -152,14 +152,14 @@ func TestVerifyOutput(t *testing.T) {
 		return nil, nil
 	}}
 	o := start(f, nil, nil, append([]string{"verify"}, valid...)...)
-	if o.status != 1 || o.stderr != "" || !strings.HasSuffix(o.stdout, "3 of 20 checks ok\n") ||
-		strings.Count(o.stdout, "NOT OK ") != 17 || f.begun != 1 || f.commits != 1 {
+	if o.status != 1 || o.stderr != "" || !strings.HasSuffix(o.stdout, "3 of 22 checks ok\n") ||
+		strings.Count(o.stdout, "NOT OK ") != 19 || f.begun != 1 || f.commits != 1 {
 		t.Fatalf("%+v", o)
 	}
 	clean(t, o)
 	// A check of the log settings names them, and no value.
 	for _, name := range []string{"log_parameter_max_length_on_error", "log_parameter_max_length,", "log_statement",
-		"log_min_duration_statement", "log_min_duration_sample", "log_transaction_sample_rate"} {
+		"log_min_duration_statement", "log_min_duration_sample", "log_transaction_sample_rate", "log_error_verbosity"} {
 		if !strings.Contains(o.stdout, name) {
 			t.Errorf("%s is not named: %q", name, o.stdout)
 		}
@@ -175,7 +175,7 @@ func TestVerifyOutput(t *testing.T) {
 		return nil, nil
 	}
 	o = start(f, nil, nil, append([]string{"verify"}, valid...)...)
-	if o.status != 1 || !strings.HasSuffix(o.stdout, "15 of 20 checks ok\n") {
+	if o.status != 1 || !strings.HasSuffix(o.stdout, "15 of 22 checks ok\n") {
 		t.Fatalf("%+v", o)
 	}
 }

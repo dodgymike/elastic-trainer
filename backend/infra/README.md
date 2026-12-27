@@ -76,16 +76,33 @@ Before the first apply, the state bucket must already exist, private and version
    or in a log; set it with a method that hashes it on the client, such as psql's `\password`. Revoke all rights on
    the new database from `PUBLIC` and grant `CONNECT` to the two logins only. The owner login owns only this database,
    the app login only reads and writes rows in the tables, and neither may connect to any other database.
-3. A person confirms all of this, here and again before any real user. Stop if any of it is not so.
-   - Backups are kept for 7 days or less.
-   - No snapshot, backup plan or export keeps the database longer.
-   - Storage and backups are encrypted and stay in eu-west-1.
-   - The database's logs don't record statement, parameter or row values, including in error details
-     (`log_error_verbosity = terse`), and are kept 14 days or less.
+   Set `log_error_verbosity = terse` for both logins, on the logins or in the cluster's parameter group, so that error
+   details, which can quote a row, stay out of the log.
+3. Check the cluster, here and again before each release. Stop if any of it is not so. From `backend/`, with the
+   cluster's ARN in `DB_CLUSTER_ARN`, run this read-only script, which must report every check ok:
+
+       scripts/check-db-cluster.py --database-created YYYY-MM-DD
+
+   The date is the UTC date of step 2, and stays the same after a restore. Manual snapshots and exports from before it
+   are not counted. The script covers the region, storage encryption, deletion protection, public access, how long
+   backups and CloudWatch logs are kept, and that no manual snapshot, export or AWS Backup plan keeps the data longer.
+   A call that is denied counts as a failed check. It needs `DescribeDBClusters`, `DescribeDBInstances`,
+   `DescribeDBClusterSnapshots`, `DescribeDBClusterAutomatedBackups` and `DescribeExportTasks` in RDS;
+   `DescribeSecurityGroups` and `GetManagedPrefixListEntries` in EC2; `DescribeLogGroups` in Logs; and
+   `ListRecoveryPointsByResource`, `ListBackupPlans`, `ListBackupSelections` and `GetBackupSelection` in AWS Backup.
+
+   A person confirms the rest:
+   - The inbound rules that the script counts are all needed.
+   - No replica, snapshot or backup of the cluster is in another region or account.
+   - No restored copy of the cluster remains, and none of such a copy's snapshots, exports or retained backups. The
+     script prints how many manual snapshots of other clusters and retained backups of deleted clusters there are.
+   - No log group is left from an earlier name of the cluster.
+   - No extension that logs statements, such as `pgaudit` or `auto_explain`, is on for this database. (`verify`, in
+     step 4, checks the other logging settings.)
    - Neither login can connect to any other database.
    - The cluster's Data API is on.
 4. A person runs the schema with the owner login, from `backend/`. It also gives the app login its rights. Run
-   `migrate`, then `verify`, which must report every check ok:
+   `migrate`, then `verify`, which must report every check ok. Repeat `verify` before each release:
 
        go run ./cmd/dbsetup migrate -cluster-arn CLUSTER_ARN -secret-arn OWNER_SECRET_ARN \
            -database elastic_trainer_<env> -app-login elastic_trainer_<env>_app
@@ -102,6 +119,21 @@ After the first apply:
 - The budget counts nothing until `project` is activated as a cost allocation tag. That is an account-wide setting,
   the owner's decision, and not part of this module. Then check that the budget shows spend. It counts the project
   across all environments.
+
+## If the sweep refuses because too many accounts are due
+
+The sweep runs daily, so an account or row it removes goes within a day of being due. If more than 50 inactive accounts
+are due in one run, it deletes none of them and fails.
+
+1. `sweep-errors` alarms on any failed run. This is the cause if the sweep's log line has `TooManyInactive` in `reason`;
+   `found` is the number of accounts due. No account was deleted. Expired rows were still removed as usual. Lambda may
+   repeat a failed run, and the next daily run refuses too while the count stays above 50.
+2. Before deciding anything, a person checks the clock and the count. The date in the log and the database's `now()`
+   must both be right. Then, with a read-only query, count the rows of `trainer.users` by `last_seen_on`: those more
+   than 24 months old must match `found` and be believable, for example a group that signed up together.
+3. If either is wrong, set `sweep_reserved_concurrency` to 0 (plan and apply as above) until the cause is fixed.
+4. If both are right, the owner decides whether to raise the cap, `MaxInactive` in `internal/deletion/sweep.go`. That is
+   a code change and a deploy. Decide promptly, because the due accounts stay until a run succeeds.
 
 ## Rotating a password
 

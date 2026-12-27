@@ -131,6 +131,7 @@ func NewWith(t testing.TB, setup Setup, opts ...pgstore.Option) *Env {
 	// What whoever makes the real database must also do: PUBLIC gets nothing, the app login may connect.
 	exec("REVOKE ALL ON DATABASE " + name + " FROM PUBLIC")
 	exec("GRANT CONNECT ON DATABASE " + name + " TO " + app)
+	exec("ALTER DATABASE " + name + " SET log_error_verbosity = 'terse'")
 	if setup.Quiet {
 		// Before any connection to it: the setting applies to sessions that start later.
 		exec("ALTER DATABASE " + name + " SET log_min_messages = 'panic'")

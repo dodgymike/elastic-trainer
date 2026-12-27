@@ -995,3 +995,14 @@ run "alarm_email_two_addresses" {
 
   expect_failures = [var.alarm_email]
 }
+
+run "wrong_region" {
+  command = plan
+
+  override_data {
+    target = data.aws_region.current
+    values = { region = "eu-west-2" }
+  }
+
+  expect_failures = [aws_kms_key.mac]
+}

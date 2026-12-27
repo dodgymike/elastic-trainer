@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -33,6 +34,9 @@ func (m *mem) GetFamily(ctx context.Context, _, _ string) (pgstore.Family, error
 func (m *mem) AdvanceFamily(ctx context.Context, _, _ string, g int64, exp time.Time) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
+	}
+	if exp.Unix() <= m.now().Unix() { // as the real store does
+		return pgstore.ErrInvalid
 	}
 	m.family.Generation, m.family.Used, m.family.ExpiresAt = g+1, false, exp
 	return nil
@@ -212,6 +216,30 @@ func TestEveryRefusalChecksTheDeletionRecord(t *testing.T) {
 				got, err := svc.Refresh(context.Background(), token)
 				is(t, err, o.want, got)
 				h.called(t, c.calls...)
+			})
+		}
+	}
+}
+
+// The store counts whole seconds, so in the second a session's year ends it has already ended.
+func TestTheYearEndsOnAWholeSecond(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		left time.Duration // from the start of the last second to the end
+		want error
+	}{
+		{"same second", 700 * time.Millisecond, ErrSignedOut},
+		{"next second", time.Second, nil},
+	} {
+		for _, gen := range []int64{3, 2} { // the current token, and the one before it
+			t.Run(fmt.Sprintf("%s, generation %d", c.name, gen), func(t *testing.T) {
+				_, m, h, svc, _, _, token := memCase(t, path{gen: gen})
+				m.family.CreatedAt = m.now().Add(c.left - year)
+				got, err := svc.Refresh(context.Background(), token)
+				is(t, err, c.want, got)
+				if c.want != nil {
+					h.called(t, "GetFamily", "IsDeleted")
+				}
 			})
 		}
 	}

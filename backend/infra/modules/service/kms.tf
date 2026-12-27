@@ -116,6 +116,12 @@ resource "aws_kms_key" "mac" {
 
   lifecycle {
     prevent_destroy = true
+
+    # On this key because its loss could not be made good, and a key cannot be moved to another region.
+    precondition {
+      condition     = local.region == "eu-west-1"
+      error_message = "The AWS provider must use eu-west-1."
+    }
   }
 }
 

@@ -22,6 +22,10 @@ mock_provider "aws" {
     values = { arn = "arn:aws:sns:eu-west-1::alarms" }
   }
   override_data {
+    target = module.service.data.aws_region.current
+    values = { region = "eu-west-1" }
+  }
+  override_data {
     target = module.domain.data.aws_region.current
     values = { region = "eu-west-1" }
   }

@@ -134,7 +134,7 @@ go run ./cmd/dbsetup migrate -cluster-arn "$DB_CLUSTER_ARN" -secret-arn "$OWNER_
 go run ./cmd/dbsetup verify  -cluster-arn "$DB_CLUSTER_ARN" -secret-arn "$OWNER_SECRET_ARN" -database "$DB_NAME" -app-login "$APP_LOGIN"
 ```
 
-`migrate` applies the schema and gives the app login its rights; `verify` checks them.
+`migrate` applies the schema and gives the app login its rights; `verify` checks them and the logging settings.
 
 ## Test and check
 
@@ -191,7 +191,7 @@ python3 backend/scripts/check-no-secrets.py
 - `cmd/dbsetup`: applies and checks the schema, run by a person.
 - `cmd/redelete`: repeats deletions on a restored copy, run by a person. See [infra](infra/README.md).
 - `cmd/smoke`: checks a deployed API from outside.
-- `scripts`: the Lambda build, the Terraform plan checker and the secrets check.
+- `scripts`: the Lambda build, the Terraform plan checker, the database cluster check and the secrets check.
 
 ## Adding a route
 
