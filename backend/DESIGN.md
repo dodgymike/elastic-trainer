@@ -12,7 +12,8 @@ Google Web client id. So far:
 - In place for `dev`: the secrets, the database and its tables, and the service. The outside checks pass, and the sweep
   has run once against the empty database.
 - Built, and never used on a real restore: the restore tool.
-- Written and part of `dev`, but not applied yet: the custom domain, certificate and DNS.
+- Live for `dev`: `https://api.trainer-dev.elasticninja.com`, with its certificate and DNS. The default address still
+  works too.
 
 ## 1. Summary
 
