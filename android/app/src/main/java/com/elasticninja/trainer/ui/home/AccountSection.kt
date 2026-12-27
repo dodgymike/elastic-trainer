@@ -222,6 +222,10 @@ private fun UploadControls(uploads: UploadSwitch) {
         Spacer(Modifier.height(4.dp))
         Text(it, style = MaterialTheme.typography.bodyMedium)
     }
+    if (status.held > 0) {
+        Spacer(Modifier.height(4.dp))
+        Text(pluralStringResource(R.plurals.upload_held, status.held, status.held), style = MaterialTheme.typography.bodyMedium)
+    }
 }
 
 @Composable

@@ -20,8 +20,8 @@
     <string name="account_done_sign_in">Signed in.</string>
     <string name="account_done_sign_out">Signed out.</string>
     <plurals name="account_done_sign_out_waiting">
-        <item quantity="one">Signed out. %d result not uploaded stays on this phone for 30 days, then is deleted. Sign in again to send it.</item>
-        <item quantity="other">Signed out. %d results not uploaded stay on this phone for 30 days, then are deleted. Sign in again to send them.</item>
+        <item quantity="one">Signed out. %d result not uploaded stays on this phone for 30 days, then is deleted. To send it, sign in again with the same Google account and switch uploads on.</item>
+        <item quantity="other">Signed out. %d results not uploaded stay on this phone for 30 days, then are deleted. To send them, sign in again with the same Google account and switch uploads on.</item>
     </plurals>
     <string name="account_done_delete">Online account deleted. You\'re signed out.</string>
     <string name="account_no_google">There\'s no Google account on this phone. Add one in your phone\'s Settings, then try again.</string>
@@ -32,8 +32,8 @@
     <string name="account_failed">That didn\'t work. Try again later.</string>
     <!-- "Upload my results" (ET-64, D34): what goes is ResultExport.UPLOAD_FIELDS and EXERCISE_UPLOAD_FIELDS. -->
     <string name="upload_switch">Upload my results</string>
-    <string name="upload_help">Sends only results you save while this is on: when you trained, which plan and session, how long it took and whether you finished, and for each exercise its sets, reps, time and whether you skipped it. Never your name, notes, pain scores, test scores or weights.</string>
-    <string name="upload_help_off">Switching it off stops uploads. Results not yet sent stay on this phone and go when you switch it back on.</string>
+    <string name="upload_help">Sends only results you save while this is on: when you trained, which plan and session, how long it took and whether you finished, and for each exercise which one it was, its sets, reps, time and whether you skipped it. Never your name, notes, pain scores, test scores or weights.</string>
+    <string name="upload_help_off">Switching it off stops uploads. Results not yet sent stay on this phone. On a new phone it starts off.</string>
     <plurals name="upload_waiting">
         <item quantity="one">%d result waiting to upload.</item>
         <item quantity="other">%d results waiting to upload.</item>
@@ -43,4 +43,8 @@
         <item quantity="other">%d results not uploaded. They\'ll upload if you switch this back on.</item>
     </plurals>
     <string name="upload_nothing_waiting">Nothing waiting to upload.</string>
+    <plurals name="upload_held">
+        <item quantity="one">%d result couldn\'t be uploaded.</item>
+        <item quantity="other">%d results couldn\'t be uploaded.</item>
+    </plurals>
 </resources>
