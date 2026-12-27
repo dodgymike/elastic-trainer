@@ -8,6 +8,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.*
@@ -22,7 +23,8 @@ class UploadCoordinatorTest {
     private var user: String? = "u1"
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val stored = HashMap<String, SessionResult>()
-    private var reply: (String) -> UploadHttpReply = { body -> accept(body) }
+    @Volatile private var reply: suspend (String) -> UploadHttpReply = { body -> accept(body) }
+    private val ended = mutableListOf<String>()
 
     private class Calls : UploadScheduler {
         val seen = mutableListOf<String>()
@@ -49,7 +51,7 @@ class UploadCoordinatorTest {
     )
 
     private fun coordinator(backendOn: Boolean = true) =
-        UploadCoordinator(outbox, settings, { user }, runner, jobs, scope, { now }, backendOn)
+        UploadCoordinator(outbox, settings, { user }, runner, jobs, scope, { now }, backendOn, endSession = { ended += it })
 
     private fun saved(id: String) = SessionResult(id, "p1", "s1", now - 60_000, now - 1_000, 50, true, listOf(ExerciseLog("e1", 1, 10, 40, false)))
         .also { stored[id] = it }
@@ -151,6 +153,72 @@ class UploadCoordinatorTest {
         now += 1_000
         c.onResultSaved(saved("r3").id)
         assertEquals(listOf("schedule 600000 AfterCurrent"), jobs.seen)
+    }
+
+    @Test fun aSaveAfterSignOutQueuesNothingAndKeepsTheClock() = runBlocking {
+        val c = coordinator()
+        settings.enable("u1")
+        // The session is signed out before it fires the event; the save comes after.
+        user = null
+        c.signedOut("u1")
+        c.onResultSaved(saved("r1").id)
+        assertEquals(emptyList<OutboxEntry>(), outbox.state().entries)
+        assertEquals(now, outbox.state().signedOutAtEpochMs["u1"])
+    }
+
+    @Test fun aSaveBeforeSignOutIsQueuedAndTheClockStillStarts() = runBlocking {
+        val c = coordinator()
+        settings.enable("u1")
+        c.onResultSaved(saved("r1").id)
+        user = null
+        c.signedOut("u1"); c.flush()
+        assertEquals(listOf("r1"), outbox.state().entries.map { it.resultId })
+        assertEquals(now, outbox.state().signedOutAtEpochMs["u1"])
+        // A save that read the user just before the sign-out landed still cannot erase the mark.
+        assertTrue(outbox.enqueue("r2", "u1", UploadSettings("u1")))
+        assertEquals(now, outbox.state().signedOutAtEpochMs["u1"])
+        assertEquals(1, outbox.state().entries.size)
+        now += Outbox.SIGNED_OUT_KEEP_MS
+        c.start()
+        assertEquals(OutboxState(), outbox.state()) // wiped after 30 days
+    }
+
+    @Test fun accountGoneFromTheUploadTurnsTheSwitchOffAndEndsTheSession() = runBlocking {
+        val c = coordinator()
+        settings.enable("u1")
+        c.onResultSaved(saved("r1").id)
+        reply = { UploadHttpReply(401, "{\"error\":\"account_gone\"}") }
+        c.runNow()
+        assertEquals(emptyList<OutboxEntry>(), outbox.state().entries)
+        assertEquals(UploadSettings.OFF, settings.get())
+        assertEquals(listOf("u1"), ended)
+    }
+
+    @Test fun aSignOutDuringARunCancelsAndNothingIsRescheduled() = runBlocking {
+        val c = coordinator()
+        settings.enable("u1")
+        c.onResultSaved(saved("r1").id)
+        c.onResultSaved(saved("r2").id)
+        jobs.seen.clear()
+        val sending = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val release = kotlinx.coroutines.CompletableDeferred<Unit>()
+        reply = { body -> sending.complete(Unit); release.await(); UploadHttpReply(503, null) }
+        val run = scope.launch { c.runNow() }
+        sending.await()
+        user = null
+        c.signedOut("u1"); c.flush()
+        assertEquals(listOf("cancel"), jobs.seen) // cancels even while running
+        release.complete(Unit)
+        run.join()
+        assertEquals(listOf("cancel"), jobs.seen) // signed out: the run schedules nothing
+        assertEquals(2, outbox.state().entries.size) // kept for the 30 days
+    }
+
+    @Test fun appStartKeepsAJobTheLastProcessScheduled() = runBlocking {
+        settings.enable("u1")
+        outbox.enqueue("r1", "u1", UploadSettings("u1"))
+        coordinator().start()
+        assertEquals(listOf("schedule 0 Keep"), jobs.seen)
     }
 
     @Test fun nothingRunsOrQueuesWithoutABackend() = runBlocking {

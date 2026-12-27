@@ -87,7 +87,8 @@ app's data. See `docs/release.md` and D27.
 
 The repo holds `android/` (this app's Gradle project) and `backend/` (the service), with shared `docs/`,
 `design/` and `scripts/` at the root (ET-57, D33). Run Gradle as `(cd android && ./gradlew …)`. The app has the INTERNET permission
-since ET-59 (D30) but sends nothing unless the user signs in; the contract is `docs/backend-api.md`.
+since ET-59 (D30), and WorkManager's ACCESS_NETWORK_STATE and RECEIVE_BOOT_COMPLETED since ET-64 (D34), but sends
+nothing unless the user signs in; the contract is `docs/backend-api.md`.
 
 ## Decision index
 

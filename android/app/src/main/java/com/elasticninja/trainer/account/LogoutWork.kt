@@ -20,19 +20,21 @@ class LogoutWorker(context: Context, params: WorkerParameters) : CoroutineWorker
     }
 }
 
-/** Unique work [NAME], network required. From inside the job the next one starts after it ends. */
+/**
+ * Unique work [NAME], network required. A new job starts after the current one ends (APPEND_OR_REPLACE); with keep,
+ * an existing job is left alone (KEEP).
+ */
 class WorkLogoutScheduler(context: Context) : LogoutScheduler {
     private val app = context.applicationContext
 
-    override fun schedule(delayMs: Long) {
+    override fun schedule(delayMs: Long, keep: Boolean) {
         val request = OneTimeWorkRequestBuilder<LogoutWorker>()
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
             .build()
-        guarded { WorkManager.getInstance(app).enqueueUniqueWork(NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, request) }
+        val policy = if (keep) ExistingWorkPolicy.KEEP else ExistingWorkPolicy.APPEND_OR_REPLACE
+        guarded { WorkManager.getInstance(app).enqueueUniqueWork(NAME, policy, request) }
     }
-
-    override fun cancel() = guarded { WorkManager.getInstance(app).cancelUniqueWork(NAME) }
 
     private fun guarded(block: () -> Unit) {
         try {

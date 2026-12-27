@@ -52,7 +52,8 @@ sealed interface TokenResult {
  * token and user id go through [store]. One refresh at a time ([mutex]); a rotated refresh token is saved
  * durably before its access token is used. Once the server has replied, the local commit runs NonCancellable so a
  * cancelled caller cannot leave the phone and the server disagreeing. Time is injected; no Android imports.
- * A logout the server could not confirm goes to [pendingLogouts] to retry in the background; signing in forgets it.
+ * A logout the server could not confirm goes to [pendingLogouts] to retry in the background (kept through a new
+ * sign-in: each logout revokes only its own token family).
  */
 class AccountSession(
     private val api: AuthApi,
@@ -114,7 +115,6 @@ class AccountSession(
                 account = saved
                 access = Access(pair.accessToken, expiry(pair))
                 _state.value = AccountState.SignedIn(saved.userId)
-                guarded { pendingLogouts.forget() }
                 events.signedIn(saved.userId)
                 AccountOutcome.Done
             }
@@ -209,6 +209,16 @@ class AccountSession(
                 }
             }
         }
+    }
+
+    /**
+     * The upload job got `401 account_gone` for [userId] from a call made outside this session: end the session as
+     * [authorized] would (tokens and file cleared, signed out, [AccountEvents.accountGone] fired once). Nothing
+     * happens if [userId] is no longer the signed-in account.
+     */
+    suspend fun accountGone(userId: String) = withContext(NonCancellable) {
+        mutex.withLock { account?.takeIf { it.userId == userId }?.let { endLocally(it, events::accountGone) } }
+        Unit
     }
 
     /** Single-flight: a caller that waited while another refreshed gets that token instead of refreshing again. */

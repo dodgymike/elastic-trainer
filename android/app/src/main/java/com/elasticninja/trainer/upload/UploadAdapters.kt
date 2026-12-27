@@ -20,11 +20,13 @@ class StoreOutboxSaver(private val store: OutboxStore) : OutboxSaver {
  * out or account gone (no network, 503, a bad reply, any exception) is [RefreshOutcome.Unavailable].
  */
 class SessionUploadTokens(private val session: () -> AccountSession?) : UploadTokens {
-    @Volatile private var lastToken: String? = null
+    /** The last token handed out, for a single-flight refresh after a 401; cleared once nobody is signed in. */
+    @Volatile internal var lastToken: String? = null
+        private set
 
     override suspend fun accessToken(): AccountToken? {
-        val s = session() ?: return null
-        val before = signedIn(s) ?: return null
+        val s = session() ?: return null.also { lastToken = null }
+        val before = signedIn(s) ?: return null.also { lastToken = null }
         val t = try {
             s.accessToken()
         } catch (e: CancellationException) {
@@ -33,18 +35,18 @@ class SessionUploadTokens(private val session: () -> AccountSession?) : UploadTo
             return null
         }
         val token = (t as? TokenResult.Token)?.value ?: return null
-        if (signedIn(s) != before) return null
+        if (signedIn(s) != before) return null.also { lastToken = null }
         lastToken = token
         return AccountToken(before, token)
     }
 
     override suspend fun refreshAfter401(): RefreshOutcome {
-        val s = session() ?: return RefreshOutcome.SignedOut
+        val s = session() ?: return RefreshOutcome.SignedOut.also { lastToken = null }
         return try {
             when (s.refreshAfter401(lastToken)) {
                 is TokenResult.Token -> RefreshOutcome.Refreshed
-                TokenResult.SignedOut -> RefreshOutcome.SignedOut
-                TokenResult.AccountGone -> RefreshOutcome.AccountGone
+                TokenResult.SignedOut -> RefreshOutcome.SignedOut.also { lastToken = null }
+                TokenResult.AccountGone -> RefreshOutcome.AccountGone.also { lastToken = null }
                 is TokenResult.Unavailable -> RefreshOutcome.Unavailable
             }
         } catch (e: CancellationException) {

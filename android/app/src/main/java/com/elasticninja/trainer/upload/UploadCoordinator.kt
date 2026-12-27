@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** How a new run replaces one already scheduled. */
 enum class ScheduleMode {
@@ -110,8 +111,9 @@ interface UploadSwitch {
 
 /**
  * Ties the outbox, the upload switch, the account and the job together (D29, D31, D34). No Android imports: the
- * job, the signed-in account and the clock are injected. Account events, switch changes and refreshes run one at a
- * time, in order, on [scope]; [onResultSaved] and [runNow] are called directly.
+ * job, the signed-in account and the clock are injected. Account events, saved results, switch changes and refreshes
+ * run one at a time, in order, on [scope]; [runNow] is called by the job. [endSession] signs the phone out when the
+ * upload itself is told the account is gone.
  */
 class UploadCoordinator(
     private val outbox: OutboxStore,
@@ -122,6 +124,7 @@ class UploadCoordinator(
     private val scope: CoroutineScope,
     private val nowMs: () -> Long,
     private val backendOn: Boolean = true,
+    private val endSession: suspend (userId: String) -> Unit = {},
     private val log: (String) -> Unit = {},
 ) : AccountEvents, UploadSwitch {
     private val _status = MutableStateFlow(UploadStatus())
@@ -139,9 +142,24 @@ class UploadCoordinator(
         }
     }
 
-    /** Queues [resultId] when someone is signed in with uploads on (only results saved from then on, D34). */
+    /**
+     * Queues [resultId] when someone is signed in with uploads on (only results saved from then on, D34). Runs in
+     * order with account events, so a sign-out is never overtaken; waits for it, at most [QUEUE_WAIT_MS].
+     */
     suspend fun onResultSaved(resultId: String) {
         if (!backendOn) return
+        val done = CompletableDeferred<Unit>()
+        post {
+            try {
+                queueResult(resultId)
+            } finally {
+                done.complete(Unit)
+            }
+        }
+        if (withTimeoutOrNull(QUEUE_WAIT_MS) { done.await() } == null) log("upload: queueing a result timed out")
+    }
+
+    private suspend fun queueResult(resultId: String) {
         val userId = signedInUser() ?: return
         val consent = settings.get()
         if (!consent.uploadEnabledFor(userId)) return
@@ -178,8 +196,11 @@ class UploadCoordinator(
                     stop = UploadStop.SaveFailed
                     hint = nowMs() + Outbox.BASE_BACKOFF_MS
                 }
-                // The server said the account is gone: the runner purged it; the switch goes off (D28).
-                if (stop == UploadStop.AccountGone) settings.onAccountRemoved(userId)
+                // The server said the account is gone: the runner purged it; the switch goes off and the session ends.
+                if (stop == UploadStop.AccountGone) {
+                    settings.onAccountRemoved(userId)
+                    endSession(userId)
+                }
             }
             lock.withLock {
                 running = false
@@ -266,6 +287,10 @@ class UploadCoordinator(
         val userId = signedInUser()
         val enabled = settings.get().uploadEnabledFor(userId)
         _status.value = UploadStatus(enabled, userId?.let { outbox.pendingFor(it).size } ?: 0)
+    }
+
+    companion object {
+        const val QUEUE_WAIT_MS = 10_000L
     }
 
     private fun post(task: suspend () -> Unit) {

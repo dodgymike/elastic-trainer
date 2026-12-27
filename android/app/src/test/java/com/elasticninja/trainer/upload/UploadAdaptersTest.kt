@@ -96,6 +96,17 @@ class UploadAdaptersTest {
         assertTrue(events.seen.none { it.startsWith("signedOut") || it.startsWith("accountGone") }) // a 503 never signs out
     }
 
+    @Test fun theLastTokenIsForgottenOnceSignedOut() = runTest {
+        val s = signedIn()
+        val tokens = SessionUploadTokens { s }
+        tokens.accessToken()
+        assertEquals("a1", tokens.lastToken)
+        http.reply("POST", "/v1/auth/logout", 204)
+        s.signOut()
+        assertNull(tokens.accessToken())
+        assertNull(tokens.lastToken)
+    }
+
     @Test fun refresh401SignsOut() = runTest {
         val s = signedIn()
         http.reply("POST", "/v1/auth/refresh", 401, "{\"error\":\"invalid_token\"}")

@@ -679,15 +679,23 @@ Numbered, dated, append-only.
 - **D34 (2026-12-27) "Upload my results" switch, queueing and the background upload job (ET-64).**
   - Switch: in Settings, Account, only while signed in. Off by default, stored per account in noBackupFilesDir
     (`UploadSettingsStore`), so it is off for any other account and off again on a new phone. Its help says what goes
-    (the date and time of each timed workout, how long it took, and per exercise its code, sets, reps and time; never
-    names, notes, pain scores, test scores or weights) and that switching off stops uploads and keeps waiting results
-    on the phone. A line shows "N results waiting to upload" or "All uploaded" (nothing while off and empty).
+    (when you trained, which plan and session, how long it took and whether you finished, and per exercise its sets,
+    reps, time and whether you skipped it; never names, notes, pain scores, test scores or weights) and that switching
+    off stops uploads and keeps results not yet sent on the phone until it is switched back on. A line shows "N results
+    waiting to upload" or "Nothing waiting to upload" while on, "N results not uploaded…" while off (nothing while off
+    and empty). Signing out with results waiting says they stay 30 days, then are deleted.
   - Queueing: `FileTrainerRepository` offers each durably saved result (timer runs and v1 sessions) to
     `UploadCoordinator.onResultSaved`, which queues it only for the signed-in account with the switch on. Default:
     results saved before the switch went on are not backfilled. The owner can change this default.
+  - (review) Saves go through the same ordered queue as account events (the caller waits, at most 10 s), and
+    `Outbox.enqueue` never clears a sign-out mark and queues nothing for a marked account (checked under the outbox
+    lock); only sign-in clears it. Amends D29's "queuing drops the sign-out mark": a save racing a sign-out could
+    otherwise erase the 30-day clock.
   - Account events (`UploadCoordinator` implements `AccountEvents`, run in order on the app scope): signed in →
     `Outbox.signIn`; signed out → `Outbox.signOut` (30-day clock); account gone or deleted → that account's entries
-    purged and its switch off (`onAccountRemoved`). The runner's `AccountGone` stop also turns the switch off.
+    purged and its switch off (`onAccountRemoved`). The runner's `AccountGone` stop (a `401 account_gone` from
+    `POST /v1/results`) also turns the switch off and ends the session (`AccountSession.accountGone`: tokens and file
+    cleared, signed out, `accountGone` fired once).
     `Outbox.purgeExpired` runs at app start and before each run.
   - Adapters: `StoreOutboxSaver` (`OutboxStore.apply`: read, change, write in one step under the store's lock, returns
     the saved state); `SessionUploadTokens` (a token with the account signed in before and after fetching it; every
@@ -709,7 +717,15 @@ Numbered, dated, append-only.
   - Logout retry (contract section 2 after 960b361): tokens are cleared on the phone at once. On a 503, 429, other 5xx
     or no reply, the old refresh token goes to `noBackupFilesDir/logout-pending.v1`, sealed with its own Keystore key
     (`KeystoreCipher("et_logout_v1")`, never backed up or logged), and WorkManager unique work `logout` (network
-    CONNECTED) retries `POST /v1/auth/logout` at most 5 times, waiting for Retry-After or 30 s doubling. The token is
-    deleted on success, on a 401 or any other answer, after the last attempt, on Clear all progress and when someone
-    signs in again.
-  - "Clear all progress" still empties the outbox (D29) and now also drops a pending logout.
+    CONNECTED) retries `POST /v1/auth/logout` at most 5 times, waiting for Retry-After or 30 s doubling. The file holds
+    one entry per signed-out token family (at most 10). A token is deleted only on success, on a 401 or another final
+    answer, or after its last attempt. (review) It is kept through a new sign-in and through Clear all progress, since
+    a logout revokes only its own family and forgetting it would leave that family alive for 60 days. At app start the
+    job is scheduled (KEEP) whenever the file holds anything, in case WorkManager was not ready when it was written.
+  - "Clear all progress" still empties the outbox (D29); a pending logout is kept.
+  - Permissions merged by work-runtime into every build, with or without a backend (all normal permissions: no
+    prompt, not shown as a runtime choice): `ACCESS_NETWORK_STATE` (to hold a job until there is a network),
+    `RECEIVE_BOOT_COMPLETED` (to put scheduled jobs back after a restart; its receiver is off until a job needs it),
+    and `WAKE_LOCK` / `FOREGROUND_SERVICE` (already declared by the timer). Its components (job service, alarm and
+    constraint receivers, a diagnostics receiver guarded by the system-only `DUMP` permission) do nothing without a
+    scheduled job, and none is scheduled without `backend.url`.

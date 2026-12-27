@@ -1,5 +1,8 @@
 package com.elasticninja.trainer.upload
 
+import com.elasticninja.trainer.account.FakeCipher
+import com.elasticninja.trainer.account.FilePendingLogoutStore
+import com.elasticninja.trainer.account.PendingLogout
 import com.elasticninja.trainer.data.FileOps
 import com.elasticninja.trainer.data.FileTrainerRepository
 import com.elasticninja.trainer.data.ProgrammeStore
@@ -106,6 +109,18 @@ class OutboxStoreTest {
         assertTrue(clearAllProgress(programmes, repo, confirm = true, outbox = outbox))
         assertTrue(store().state().entries.isEmpty())
         assertFalse(File(dir, OutboxStore.FILE).exists())
+    }
+
+    @Test fun clearAllProgressKeepsALogoutWaitingToBeRetried() = runTest {
+        // A logout revokes only its own token family; forgetting it would leave that family alive for 60 days (D34).
+        val repo = FileTrainerRepository(filesDir, { TestFixtures.seedText }, { 20000L })
+        repo.load()
+        val programmes = ProgrammeStore(File(filesDir, StorageLayout.PROGRAMMES_DIR), root = filesDir)
+        val logouts = FilePendingLogoutStore(noBackup, FakeCipher())
+        logouts.save(listOf(PendingLogout("refresh-demo")))
+        val ids = UploadIdStore(UploadIdStore.location(noBackup, filesDir))
+        assertTrue(clearAllProgress(programmes, repo, confirm = true, outbox = store(), uploadIds = ids))
+        assertEquals(listOf(PendingLogout("refresh-demo")), logouts.load())
     }
 
     @Test fun theOutboxNeverLivesUnderFilesDir() {

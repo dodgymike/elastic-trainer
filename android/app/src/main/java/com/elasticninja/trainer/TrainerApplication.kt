@@ -141,14 +141,14 @@ class AppContainer(context: Context) {
      * "Clear all" like the page's "clear everything" (D11, D14 amended by ET-52): removes every tick, score, note
      * and saved result plus old copies (quarantined, temp, a leftover import journal), resets the start date to
      * today, keeps the event date and the pace/rest overrides. Timer runs that finished before the clear are
-     * acknowledged unsaved. The upload outbox and upload id table are emptied too. Nothing unless [confirm].
+     * acknowledged unsaved. The upload outbox and upload id table are emptied too; a logout waiting to be retried is kept (D34). Nothing unless
+     * [confirm].
      */
     suspend fun clearAllProgress(confirm: Boolean): Boolean {
         if (!confirm) return false
         val cleared = timerResults.clearing(System.currentTimeMillis()) {
             clearAllProgress(programmeStore, repository, confirm = true, outbox = outbox, uploadIds = uploadIds)
         }
-        logoutRetry?.forget()
         uploads?.refresh()
         return cleared
     }
@@ -201,7 +201,11 @@ class AppContainer(context: Context) {
             tokens = SessionUploadTokens { account },
             saver = StoreOutboxSaver(outbox),
         )
-        UploadCoordinator(outbox, uploadSettings, ::signedInUser, runner, WorkUploadScheduler(app), scope, System::currentTimeMillis) { Log.w("Upload", it) }
+        UploadCoordinator(
+            outbox, uploadSettings, ::signedInUser, runner, WorkUploadScheduler(app), scope, System::currentTimeMillis,
+            endSession = { u -> account?.accountGone(u) },
+            log = { Log.w("Upload", it) },
+        )
     }
 
     /** The signed-in account id, reading the saved session first if it has not been read yet. */
@@ -237,6 +241,7 @@ class AppContainer(context: Context) {
         if (!loadStarted.compareAndSet(false, true)) return
         account?.let { a -> scope.launch { a.load() } }
         uploads?.let { u -> scope.launch { u.start() } }
+        logoutRetry?.let { r -> scope.launch { r.resume() } }
         scope.launch {
             try {
                 repository.load()

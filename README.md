@@ -79,7 +79,9 @@ A results backend is being specified in [docs/backend-api.md](docs/backend-api.m
 and upload only the fields on the keep-list. **Nothing is uploaded yet.** The repo holds the app in `android/`
 and the service in `backend/` (ET-57, D33).
 
-Signing in is optional. The app now has the INTERNET permission for it, but the Settings "Account" section
+Signing in is optional. The app now has the INTERNET permission for it, plus `ACCESS_NETWORK_STATE` and
+`RECEIVE_BOOT_COMPLETED`, which WorkManager adds so background uploads wait for a network and survive a restart
+(normal permissions: no prompt; present in every build, unused without a backend; D34). The Settings "Account" section
 only appears in a build given both `backend.url` and `google.webClientId` (as `-P` options or in a gitignored
 `android/backend.properties`; D30); without them the app never connects. Release builds refuse
 a backend URL that is not https.
