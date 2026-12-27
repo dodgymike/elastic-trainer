@@ -134,6 +134,9 @@ and `EXERCISE_UPLOAD_FIELDS` leave the phone.
   earlier delete got through). An account that is simply not found gets an ordinary 401. The app purges
   that account's queued results only on status 401 with exactly this code, never on a 404 or a bare 401
   (API Gateway sends 404s of its own). Logout always replies 204.
+- Waking up: the first request after a quiet spell can take several seconds or get `503` with
+  `Retry-After: 5`. The app treats a 503 as "try again later" (honouring `Retry-After` when present) on
+  sign-in, refresh and upload; a 503 from refresh never signs anyone out.
 - Rate limits: per user, plus an overall limit on `/v1/auth/*`, both 429. No per-IP limit in v1.
 - `GET /v1/health` (no auth) for monitoring.
 - The app reads the base URL from the gradle property `-Pbackend.url=`; empty means uploads are off.
