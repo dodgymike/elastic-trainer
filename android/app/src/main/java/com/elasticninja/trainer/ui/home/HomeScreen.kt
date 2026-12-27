@@ -117,9 +117,11 @@ fun HomeScreen(
 
     var tabName by rememberSaveable { mutableStateOf((if (openToday) HomeTab.EXERCISES else initialTab).name) }
     var todayPending by rememberSaveable { mutableStateOf(openToday) }
+    // Opened on Settings (the chooser's gear, D39): back leaves home until another tab is picked.
+    var backLeaves by rememberSaveable { mutableStateOf(initialTab == HomeTab.SETTINGS && !openToday) }
     val tab = HomeTab.from(tabName)
     HomeScaffold(
-        tab, onTab = { tabName = it.name }, ready = ready != null, snackbar = snackbar,
+        tab, onTab = { tabName = it.name; backLeaves = false }, ready = ready != null, snackbar = snackbar, backLeaves = backLeaves,
         // D39: hidden while a timer or Run whole day is open, so the running timer is not left by accident.
         onChooseActivity = onChooseActivity.takeIf { timer == null },
         panels = {
@@ -147,7 +149,7 @@ fun HomeScreen(
                 Text(stringResource(R.string.home_unreadable), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
                 Button(onClick = vm::tryAgain, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.home_try_again)) }
             }
-            is HomeState.Ready -> HomeTabHost(tab, { tabName = it.name }, s.ui, vm, onSelectionChanged, snackbar, scope, startTimer,
+            is HomeState.Ready -> HomeTabHost(tab, { tabName = it.name; backLeaves = false }, s.ui, vm, onSelectionChanged, snackbar, scope, startTimer,
                 dayRunActive = timer?.snapshot?.chain != null, bottom = bottom, initialPage = initialPage,
                 openToday = todayPending, onOpenedToday = { todayPending = false })
         }

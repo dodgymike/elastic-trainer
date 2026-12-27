@@ -41,6 +41,7 @@ import com.elasticninja.trainer.ui.home.ProgrammeSwitch
 import com.elasticninja.trainer.ui.home.PostRunSession
 import com.elasticninja.trainer.ui.postrun.PostRunScreen
 import com.elasticninja.trainer.ui.postrun.postRunAboutMinutes
+import com.elasticninja.trainer.ui.home.HomeTab
 import com.elasticninja.trainer.ui.home.StartChooser
 import com.elasticninja.trainer.ui.home.StartGate
 import com.elasticninja.trainer.ui.home.TodaySummary
@@ -60,9 +61,10 @@ import kotlinx.coroutines.withContext
 
 object Routes {
     const val CHOOSER = "start"
-    /** `open=today`: open today's exercises, as Progress' button does (ET-69). */
+    /** `open=today`: open today's exercises, as Progress' button does (ET-69); `open=settings`: the chooser's gear. */
     const val HOME = "home?open={open}"
     fun home(openToday: Boolean = false) = if (openToday) "home?open=today" else "home"
+    const val HOME_SETTINGS = "home?open=settings"
     const val PROGRESS = "progress"
     const val SESSION = "session/{sessionId}"
     /** The post-run routine (ET-70): `full` or `short`. */
@@ -150,14 +152,22 @@ private fun AppNavHost(container: AppContainer, startDestination: String) {
                 // Home shows the open timer's panel on every tab, so the way back to it is the plain home.
                 timerRunning = timer != null,
                 onBackToTimer = { open(false) },
+                // D39: home's Settings tab on top of the chooser; the 5-week plan's settings are its screen's menu.
+                onSettings = {
+                    scope.launch {
+                        val route = startRoute(container, context)
+                        nav.navigate(if (route == Routes.HOME) Routes.HOME_SETTINGS else route) { launchSingleTop = true }
+                    }
+                },
             )
         }
         composable(Routes.HOME, arguments = listOf(navArgument("open") { type = NavType.StringType; defaultValue = "" })) { entry ->
             val vm: HomeViewModel = viewModel(factory = viewModelFactory {
                 initializer { HomeViewModel(ContainerHomeSource(container, context), createSavedStateHandle()) }
             })
-            HomeScreen(vm, onSelectionChanged = onSelectionChanged, openToday = entry.arguments?.getString("open") == "today",
-                onChooseActivity = chooseActivity)
+            val openArg = entry.arguments?.getString("open")
+            HomeScreen(vm, onSelectionChanged = onSelectionChanged, openToday = openArg == "today",
+                initialTab = if (openArg == "settings") HomeTab.SETTINGS else HomeTab.PROGRESS, onChooseActivity = chooseActivity)
         }
         composable(Routes.PROGRESS) {
             val vm: ProgressViewModel = viewModel(factory = viewModelFactory {
