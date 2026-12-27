@@ -1,0 +1,236 @@
+{
+  "id": "post-run-v1",
+  "title": "After your run",
+  "safety": "Move slowly and breathe normally. A stretch should feel like a mild pull, never pain, so don't bounce or push to your limit. Stop any exercise that causes sharp, pinching or worsening pain, and skip anything that doesn't feel right today. If something still hurts the next day, rest it, and check with a physiotherapist or doctor before carrying on.",
+  "tips": [
+    "Wear wrist guards when you ride: they cut wrist injuries, the most common snowboarding injury, by about three-quarters."
+  ],
+  "restSeconds": 10,
+  "sessions": [
+    {
+      "key": "full",
+      "title": "Full routine",
+      "minutes": 14,
+      "items": [
+        {
+          "exerciseKey": "pr-walk",
+          "dose": "1 × 2 min",
+          "optional": true
+        },
+        {
+          "exerciseKey": "pr-calf-straight",
+          "dose": "2 × 20 sec each side"
+        },
+        {
+          "exerciseKey": "pr-calf-bent",
+          "dose": "2 × 20 sec each side"
+        },
+        {
+          "exerciseKey": "pr-hip-kneel",
+          "dose": "1 × 30 sec each side"
+        },
+        {
+          "exerciseKey": "pr-hamstring",
+          "dose": "1 × 30 sec each side"
+        },
+        {
+          "exerciseKey": "pr-glute",
+          "dose": "1 × 30 sec each side"
+        },
+        {
+          "exerciseKey": "pr-thigh",
+          "dose": "1 × 30 sec each side"
+        },
+        {
+          "exerciseKey": "pr-open-book",
+          "dose": "1 × 6 each side",
+          "repSeconds": 5.0
+        },
+        {
+          "exerciseKey": "pr-bridge",
+          "dose": "2 × 10",
+          "repSeconds": 3.0
+        },
+        {
+          "exerciseKey": "pr-bird-dog",
+          "dose": "2 × 5 each side",
+          "repSeconds": 5.0
+        },
+        {
+          "exerciseKey": "pr-side-plank",
+          "dose": "2 × 15 sec each side"
+        },
+        {
+          "exerciseKey": "pr-balance",
+          "dose": "2 × 20 sec each side"
+        }
+      ]
+    },
+    {
+      "key": "short",
+      "title": "Short routine",
+      "minutes": 5,
+      "items": [
+        {
+          "exerciseKey": "pr-calf-straight",
+          "dose": "1 × 20 sec each side"
+        },
+        {
+          "exerciseKey": "pr-hip-kneel",
+          "dose": "1 × 30 sec each side"
+        },
+        {
+          "exerciseKey": "pr-hamstring",
+          "dose": "1 × 30 sec each side"
+        },
+        {
+          "exerciseKey": "pr-glute",
+          "dose": "1 × 30 sec each side"
+        },
+        {
+          "exerciseKey": "pr-bridge",
+          "dose": "1 × 10",
+          "repSeconds": 3.0
+        },
+        {
+          "exerciseKey": "pr-balance",
+          "dose": "1 × 20 sec each side"
+        }
+      ]
+    }
+  ],
+  "exercises": {
+    "pr-walk": {
+      "key": "pr-walk",
+      "kind": "walk",
+      "name": "Walk it off",
+      "howTo": "Walk slowly for two minutes and let your breathing settle. Shake out your arms and legs gently as you go. Skip this if you walked the last part of your run.",
+      "cue": "Keep walking until you can talk easily.",
+      "easier": "Walk on the spot.",
+      "diagramKey": "pr-walk",
+      "equipment": "None",
+      "why": "Lets your breathing settle before you stretch, while your muscles are still warm."
+    },
+    "pr-calf-straight": {
+      "key": "pr-calf-straight",
+      "kind": "stretch",
+      "name": "Wall calf stretch, straight knee",
+      "howTo": "Stand facing a wall with your hands on it and step one foot back. Keep that back leg straight and its heel on the floor, then lean in gently until you feel a mild stretch in the calf.",
+      "cue": "Toes point forward. Flat floor only, never off a step, and don't force the heel down.",
+      "easier": "Take a shorter step back so the stretch is lighter.",
+      "diagramKey": "pr-calf-straight",
+      "equipment": "A wall",
+      "why": "Riding keeps your ankles bent, and calves that move freely make that stance more comfortable."
+    },
+    "pr-calf-bent": {
+      "key": "pr-calf-bent",
+      "kind": "stretch",
+      "name": "Wall calf stretch, bent knee",
+      "howTo": "From the same position, bring the back foot in a little and bend both knees, keeping the back heel down. You should feel a gentle stretch lower down, near the ankle.",
+      "cue": "Sink your hips straight down, not forward. Keep the heel down without forcing it.",
+      "easier": "Bend the knee less, or bring the back foot in closer.",
+      "diagramKey": "pr-calf-bent",
+      "equipment": "A wall",
+      "why": "Stretches the lower calf, which works hard when you ride with soft knees."
+    },
+    "pr-hip-kneel": {
+      "key": "pr-hip-kneel",
+      "kind": "stretch",
+      "name": "Kneeling hip stretch",
+      "howTo": "Kneel on one knee on a soft surface with the other foot flat in front. Tuck your tailbone under a little, then shift your hips forward until you feel a stretch at the front of the back hip.",
+      "cue": "Keep your back tall and don't let it arch. Squeeze the buttock of the kneeling leg.",
+      "easier": "Do it standing in a short split stance, holding a chair, with the back knee soft.",
+      "diagramKey": "pr-hip-kneel",
+      "equipment": "A mat or folded towel; a chair to hold if you like",
+      "why": "Running tightens the front of the hips, and looser hips help you stand tall and sink into turns."
+    },
+    "pr-hamstring": {
+      "key": "pr-hamstring",
+      "kind": "stretch",
+      "name": "Lying hamstring stretch",
+      "howTo": "Lie on your back with one knee bent and that foot on the floor. Loop a towel round the other foot, lift the leg and gently straighten the knee until you feel a stretch behind the thigh.",
+      "cue": "Keep your back and head resting on the floor. Leave a slight bend in the knee.",
+      "easier": "Hold the leg lower, or keep the knee more bent.",
+      "diagramKey": "pr-hamstring",
+      "equipment": "A mat and a towel or strap",
+      "why": "Hamstrings that move freely help you bend at the hips and stay low without rounding your back."
+    },
+    "pr-glute": {
+      "key": "pr-glute",
+      "kind": "stretch",
+      "name": "Lying glute stretch",
+      "howTo": "Lie on your back with both knees bent. Cross one ankle over the other knee, then hold behind the lower thigh and draw it gently towards you until you feel a stretch in the buttock.",
+      "cue": "Keep your head and shoulders relaxed on the floor. Flex the foot of the crossed leg.",
+      "easier": "Keep the bottom foot on the floor and just let the crossed knee fall open.",
+      "diagramKey": "pr-glute",
+      "equipment": "A mat",
+      "why": "Free-moving hips and glutes help you steer the board from your hips."
+    },
+    "pr-thigh": {
+      "key": "pr-thigh",
+      "kind": "stretch",
+      "name": "Side-lying thigh stretch",
+      "howTo": "Lie on your side with your head resting on your lower arm. Hold the top ankle, or a towel looped round it, and draw the heel gently towards your buttock until you feel a stretch at the front of the thigh.",
+      "cue": "Keep your knees together and push the top hip slightly forward. Don't arch your back.",
+      "easier": "Loop a towel round the ankle so you don't have to reach.",
+      "diagramKey": "pr-thigh",
+      "equipment": "A mat; a towel if you like",
+      "why": "Riding works the front of your thighs hard, and this eases them after your run."
+    },
+    "pr-open-book": {
+      "key": "pr-open-book",
+      "kind": "mobility",
+      "name": "Open book",
+      "howTo": "Lie on your side with your knees bent up in front and both arms straight out in front, palms together. Slowly open the top arm across to the other side, turning your chest to the ceiling, then bring it back.",
+      "cue": "Keep your knees together on the floor. Turn only as far as is comfortable and let your eyes follow your hand.",
+      "easier": "Make the movement smaller, or rest the top hand on your chest as you turn.",
+      "diagramKey": "pr-open-book",
+      "equipment": "A mat; a pillow under your head if you like",
+      "why": "Turning your upper body leads each turn on the board."
+    },
+    "pr-bridge": {
+      "key": "pr-bridge",
+      "kind": "strength",
+      "name": "Glute bridge",
+      "howTo": "Lie on your back with your knees bent and feet flat, hip-width apart. Squeeze your buttocks and lift your hips until your body makes a straight line from shoulders to knees, pause, then lower slowly.",
+      "cue": "Lift with your buttocks, not your back, and don't arch at the top. Keep your knees in line with your feet.",
+      "easier": "Lift only halfway.",
+      "diagramKey": "bridge",
+      "equipment": "A mat",
+      "why": "Strong glutes help keep your knees in line and give you power for edging and soaking up bumps."
+    },
+    "pr-bird-dog": {
+      "key": "pr-bird-dog",
+      "kind": "strength",
+      "name": "Bird dog",
+      "howTo": "On your hands and knees, slowly reach one arm forward and the opposite leg back until both are level with your body. Hold for two seconds, then return and swap sides.",
+      "cue": "Keep your back flat and still, as if a cup were sitting on it. Reach long, not high.",
+      "easier": "Move only the leg, or only the arm, and keep the other three points down.",
+      "diagramKey": "bird",
+      "equipment": "A mat",
+      "why": "Trains your trunk to stay steady while your arms and legs move, as it has to on the board."
+    },
+    "pr-side-plank": {
+      "key": "pr-side-plank",
+      "kind": "strength",
+      "name": "Side plank on knees",
+      "howTo": "Lie on your side, propped on your elbow, with your knees bent behind you. Lift your hips so your body makes a straight line from head to knees, and hold.",
+      "cue": "Keep your elbow under your shoulder. Push your hips forward; don't let them sag back.",
+      "easier": "Lift for 5 to 10 seconds at a time, or keep your hips a little lower.",
+      "diagramKey": "pr-side-plank",
+      "equipment": "A mat",
+      "why": "Strengthens the side of your trunk and hips, which helps you stay upright on toe-side and heel-side turns."
+    },
+    "pr-balance": {
+      "key": "pr-balance",
+      "kind": "balance",
+      "name": "One-leg balance",
+      "howTo": "Stand next to a wall or chair, touching it lightly if you need to. Lift one foot off the floor and balance on the other leg with the knee slightly soft.",
+      "cue": "Stand tall, keep your knee over the middle of your foot, and look ahead.",
+      "easier": "Keep a fingertip on the support the whole time, or rest the lifted toes on the floor.",
+      "diagramKey": "stand",
+      "equipment": "A wall or chair",
+      "why": "Balance practice helps you stay centred over the board."
+    }
+  }
+}

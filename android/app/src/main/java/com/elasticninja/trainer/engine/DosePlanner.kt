@@ -5,6 +5,9 @@ object DosePlanner {
     /** Test exercises from the page's TEST map; they count up instead of down. */
     val TEST_KEYS: Set<String> = setOf("tw", "tb", "tc")
 
+    /** The page's rest between timed sets. */
+    const val REST_SECONDS = 20
+
     private val DOSE = Regex("""^(?:Up to )?(?:(\d+) × )?(\d+) (sec|min)""")
     private val EASY = Regex(""", (\d+) (sec|min) easy""")
     private val REPS = Regex("""^(\d+) × (\d+)( each\b)?""")
@@ -12,8 +15,9 @@ object DosePlanner {
     /**
      * Null for rest/pack, "1 try" outside the test keys, an overflowing duration and anything else unparsable.
      * Rep doses ("3 × 10", "2 × 8 each leg") give [TimerPlan.Reps] for SessionEngine's rep counting.
+     * [restSeconds] is the rest between timed sets (the page uses 20 s; the post-run routine its own).
      */
-    fun plan(exerciseKey: String, dose: String, testKeys: Set<String> = TEST_KEYS): TimerPlan? {
+    fun plan(exerciseKey: String, dose: String, testKeys: Set<String> = TEST_KEYS, restSeconds: Int = REST_SECONDS): TimerPlan? {
         if (exerciseKey in testKeys) return TimerPlan.CountUp(if (exerciseKey == "tb") 60 else 120, exerciseKey)
         if (exerciseKey == "pack" || exerciseKey == "rest") return null
         val m = DOSE.find(dose) ?: return REPS.find(dose)?.let {
@@ -39,7 +43,7 @@ object DosePlanner {
             } else {
                 out += Step(if (n > 1) "Set$of" else "Go", s, true)
             }
-            if (i < n) out += Step("Rest", 20, false, StepKind.REST)
+            if (i < n) out += Step("Rest", restSeconds, false, StepKind.REST)
         }
         return TimerPlan.Steps(out)
     }
