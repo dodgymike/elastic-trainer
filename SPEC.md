@@ -106,8 +106,9 @@
 - [x] ET-28 · Model: programme model v2 and loader — model, P1
   A parity test against the generated programme for all 28 days; gym falls back to home; doses parsed via DosePlanner. Depends on: ET-22, ET-23.
   _Proof: ./gradlew testDebugUnitTest --tests '*HandoverProgrammeLoaderTest*'_
-- [~] ET-63 · Data: plain message when an import or save fails — app, P3, in progress
+- [x] ET-63 · Data: plain message when an import or save fails — app, P3
   Refused imports and failed saves show a fixed plain sentence instead of exception text (which can contain a storage path); detail goes to a log line with the exception class only. Found in the ET-61 review.
+  _Proof: ./gradlew testDebugUnitTest lintVitalRelease_
 - [x] ET-52 · Data: clear-all scope and storage hardening from the ET-34 reviews — data, P2
   - Clear all follows the page: removes ticks, scores, notes and results and resets the start date to today; keeps the event date and pace/rest preferences. It also deletes the v1 quarantine copies (user.json.corrupt-*, import.journal.corrupt-*), a leftover import.journal and tmp/user.json*; pending timer runs finished before the clear are dropped.
   - The TimerResults collector catches non-cancellation exceptions per pass (and a test drives a throwing pass).
