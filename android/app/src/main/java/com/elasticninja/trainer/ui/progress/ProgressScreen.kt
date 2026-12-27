@@ -72,6 +72,7 @@ import com.elasticninja.trainer.data.SessionProgress
 import com.elasticninja.trainer.data.WeekProgress
 import com.elasticninja.trainer.ui.SaveErrorEffect
 import com.elasticninja.trainer.ui.home.CautionBanner
+import com.elasticninja.trainer.ui.home.DoSomethingElseRow
 import com.elasticninja.trainer.ui.home.ProgrammeChoice
 import com.elasticninja.trainer.ui.home.ProgrammePicker
 import com.elasticninja.trainer.ui.theme.TrainerColors
@@ -99,6 +100,8 @@ fun ProgressScreen(
     programmes: List<ProgrammeChoice> = emptyList(),
     /** ET-44: switches programme (the caution, if any, was confirmed); false when it couldn't, shown as a message. */
     onPickProgramme: (suspend (ProgrammeChoice, Boolean) -> Boolean)? = null,
+    /** ET-69: back to the start chooser, as a "Do something else" row under the top bar when given. */
+    onChooseActivity: (() -> Unit)? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
@@ -133,7 +136,7 @@ fun ProgressScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbar) },
-        topBar = {
+        topBar = { Column {
             CenterAlignedTopAppBar(
                 title = { Text("Your training") },
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
@@ -160,7 +163,9 @@ fun ProgressScreen(
                     }
                 },
             )
-        },
+            // The app bar already pads for the status bar, so the row adds no insets of its own.
+            onChooseActivity?.let { DoSomethingElseRow(it, insets = false) }
+        } },
     ) { padding ->
         val ui = state
         if (ui == null) {

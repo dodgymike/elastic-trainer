@@ -14,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import android.content.Context
 import androidx.lifecycle.createSavedStateHandle
 import androidx.compose.ui.Alignment
@@ -37,6 +38,15 @@ import com.elasticninja.trainer.ui.home.HomeScreen
 import com.elasticninja.trainer.ui.home.HomeViewModel
 import com.elasticninja.trainer.ui.home.ProgrammeChoice
 import com.elasticninja.trainer.ui.home.ProgrammeSwitch
+import com.elasticninja.trainer.ui.home.PostRunSession
+import com.elasticninja.trainer.ui.home.StartChooser
+import com.elasticninja.trainer.ui.home.StartGate
+import com.elasticninja.trainer.ui.home.TodaySummary
+import com.elasticninja.trainer.ui.home.LoadResult
+import com.elasticninja.trainer.data.ProgressSummary
+import java.time.LocalDate
+import java.time.ZoneId
+import com.elasticninja.trainer.timer.TimerHub
 import com.elasticninja.trainer.ui.progress.ProgressScreen
 import com.elasticninja.trainer.ui.progress.ProgressViewModel
 import com.elasticninja.trainer.ui.session.SessionScreen
@@ -47,7 +57,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 object Routes {
-    const val HOME = "home"
+    const val CHOOSER = "start"
+    /** `open=today`: open today's exercises, as Progress' button does (ET-69). */
+    const val HOME = "home?open={open}"
+    fun home(openToday: Boolean = false) = if (openToday) "home?open=today" else "home"
     const val PROGRESS = "progress"
     const val SESSION = "session/{sessionId}"
     fun session(id: String) = "session/${android.net.Uri.encode(id)}"
@@ -57,6 +70,8 @@ object Routes {
 fun TrainerApp(container: AppContainer) {
     val data by container.repository.data.collectAsStateWithLifecycle()
     val loadError by container.loadError.collectAsStateWithLifecycle()
+    // D39: decided once per fresh open and saved, so rotation and a return from the background keep the screen.
+    val showChooser = rememberSaveable { StartGate.showChooser(timerActive = TimerHub.state.value != null) }
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         when {
@@ -68,12 +83,12 @@ fun TrainerApp(container: AppContainer) {
                 }
             }
             else -> {
-                // Home is the start for the v2 designer programme; the 5-week plan keeps the v1 screens.
+                // A fresh open starts on the chooser (D39); then home for the v2 programme, the v1 screens for the 5-week plan.
                 val context = LocalContext.current
                 val start by produceState<String?>(null, container) { value = startRoute(container, context) }
                 when (val s = start) {
                     null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = TrainerColors.Accent) }
-                    else -> AppNavHost(container, s)
+                    else -> AppNavHost(container, if (showChooser) Routes.CHOOSER else s)
                 }
             }
         }
@@ -91,16 +106,51 @@ private fun AppNavHost(container: AppContainer, startDestination: String) {
             val route = startRoute(container, context)
             // Home and settings may both report one change; the home reloads itself, so only a new route navigates.
             if (nav.currentDestination?.route != route) {
-                nav.navigate(route) { popUpTo(nav.graph.id) { inclusive = true }; launchSingleTop = true }
+                // The chooser stays underneath when it is there, so back still returns to it (D39).
+                val chooser = runCatching { nav.getBackStackEntry(Routes.CHOOSER) }.isSuccess
+                nav.navigate(if (route == Routes.HOME) Routes.home() else route) {
+                    if (chooser) popUpTo(Routes.CHOOSER) else popUpTo(nav.graph.id) { inclusive = true }
+                    launchSingleTop = true
+                }
             }
         }
     }
+    // D39: picks go on top of the chooser (back returns to it); "Do something else" clears the stack down to it.
+    val open: (openToday: Boolean) -> Unit = { openToday ->
+        scope.launch {
+            val route = startRoute(container, context)
+            nav.navigate(if (route == Routes.HOME) Routes.home(openToday) else route) { launchSingleTop = true }
+        }
+    }
+    val chooseActivity: () -> Unit = {
+        if (nav.currentDestination?.route != Routes.CHOOSER) {
+            nav.navigate(Routes.CHOOSER) { popUpTo(nav.graph.id) { inclusive = true }; launchSingleTop = true }
+        }
+    }
+    // D39: "Do something else" is left out while a timer or Run whole day is open.
+    val timer by TimerHub.state.collectAsStateWithLifecycle()
     NavHost(navController = nav, startDestination = startDestination) {
-        composable(Routes.HOME) {
+        composable(Routes.CHOOSER) {
+            // Read again when progress or the plan changes; no subtitle when it can't be read.
+            val appData by container.repository.data.collectAsStateWithLifecycle()
+            val today by produceState<TodaySummary?>(null, appData) { value = todaySummary(container, context) }
+            StartChooser(
+                onToday = { open(true) },
+                // ET-70 routes this to the post-run routine; until then StartFeatures.POST_RUN hides both choices.
+                onPostRun = { _: PostRunSession -> },
+                onProgress = { open(false) },
+                today = today,
+                // Home shows the open timer's panel on every tab, so the way back to it is the plain home.
+                timerRunning = timer != null,
+                onBackToTimer = { open(false) },
+            )
+        }
+        composable(Routes.HOME, arguments = listOf(navArgument("open") { type = NavType.StringType; defaultValue = "" })) { entry ->
             val vm: HomeViewModel = viewModel(factory = viewModelFactory {
                 initializer { HomeViewModel(ContainerHomeSource(container, context), createSavedStateHandle()) }
             })
-            HomeScreen(vm, onSelectionChanged = onSelectionChanged)
+            HomeScreen(vm, onSelectionChanged = onSelectionChanged, openToday = entry.arguments?.getString("open") == "today",
+                onChooseActivity = chooseActivity)
         }
         composable(Routes.PROGRESS) {
             val vm: ProgressViewModel = viewModel(factory = viewModelFactory {
@@ -123,6 +173,7 @@ private fun AppNavHost(container: AppContainer, startDestination: String) {
                     if (ok) onSelectionChanged()
                     ok
                 },
+                onChooseActivity = chooseActivity.takeIf { timer == null },
             )
         }
         composable(Routes.SESSION, arguments = listOf(navArgument("sessionId") { type = NavType.StringType })) { entry ->
@@ -140,6 +191,24 @@ private fun AppNavHost(container: AppContainer, startDestination: String) {
             })
         }
     }
+}
+
+/** What "Today's training" holds: today's day for the designer programme, else the 5-week plan's next session. */
+private suspend fun todaySummary(container: AppContainer, context: Context): TodaySummary? = withContext(Dispatchers.IO) {
+    runCatching {
+        val source = ContainerHomeSource(container, context)
+        val designer = source.selectedDesigner()
+        if (designer == null) {
+            container.repository.data.value?.let { StartGate.legacy(ProgressSummary.from(it, container.todayEpochDay())) }
+        } else {
+            val progress = when (val r = source.load(designer.programme)) {
+                is LoadResult.Ok -> r.progress
+                is LoadResult.SetAside -> r.progress
+                LoadResult.Unreadable -> null
+            }
+            progress?.let { StartGate.today(designer.programme, it.state, LocalDate.now(ZoneId.systemDefault())) }
+        }
+    }.getOrNull()
 }
 
 /** Home for the v2 designer programme, else the v1 progress screen; v1 when the selection can't be read. */
