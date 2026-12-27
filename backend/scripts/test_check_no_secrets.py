@@ -122,6 +122,27 @@ class Case(unittest.TestCase):
         self.commit({"merged.txt": fake + "\n"})
         self.assertIn("merged.txt", self.check("HEAD^1..HEAD")[1])
 
+    def test_merge_reports_only_what_no_parent_has(self):
+        fake = CAUGHT["aws key id"]
+        self.commit({"both.txt": "top\n\n\n\n\n\nend\n"})
+        self.git("switch", "-q", "-c", "mine")
+        self.commit({"mine.txt": "ok\n"})
+        self.git("switch", "-q", "main")
+        self.commit({"published.txt": fake + "\n", "published.tfvars": ""})
+        self.git("switch", "-q", "mine")
+        self.git("merge", "-q", "--no-ff", "-m", "m", "main")
+        self.assertEqual(self.check("main..HEAD")[0], 0, self.check("main..HEAD")[1])
+        # The same content is still found when the branch it came from is part of the range.
+        self.assertEqual(self.check("main~1..HEAD")[0], 1)
+        # A secret or file added while merging is found, also in a file that both sides have.
+        self.git("switch", "-q", "main")
+        self.commit({"more.txt": "ok\n"})
+        self.git("switch", "-q", "mine")
+        self.git("merge", "-q", "--no-commit", "--no-ff", "main")
+        self.commit({"both.txt": "top\n" + fake + "\nend\n", "new.tfvars": ""})
+        out = self.check("main..HEAD")[1]
+        self.assertTrue(" both.txt:2 " in out and " new.tfvars:0 " in out and "published" not in out, out)
+
     def test_textconv_and_binary_marking_cannot_hide_a_secret(self):
         self.commit({".gitattributes": "*.txt diff=hide\n*.dat binary\n"})
         self.git("config", "diff.hide.textconv", "true")
