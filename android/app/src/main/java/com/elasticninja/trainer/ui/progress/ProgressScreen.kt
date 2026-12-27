@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
@@ -99,6 +100,8 @@ fun ProgressScreen(
     programmes: List<ProgrammeChoice> = emptyList(),
     /** ET-44: switches programme (the caution, if any, was confirmed); false when it couldn't, shown as a message. */
     onPickProgramme: (suspend (ProgrammeChoice, Boolean) -> Boolean)? = null,
+    /** ET-69: back to the start chooser, shown as the top bar's navigation icon when given. */
+    onChooseActivity: (() -> Unit)? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
@@ -136,6 +139,11 @@ fun ProgressScreen(
         topBar = {
             CenterAlignedTopAppBar(
                 title = { Text("Your training") },
+                navigationIcon = {
+                    if (onChooseActivity != null) IconButton(onClick = onChooseActivity, modifier = Modifier.size(56.dp)) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.start_choose_activity))
+                    }
+                },
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background,
                 ),

@@ -131,4 +131,14 @@
         <item quantity="other">Start the day over · %1$d\u00A0timed · %2$d\u00A0min</item>
     </plurals>
     <string name="pager_summary_left">Still to do: %1$s</string>
+    <!-- Start chooser (ET-69, D39). -->
+    <string name="start_title">What do you want to do?</string>
+    <string name="start_today">Today\'s training</string>
+    <string name="start_post_run_full">After a run: full stretch and strength</string>
+    <!-- ET-70: work both times out from the routine's timer total once ET-68 merges. -->
+    <string name="start_post_run_full_time">About 18 min</string>
+    <string name="start_post_run_short">After a run: quick version</string>
+    <string name="start_post_run_short_time">About 5 min</string>
+    <string name="start_progress">Just look at my progress</string>
+    <string name="start_choose_activity">Choose activity</string>
 </resources>
