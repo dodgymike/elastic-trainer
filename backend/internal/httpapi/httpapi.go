@@ -77,21 +77,25 @@ func WithRequestID(ctx context.Context, id string) context.Context {
 }
 
 type api struct {
-	log      *slog.Logger
-	services Services
-	routes   routeTable
+	log          *slog.Logger
+	services     Services
+	routes       routeTable
+	touchTimeout time.Duration // tests shorten it
 }
 
 // New returns the service handler. It writes one log line per request to log.
 func New(log *slog.Logger, services Services) http.Handler {
-	a := &api{log: log, services: services}
+	a := &api{log: log, services: services, touchTimeout: touchTimeout}
 	a.routes = routeTable{
 		"/v1/health": {http.MethodGet: health},
-		// Without an access token. POST /v1/auth/refresh and /v1/auth/logout go here.
-		"/v1/auth/nonce":  {http.MethodPost: a.nonce},
-		"/v1/auth/google": {http.MethodPost: a.signIn},
-		// Signed in. DELETE /v1/me goes here.
-		"/v1/results": {http.MethodPost: a.signedIn(a.upload)},
+		// Without an access token.
+		"/v1/auth/nonce":   {http.MethodPost: a.nonce},
+		"/v1/auth/google":  {http.MethodPost: a.signIn},
+		"/v1/auth/refresh": {http.MethodPost: a.refresh},
+		"/v1/auth/logout":  {http.MethodPost: a.logout},
+		// Signed in.
+		"/v1/me":      {http.MethodDelete: a.signedIn(a.deleteMe)},
+		"/v1/results": {http.MethodPost: a.signedIn(a.seen(a.upload))},
 	}
 	return a
 }

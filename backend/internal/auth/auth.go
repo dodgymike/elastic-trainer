@@ -56,6 +56,14 @@ func unavailable(reason string, cause error) error {
 	return &fault{ErrUnavailable, reason}
 }
 
+// SafeText is the text of this package's own error within err, without what wraps it. It holds no input.
+func SafeText(err error) (string, bool) {
+	if f, ok := errors.AsType[*fault](err); ok {
+		return f.Error(), true
+	}
+	return "", false
+}
+
 // sanitised passes our own faults through and replaces any other error.
 func sanitised(reason string, err error) error {
 	if f, ok := err.(*fault); ok {

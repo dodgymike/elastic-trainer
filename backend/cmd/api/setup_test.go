@@ -21,11 +21,11 @@ import (
 
 	"github.com/dodgymike/elastic-trainer/backend/internal/auth"
 	"github.com/dodgymike/elastic-trainer/backend/internal/httpapi"
-	"github.com/dodgymike/elastic-trainer/backend/internal/store"
+	"github.com/dodgymike/elastic-trainer/backend/internal/pgstore"
 )
 
 var settingNames = []string{
-	"TABLE_NAME", "SIGNING_KEY_ID", "MAC_KEY_ID", "ACCOUNT_MAC_KEY_ID", "GOOGLE_CLIENT_ID", "TOKEN_ISSUER", "TOKEN_AUDIENCE",
+	"DB_CLUSTER_ARN", "DB_SECRET_ARN", "DB_NAME", "SIGNING_KEY_ID", "MAC_KEY_ID", "ACCOUNT_MAC_KEY_ID", "GOOGLE_CLIENT_ID", "TOKEN_ISSUER", "TOKEN_AUDIENCE",
 }
 
 func environment(missing ...string) func(string) string {
@@ -60,7 +60,7 @@ func TestMissingSettingsAreNamedWithoutValues(t *testing.T) {
 	}
 	s, err := readSettings(environment())
 	want := settings{
-		"VALUE-of-TABLE_NAME", "VALUE-of-SIGNING_KEY_ID", "VALUE-of-MAC_KEY_ID", "VALUE-of-ACCOUNT_MAC_KEY_ID",
+		"VALUE-of-DB_CLUSTER_ARN", "VALUE-of-DB_SECRET_ARN", "VALUE-of-DB_NAME", "VALUE-of-SIGNING_KEY_ID", "VALUE-of-MAC_KEY_ID", "VALUE-of-ACCOUNT_MAC_KEY_ID",
 		"VALUE-of-GOOGLE_CLIENT_ID", "VALUE-of-TOKEN_ISSUER", "VALUE-of-TOKEN_AUDIENCE",
 	}
 	if err != nil || s != want {
@@ -71,7 +71,7 @@ func TestMissingSettingsAreNamedWithoutValues(t *testing.T) {
 // fakeAWS points the AWS clients at a local server, with made-up credentials and no ambient settings.
 func fakeAWS(t *testing.T, url string) {
 	for name, value := range map[string]string{
-		"AWS_ENDPOINT_URL_KMS": url, "AWS_ENDPOINT_URL_DYNAMODB": url, "AWS_REGION": "local",
+		"AWS_ENDPOINT_URL_KMS": url, "AWS_ENDPOINT_URL_RDS_DATA": url, "AWS_REGION": "local",
 		"AWS_ACCESS_KEY_ID": "fake", "AWS_SECRET_ACCESS_KEY": "fake", "AWS_SESSION_TOKEN": "", "AWS_PROFILE": "",
 		"AWS_CONFIG_FILE": "/dev/null", "AWS_SHARED_CREDENTIALS_FILE": "/dev/null",
 		"AWS_EC2_METADATA_DISABLED": "true", "AWS_IGNORE_CONFIGURED_ENDPOINT_URLS": "false",
@@ -102,7 +102,7 @@ func TestStartUpErrorFromKMSIsSafe(t *testing.T) {
 	}
 }
 
-// Every setting reaches its place. The fake KMS and DynamoDB are on loopback.
+// Every setting reaches its place. The fake KMS and Data API are on loopback.
 func TestSettingsReachTheirPlaces(t *testing.T) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -112,19 +112,26 @@ func TestSettingsReachTheirPlaces(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var asked []string // operation and the key or table named
+	var asked []string // operation and the key, or cluster, secret and database, named
 	aws := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, operation, _ := strings.Cut(r.Header.Get("X-Amz-Target"), ".")
-		var in struct{ KeyId, TableName string }
+		var in struct {
+			KeyId                            string
+			ResourceArn, SecretArn, Database string
+		}
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 			t.Error(err)
 		}
-		asked = append(asked, operation+" "+in.KeyId+in.TableName)
+		if r.URL.Path == "/Execute" { // the Data API
+			asked = append(asked, strings.Join([]string{"Execute", in.ResourceArn, in.SecretArn, in.Database}, " "))
+			_, _ = w.Write([]byte(`{"records":[]}`))
+			return
+		}
+		asked = append(asked, operation+" "+in.KeyId)
 		w.Header().Set("Content-Type", "application/x-amz-json-1.1")
 		_ = json.NewEncoder(w).Encode(map[string]map[string]any{
 			"GetPublicKey": {"KeyId": in.KeyId, "PublicKey": der, "KeySpec": "ECC_NIST_P256", "KeyUsage": "SIGN_VERIFY"},
 			"GenerateMac":  {"Mac": make([]byte, 32)},
-			"GetItem":      {}, // no such item
 		}[operation])
 	}))
 	defer aws.Close()
@@ -134,6 +141,10 @@ func TestSettingsReachTheirPlaces(t *testing.T) {
 
 	if h, err := setup(ctx, environment(), slog.New(slog.DiscardHandler)); err != nil || h == nil {
 		t.Fatalf("setup: %v", err)
+	}
+	// A paused database must not stop a start.
+	if slices.ContainsFunc(asked, func(a string) bool { return strings.HasPrefix(a, "Execute") }) {
+		t.Errorf("database asked at start-up: %q", asked)
 	}
 	asked = nil
 	log := slog.New(slog.DiscardHandler)
@@ -154,12 +165,12 @@ func TestSettingsReachTheirPlaces(t *testing.T) {
 	if _, err := c.AccountMAC.MAC(ctx, []byte("m")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.Store.GetUser(ctx, strings.Repeat("a", 32)); !errors.Is(err, store.ErrNotFound) {
+	if _, err := c.Store.GetUser(ctx, strings.Repeat("a", 32)); !errors.Is(err, pgstore.ErrNotFound) {
 		t.Fatal(err)
 	}
 	want := []string{
 		"GetPublicKey VALUE-of-SIGNING_KEY_ID", "GenerateMac VALUE-of-MAC_KEY_ID",
-		"GenerateMac VALUE-of-ACCOUNT_MAC_KEY_ID", "GetItem VALUE-of-TABLE_NAME",
+		"GenerateMac VALUE-of-ACCOUNT_MAC_KEY_ID", "Execute VALUE-of-DB_CLUSTER_ARN VALUE-of-DB_SECRET_ARN VALUE-of-DB_NAME",
 	}
 	if !slices.Equal(asked, want) {
 		t.Errorf("asked %q, want %q", asked, want)
@@ -206,16 +217,16 @@ func (signedInFakes) Verify(string) (auth.AccessClaims, error) {
 	return auth.AccessClaims{UserID: "u", FamilyID: "f", Generation: 1}, nil
 }
 
-func (signedInFakes) GetFamily(context.Context, string, string) (store.Family, error) {
-	return store.Family{Generation: 1, Used: true}, nil
+func (signedInFakes) GetFamily(context.Context, string, string) (pgstore.Family, error) {
+	return pgstore.Family{Generation: 1, Used: true}, nil
 }
 
-func (signedInFakes) GetUser(context.Context, string) (store.User, error) {
-	return store.User{ID: "u", Status: store.StatusActive}, nil
+func (signedInFakes) GetUser(context.Context, string) (pgstore.User, error) {
+	return pgstore.User{ID: "u"}, nil
 }
 
 func (signedInFakes) IncrementRate(context.Context, string) (int64, error) { return 1, nil }
-func (signedInFakes) TouchLastSeen(context.Context, store.User) error      { return nil }
+func (signedInFakes) TouchLastSeen(context.Context, pgstore.User) error    { return nil }
 
 func TestUploadThroughAdapter(t *testing.T) {
 	h := httpapi.New(slog.New(slog.DiscardHandler), httpapi.Services{
@@ -247,7 +258,7 @@ func TestUploadThroughAdapter(t *testing.T) {
 	}
 }
 
-// The fake sign-in and the in-memory keys must not be linked into the Lambda.
+// The fake sign-in, the in-memory keys, the local database drivers and DynamoDB must not be linked into the Lambda.
 func TestDependencies(t *testing.T) {
 	out, err := exec.Command("go", "list", "-deps", ".").Output()
 	if err != nil {
@@ -258,8 +269,10 @@ func TestDependencies(t *testing.T) {
 		t.Fatalf("unexpected list of %d packages", len(deps))
 	}
 	for _, dep := range deps {
-		if strings.Contains(dep, "localkeys") || strings.Contains(dep, "/cmd/local") {
-			t.Errorf("cmd/api depends on %s", dep)
+		for _, banned := range []string{"localkeys", "/cmd/local", "jackc/pgx", "/pgxdb", "/pgtest", "dynamodb", "/internal/store"} {
+			if strings.Contains(dep, banned) {
+				t.Errorf("cmd/api depends on %s", dep)
+			}
 		}
 	}
 }

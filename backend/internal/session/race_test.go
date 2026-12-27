@@ -48,18 +48,22 @@ func TestTwoRefreshesOfOneToken(t *testing.T) {
 		if at.name == "other after advance" {
 			continue // the first has already won
 		}
-		for name, use := range map[string]func(user, id string, next auth.Session){
-			"marked":    func(u, id string, _ auth.Session) { w.use(u, id, 2) },
-			"refreshed": func(_, _ string, next auth.Session) { w.refresh(next.RefreshToken, nil) },
+		for name, c := range map[string]struct {
+			use  func(user, id string, next auth.Session)
+			gen  int64 // of the family when it is revoked
+			used bool
+		}{
+			"marked":    {func(u, id string, _ auth.Session) { w.use(u, id, 2) }, 2, true},
+			"refreshed": {func(_, _ string, next auth.Session) { w.refresh(next.RefreshToken, nil) }, 3, false},
 		} {
 			t.Run(at.name+", new pair "+name, func(t *testing.T) {
 				w.t = t
 				user, id := w.family(1, false)
 				token := w.token(user, id, 1)
 				w.run(token, ErrSignedOut, func(h *hooked) {
-					at.set(h, func() { use(user, id, w.refresh(token, nil)) })
+					at.set(h, func() { c.use(user, id, w.refresh(token, nil)) })
 				})
-				w.check(user, id, stored{})
+				w.check(user, id, revoked(w.fam(c.gen, c.used)))
 			})
 		}
 	}
@@ -73,7 +77,7 @@ func TestRefreshAgainstFirstUse(t *testing.T) {
 		w.run(w.token(user, id, 1), ErrSignedOut, func(h *hooked) {
 			h.before["GetFamily"] = func() { w.use(user, id, 2) }
 		})
-		w.check(user, id, stored{})
+		w.check(user, id, revoked(w.fam(2, true)))
 	})
 	t.Run("use after the read repeats once", func(t *testing.T) {
 		w.t = t
@@ -84,6 +88,7 @@ func TestRefreshAgainstFirstUse(t *testing.T) {
 		w.pair(got, user, id, 2)
 		w.check(user, id, w.fam(2, true))
 		w.refresh(w.token(user, id, 1), ErrSignedOut)
+		w.check(user, id, revoked(w.fam(2, true)))
 	})
 	t.Run("new pair refreshed after the read", func(t *testing.T) {
 		w.t = t
@@ -118,7 +123,7 @@ func TestRefreshAgainstFirstUse(t *testing.T) {
 			w.run(w.token(user, id, 3), ErrSignedOut, func(h *hooked) {
 				h.before[point] = func() { w.refresh(w.token(user, id, 1), ErrSignedOut) }
 			})
-			w.check(user, id, stored{})
+			w.check(user, id, revoked(w.fam(3, false)))
 		})
 	}
 	t.Run("family advances before reuse revokes it", func(t *testing.T) {
@@ -127,7 +132,7 @@ func TestRefreshAgainstFirstUse(t *testing.T) {
 		w.run(w.token(user, id, 1), ErrSignedOut, func(h *hooked) {
 			h.before["RevokeFamily"] = func() { w.refresh(w.token(user, id, 3), nil) }
 		})
-		w.check(user, id, stored{})
+		w.check(user, id, revoked(w.fam(4, false)))
 	})
 }
 
@@ -138,13 +143,14 @@ func TestRefreshAgainstLogout(t *testing.T) {
 		after      bool
 		token      int64
 		want       error
+		left       int64 // generation of the revoked family
 	}{
-		{"before the read", "GetFamily", false, 3, ErrSignedOut},
-		{"between read and advance", "AdvanceFamily", false, 3, ErrSignedOut},
-		{"after the advance", "AdvanceFamily", true, 3, nil},
-		{"repeat, before the read", "GetFamily", false, 2, ErrSignedOut},
-		{"repeat, after the read", "GetFamily", true, 2, nil},
-		{"reuse, before the revoke", "RevokeFamily", false, 1, ErrSignedOut},
+		{"before the read", "GetFamily", false, 3, ErrSignedOut, 3},
+		{"between read and advance", "AdvanceFamily", false, 3, ErrSignedOut, 3},
+		{"after the advance", "AdvanceFamily", true, 3, nil, 4},
+		{"repeat, before the read", "GetFamily", false, 2, ErrSignedOut, 3},
+		{"repeat, after the read", "GetFamily", true, 2, nil, 3},
+		{"reuse, before the revoke", "RevokeFamily", false, 1, ErrSignedOut, 3},
 	} {
 		t.Run("logout "+c.name, func(t *testing.T) {
 			w.t = t
@@ -156,7 +162,7 @@ func TestRefreshAgainstLogout(t *testing.T) {
 				}
 				m[c.call] = func() { w.logout(w.token(user, id, 3)) }
 			})
-			w.check(user, id, stored{})
+			w.check(user, id, revoked(w.fam(c.left, false)))
 			if c.want == nil { // the pair is dead on arrival
 				w.refresh(got.RefreshToken, ErrSignedOut)
 			}
@@ -168,13 +174,13 @@ func TestRefreshAgainstLogout(t *testing.T) {
 			w.t = t
 			user, id := w.family(3, false)
 			h := hook(w.db)
-			m, want := h.before, error(nil)
+			m, want, left := h.before, error(nil), int64(4)
 			if after {
-				m, want = h.after, ErrSignedOut
+				m, want, left = h.after, ErrSignedOut, 3
 			}
 			m["RevokeFamily"] = func() { w.refresh(w.token(user, id, 3), want) }
 			is(t, w.service(h).Logout(context.Background(), w.token(user, id, 3)), nil)
-			w.check(user, id, stored{})
+			w.check(user, id, revoked(w.fam(left, false)))
 		})
 	}
 }

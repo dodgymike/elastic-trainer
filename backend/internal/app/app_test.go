@@ -22,7 +22,7 @@ import (
 	"github.com/dodgymike/elastic-trainer/backend/internal/auth"
 	"github.com/dodgymike/elastic-trainer/backend/internal/auth/localkeys"
 	"github.com/dodgymike/elastic-trainer/backend/internal/httpapi"
-	"github.com/dodgymike/elastic-trainer/backend/internal/store"
+	"github.com/dodgymike/elastic-trainer/backend/internal/pgstore"
 )
 
 func must[T any](v T, err error) T {
@@ -55,7 +55,7 @@ func (g issuer) token(nonce string) string {
 }
 
 // signInHandler is the real sign-in route, adapter and auth service over db.
-func signInHandler(t *testing.T) (handler func(db signInStore) http.Handler, token func() string) {
+func signInHandler(t *testing.T) (handler func(db Store) http.Handler, token func() string) {
 	t.Helper()
 	g := issuer{must(rsa.GenerateKey(rand.Reader, 2048))}
 	keys := must(auth.NewMACKeys(must(localkeys.NewMAC())))
@@ -63,8 +63,8 @@ func signInHandler(t *testing.T) (handler func(db signInStore) http.Handler, tok
 	google := must(auth.NewGoogleVerifier("client", g, time.Now))
 	access := must(auth.NewAccessTokenIssuer(must(localkeys.NewSigner()), "i", "a", time.Now))
 	account := must(localkeys.NewMAC())
-	handler = func(db signInStore) http.Handler {
-		return httpapi.New(slog.New(slog.DiscardHandler), httpapi.Services{SignIn: &signer{db, func(s auth.Store) (*auth.SignInService, error) {
+	handler = func(db Store) http.Handler {
+		return httpapi.New(slog.New(slog.DiscardHandler), httpapi.Services{Accounts: db, SignIn: &signer{db, func(s auth.Store) (*auth.SignInService, error) {
 			return auth.NewSignInService(google, nonces, access, keys, account, s, time.Now, nil)
 		}}})
 	}
@@ -100,18 +100,17 @@ func TestSignInVerdicts(t *testing.T) {
 		status int
 		body   string
 	}{
-		{"deleting at find", &fakeDB{findErr: store.ErrUserDeleting}, 401, gone},
-		{"deleting at create", &fakeDB{createErr: store.ErrUserDeleting}, 401, gone},
-		{"profile missing at create", &fakeDB{createErr: store.ErrNotFound}, 401, unauthorized},
-		{"deleting at touch", &fakeDB{touchErr: store.ErrUserDeleting}, 401, gone},
-		{"profile missing at touch", &fakeDB{touchErr: store.ErrNotFound}, 401, unauthorized},
-		{"touch fails", &fakeDB{touchErr: store.ErrBusy}, 503, unavailable},
-		{"neither active nor deleting", &fakeDB{createErr: store.ErrUserNotActive}, 401, unauthorized},
-		{"nonce used", &fakeDB{consumeErr: store.ErrConditionLost}, 401, unauthorized},
-		{"nonce expired meanwhile", &fakeDB{consumeErr: store.ErrInvalid}, 401, unauthorized},
-		{"nonce store busy", &fakeDB{consumeErr: store.ErrBusy}, 503, unavailable},
+		{"deleted before create", &fakeDB{createErr: pgstore.ErrNotFound, deleted: true}, 401, unauthorized},
+		{"profile missing at create", &fakeDB{createErr: pgstore.ErrNotFound}, 401, unauthorized},
+		{"record unreadable", &fakeDB{createErr: pgstore.ErrNotFound, deletedErr: pgstore.ErrBusy}, 401, unauthorized},
+		// Only CreateFamily's not found is a vanished user; sign-in never reads the deletion record.
+		{"find not found", &fakeDB{findErr: pgstore.ErrNotFound, deleted: true}, 503, unavailable},
+		{"create condition lost", &fakeDB{createErr: pgstore.ErrConditionLost, deleted: true}, 503, unavailable},
+		{"nonce used", &fakeDB{consumeErr: pgstore.ErrConditionLost}, 401, unauthorized},
+		{"nonce expired meanwhile", &fakeDB{consumeErr: pgstore.ErrInvalid}, 401, unauthorized},
+		{"nonce store busy", &fakeDB{consumeErr: pgstore.ErrBusy}, 503, unavailable},
 		{"find fails", &fakeDB{findErr: errStore}, 503, unavailable},
-		{"create busy", &fakeDB{createErr: store.ErrBusy}, 503, unavailable},
+		{"create busy", &fakeDB{createErr: pgstore.ErrBusy}, 503, unavailable},
 	}
 	for _, tc := range cases {
 		if status, body := signIn(handler(tc.db), token()); status != tc.status || body != tc.body {
@@ -127,35 +126,38 @@ func TestSignInVerdicts(t *testing.T) {
 	}
 }
 
-// deletingOnce is deleting for one account key lookup and has a missing profile for the rest.
-type deletingOnce struct {
+// mixedSignIns loses one user before their family is made, and is busy for the next, in turn.
+type mixedSignIns struct {
 	fakeDB
 	mu    sync.Mutex
 	finds int
 }
 
-func (d *deletingOnce) FindOrCreateUser(context.Context, string) (store.User, error) {
+func (d *mixedSignIns) FindOrCreateUser(context.Context, string) (pgstore.User, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.finds++
 	if d.finds%2 == 0 {
-		return store.User{}, store.ErrUserDeleting
+		return pgstore.User{ID: "vanished-user"}, nil
 	}
-	return store.User{ID: "u"}, nil
+	return pgstore.User{ID: "busy-user"}, nil
 }
 
-func (d *deletingOnce) ConsumeNonce(context.Context, store.NonceHash, time.Time) error { return nil }
+func (d *mixedSignIns) ConsumeNonce(context.Context, pgstore.NonceHash, time.Time) error {
+	return nil
+}
 
-func (d *deletingOnce) TouchLastSeen(context.Context, store.User) error { return nil }
-
-func (d *deletingOnce) CreateFamily(context.Context, string, string, time.Time) (store.Family, error) {
-	return store.Family{}, store.ErrNotFound
+func (d *mixedSignIns) CreateFamily(_ context.Context, userID, _ string, _ time.Time) (pgstore.Family, error) {
+	if userID == "vanished-user" {
+		return pgstore.Family{}, pgstore.ErrNotFound
+	}
+	return pgstore.Family{}, pgstore.ErrBusy
 }
 
 // One request's store error must never decide another's reply.
 func TestSignInErrorsAreNotShared(t *testing.T) {
 	handler, token := signInHandler(t)
-	h := handler(&deletingOnce{})
+	h := handler(&mixedSignIns{fakeDB: fakeDB{deleted: true}})
 	const n = 20
 	tokens, bodies := make([]string, n), make([]string, n)
 	for i := range tokens {
@@ -170,33 +172,25 @@ func TestSignInErrorsAreNotShared(t *testing.T) {
 	for _, b := range bodies {
 		counts[b]++
 	}
-	if counts[gone] != n/2 || counts[unauthorized] != n/2 {
+	if counts[unauthorized] != n/2 || counts[unavailable] != n/2 {
 		t.Errorf("replies %v", counts)
 	}
 }
 
-type deletions bool
-
-func (d deletions) IsDeleted(context.Context, string) (bool, error) { return bool(d), nil }
-
 // emptyDB has neither the family nor the profile.
 type emptyDB struct{ fakeDB }
 
-func (*emptyDB) GetFamily(context.Context, string, string) (store.Family, error) {
-	return store.Family{}, store.ErrNotFound
+func (*emptyDB) GetFamily(context.Context, string, string) (pgstore.Family, error) {
+	return pgstore.Family{}, pgstore.ErrNotFound
 }
 
-func (*emptyDB) GetUser(context.Context, string) (store.User, error) {
-	return store.User{}, store.ErrNotFound
-}
-
-func TestNewPassesTheDeletionCheckerOn(t *testing.T) {
+func TestNewAsksTheStoreForDeletionRecords(t *testing.T) {
 	for _, tc := range []struct {
-		deleted deletions
+		deleted bool
 		body    string
 	}{{true, gone}, {false, unauthorized}} {
 		c := config()
-		c.Store, c.Deletions = &emptyDB{}, tc.deleted
+		c.Store = &emptyDB{fakeDB{deleted: tc.deleted}}
 		h := must(New(c))
 		issuer := must(auth.NewAccessTokenIssuer(c.Signer, c.Issuer, c.Audience, c.Clock))
 		token, _, err := issuer.Mint(context.Background(), strings.Repeat("a", 32), strings.Repeat("b", 32), 1)
@@ -220,7 +214,7 @@ func config() Config {
 		Log: slog.New(slog.DiscardHandler), Store: &fakeDB{},
 		Signer: must(localkeys.NewSigner()), MAC: mac, AccountMAC: must(localkeys.NewMAC()),
 		GoogleClientID: "client", Issuer: "i", Audience: "a", Transport: issuer{},
-		Clock: time.Now, Deletions: deletions(false),
+		Clock: time.Now,
 	}
 }
 
@@ -234,7 +228,7 @@ func TestNewRequiresEverySetting(t *testing.T) {
 		"MAC":    func(c *Config) { c.MAC = nil }, "AccountMAC": func(c *Config) { c.AccountMAC = nil },
 		"GoogleClientID": func(c *Config) { c.GoogleClientID = "" }, "Issuer": func(c *Config) { c.Issuer = "" },
 		"Audience": func(c *Config) { c.Audience = "" }, "Transport": func(c *Config) { c.Transport = nil },
-		"Clock": func(c *Config) { c.Clock = nil }, "Deletions": func(c *Config) { c.Deletions = nil },
+		"Clock": func(c *Config) { c.Clock = nil },
 	} {
 		c := config()
 		clear(&c)
@@ -248,11 +242,5 @@ func TestNewRequiresEverySetting(t *testing.T) {
 				t.Errorf("missing %s: accepted", name)
 			}
 		}()
-	}
-}
-
-func TestNoDeletionRecords(t *testing.T) {
-	if deleted, err := (NoDeletionRecords{}).IsDeleted(context.Background(), "u"); deleted || err != nil {
-		t.Errorf("%t, %v", deleted, err)
 	}
 }

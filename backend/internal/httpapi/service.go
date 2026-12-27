@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"github.com/dodgymike/elastic-trainer/backend/internal/auth"
+	"github.com/dodgymike/elastic-trainer/backend/internal/pgstore"
 	"github.com/dodgymike/elastic-trainer/backend/internal/results"
-	"github.com/dodgymike/elastic-trainer/backend/internal/store"
 )
 
 // NonceIssuer is implemented by *auth.Nonces.
@@ -17,7 +17,7 @@ type NonceIssuer interface {
 }
 
 // SignerIn is implemented by the service's sign-in adapter. Its errors match auth's sentinels and, where
-// the store caused them, the store's.
+// the store caused them, the store's. No sign-in error is answered with account_gone.
 type SignerIn interface {
 	SignIn(ctx context.Context, idToken string) (auth.Session, error)
 }
@@ -27,29 +27,33 @@ type TokenVerifier interface {
 	Verify(token string) (auth.AccessClaims, error)
 }
 
-// AccountStore is what signed-in requests need of *store.Store.
+// AccountStore is what signed-in requests need of *pgstore.Store.
 type AccountStore interface {
-	GetFamily(ctx context.Context, userID, familyID string) (store.Family, error)
+	GetFamily(ctx context.Context, userID, familyID string) (pgstore.Family, error)
 	MarkFamilyUsed(ctx context.Context, userID, familyID string, generation int64) error
-	GetUser(ctx context.Context, userID string) (store.User, error)
+	GetUser(ctx context.Context, userID string) (pgstore.User, error)
 	IncrementRate(ctx context.Context, userID string) (int64, error)
-	TouchLastSeen(ctx context.Context, u store.User) error
+	TouchLastSeen(ctx context.Context, u pgstore.User) error
+	// IsDeleted reports whether there is a deletion record for the user.
+	IsDeleted(ctx context.Context, userID string) (bool, error)
+	DeleteUser(ctx context.Context, userID string) error
 }
 
-// DeletionChecker reports whether there is a deletion record for a user.
-type DeletionChecker interface {
-	IsDeleted(ctx context.Context, userID string) (bool, error)
+// Sessions is implemented by *session.Service.
+type Sessions interface {
+	Refresh(ctx context.Context, refreshToken string) (auth.Session, error)
+	Logout(ctx context.Context, refreshToken string) error
 }
 
 // Services is what the routes use. Every field is required by the routes that need it.
 type Services struct {
-	Nonces    NonceIssuer
-	SignIn    SignerIn
-	Tokens    TokenVerifier
-	Accounts  AccountStore
-	Deletions DeletionChecker
-	Results   results.Store // reports a user that is not active as results.ErrUserNotActive
-	Clock     func() time.Time
+	Nonces   NonceIssuer
+	SignIn   SignerIn
+	Tokens   TokenVerifier
+	Sessions Sessions
+	Accounts AccountStore
+	Results  results.Store // reports a user that does not exist as results.ErrUserNotActive
+	Clock    func() time.Time
 }
 
 type nonceReply struct {
@@ -86,9 +90,51 @@ func (a *api) signIn(r *http.Request) (response, error) {
 	if err != nil {
 		return response{}, signInRefusal(err)
 	}
+	return sessionResponse(s), nil
+}
+
+func sessionResponse(s auth.Session) response {
 	return response{http.StatusOK, sessionReply{
 		s.AccessToken, int64(s.AccessTokenLifetime / time.Second), s.RefreshToken, s.UserID,
-	}}, nil
+	}}
+}
+
+type refreshRequest struct {
+	RefreshToken string `json:"refreshToken"`
+}
+
+func (a *api) refresh(r *http.Request) (response, error) {
+	in, err := readJSON[refreshRequest](r)
+	if err != nil {
+		return response{}, err
+	}
+	s, err := a.services.Sessions.Refresh(r.Context(), in.RefreshToken)
+	if err != nil {
+		return response{}, refreshRefusal(err)
+	}
+	// The token has moved on, so the pair must reach the phone whatever this does.
+	a.touch(r.Context(), pgstore.User{ID: s.UserID}, false)
+	return sessionResponse(s), nil
+}
+
+func (a *api) logout(r *http.Request) (response, error) {
+	in, err := readJSON[refreshRequest](r)
+	if err != nil {
+		return response{}, err
+	}
+	if err := a.services.Sessions.Logout(r.Context(), in.RefreshToken); err != nil {
+		return response{}, unavailable(err)
+	}
+	return response{status: http.StatusNoContent}, nil
+}
+
+// deleteMe ignores any request body.
+func (a *api) deleteMe(r *http.Request, user pgstore.User) (response, error) {
+	// Not found: another request has just deleted it.
+	if err := a.services.Accounts.DeleteUser(r.Context(), user.ID); err != nil && !errors.Is(err, pgstore.ErrNotFound) {
+		return response{}, unavailable(err)
+	}
+	return response{status: http.StatusNoContent}, nil
 }
 
 // recordingStore keeps one request's store error, which results.Upload drops.
@@ -105,7 +151,7 @@ func (s *recordingStore) PutNew(ctx context.Context, userID string, receivedAt t
 	return existing, err
 }
 
-func (a *api) upload(r *http.Request, user store.User) (response, error) {
+func (a *api) upload(r *http.Request, user pgstore.User) (response, error) {
 	body, err := readBody(r)
 	if errors.Is(err, errInvalidBody) {
 		return response{}, errMalformedJSON

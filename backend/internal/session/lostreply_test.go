@@ -16,13 +16,13 @@ func (w *world) afterLostReply(user, id, token string, got auth.Session, err err
 		is(w.t, err, ErrUnavailable, got)
 		if next == 0 {
 			w.refresh(token, ErrSignedOut)
-			w.check(user, id, stored{})
+			w.check(user, id, revoked(w.fam(3, false)))
 			return
 		}
 		got = w.refresh(token, nil) // the client's retry
 	case next == 0:
 		is(w.t, err, ErrSignedOut, got)
-		w.check(user, id, stored{})
+		w.check(user, id, revoked(w.fam(3, false)))
 		return
 	default:
 		is(w.t, err, nil)
@@ -89,7 +89,7 @@ func TestLostReply(t *testing.T) {
 				t.Fatal("no write was made")
 			}
 			w.logout(token)
-			w.check(user, id, stored{})
+			w.check(user, id, revoked(w.fam(3, false)))
 		})
 	}
 }
@@ -119,7 +119,7 @@ func TestUnknownOutcome(t *testing.T) {
 		h := hook(w.db)
 		h.lose["RevokeFamily"] = errors.New("reply lost")
 		is(t, w.service(h).Logout(context.Background(), token), ErrUnavailable)
-		w.check(user, id, stored{})
+		w.check(user, id, revoked(w.fam(3, false)))
 		w.logout(token)
 	})
 }

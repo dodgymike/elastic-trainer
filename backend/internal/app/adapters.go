@@ -7,16 +7,15 @@ import (
 	"time"
 
 	"github.com/dodgymike/elastic-trainer/backend/internal/auth"
+	"github.com/dodgymike/elastic-trainer/backend/internal/pgstore"
 	"github.com/dodgymike/elastic-trainer/backend/internal/results"
-	"github.com/dodgymike/elastic-trainer/backend/internal/store"
 )
 
-// signInStore is what sign-in needs of *store.Store.
+// signInStore is what sign-in needs of *pgstore.Store.
 type signInStore interface {
-	ConsumeNonce(ctx context.Context, hash store.NonceHash, expiresAt time.Time) error
-	FindOrCreateUser(ctx context.Context, googleKey string) (store.User, error)
-	CreateFamily(ctx context.Context, userID, familyID string, expiresAt time.Time) (store.Family, error)
-	TouchLastSeen(ctx context.Context, u store.User) error
+	ConsumeNonce(ctx context.Context, hash pgstore.NonceHash, expiresAt time.Time) error
+	FindOrCreateUser(ctx context.Context, googleKey string) (pgstore.User, error)
+	CreateFamily(ctx context.Context, userID, familyID string, expiresAt time.Time) (pgstore.Family, error)
 }
 
 // authStore is an auth.Store for one sign-in. It keeps the store's error, which auth drops.
@@ -27,31 +26,24 @@ type authStore struct {
 
 func (s *authStore) UseNonce(ctx context.Context, nonceHash string, expiresAt time.Time) error {
 	raw, err := hex.DecodeString(nonceHash)
-	var hash store.NonceHash
+	var hash pgstore.NonceHash
 	if err != nil || len(raw) != len(hash) {
 		return errors.New("app: malformed nonce hash")
 	}
 	copy(hash[:], raw)
 	s.err = s.db.ConsumeNonce(ctx, hash, expiresAt)
 	// ErrInvalid: the nonce expired after auth checked it, so the token is refused.
-	if errors.Is(s.err, store.ErrConditionLost) || errors.Is(s.err, store.ErrInvalid) {
+	if errors.Is(s.err, pgstore.ErrConditionLost) || errors.Is(s.err, pgstore.ErrInvalid) {
 		return auth.ErrNonceUsed
 	}
 	return s.err
 }
 
-// FindOrCreateUser ignores auth's new id and time: the store makes its own.
+// FindOrCreateUser ignores auth's new id and time: the store makes its own, and records the user as seen.
 func (s *authStore) FindOrCreateUser(ctx context.Context, googleKey, _ string, _ time.Time) (string, error) {
 	user, err := s.db.FindOrCreateUser(ctx, googleKey)
-	// Signing in is using the account. This may be the only write for months, so a failure is not ignored.
-	if err == nil {
-		err = s.db.TouchLastSeen(ctx, user)
-	}
 	s.err = err
-	switch {
-	case errors.Is(err, store.ErrUserDeleting), errors.Is(err, store.ErrNotFound), errors.Is(err, store.ErrUserNotActive):
-		return "", auth.ErrAccountUnavailable
-	case err != nil:
+	if err != nil {
 		return "", err
 	}
 	return user.ID, nil
@@ -59,8 +51,8 @@ func (s *authStore) FindOrCreateUser(ctx context.Context, googleKey, _ string, _
 
 func (s *authStore) CreateFamily(ctx context.Context, f auth.Family) error {
 	_, s.err = s.db.CreateFamily(ctx, f.UserID, f.FamilyID, f.ExpiresAt)
-	if errors.Is(s.err, store.ErrUserDeleting) || errors.Is(s.err, store.ErrNotFound) ||
-		errors.Is(s.err, store.ErrUserNotActive) {
+	// The account was deleted since it was found: an ordinary refusal, and the app signs in again.
+	if errors.Is(s.err, pgstore.ErrNotFound) {
 		return auth.ErrAccountUnavailable
 	}
 	return s.err
@@ -91,29 +83,29 @@ type signInError struct{ auth, store error }
 func (e *signInError) Error() string   { return e.auth.Error() }
 func (e *signInError) Unwrap() []error { return []error{e.auth, e.store} }
 
-// resultWriter is what uploads need of *store.Store.
+// resultWriter is what uploads need of *pgstore.Store.
 type resultWriter interface {
-	PutNew(ctx context.Context, userID string, receivedAt time.Time, batch []store.Result) ([]string, error)
+	PutNew(ctx context.Context, userID string, receivedAt time.Time, batch []pgstore.Result) ([]string, error)
 }
 
 // resultStore is a results.Store.
 type resultStore struct{ db resultWriter }
 
 func (s resultStore) PutNew(ctx context.Context, userID string, receivedAt time.Time, batch []results.Result) ([]string, error) {
-	converted := make([]store.Result, len(batch))
+	converted := make([]pgstore.Result, len(batch))
 	for i, r := range batch {
-		exercises := make([]store.Exercise, len(r.Exercises))
+		exercises := make([]pgstore.Exercise, len(r.Exercises))
 		for j, e := range r.Exercises {
-			exercises[j] = store.Exercise(e)
+			exercises[j] = pgstore.Exercise(e)
 		}
-		converted[i] = store.Result{
+		converted[i] = pgstore.Result{
 			ResultID: r.ResultID, SessionID: r.SessionID, ProgrammeID: r.ProgrammeID,
 			StartedAtEpochMs: r.StartedAtEpochMs, FinishedAtEpochMs: r.FinishedAtEpochMs,
 			ActiveSeconds: r.ActiveSeconds, Completed: r.Completed, Exercises: exercises,
 		}
 	}
 	existing, err := s.db.PutNew(ctx, userID, receivedAt, converted)
-	if errors.Is(err, store.ErrUserNotActive) {
+	if errors.Is(err, pgstore.ErrUserNotActive) {
 		return nil, results.ErrUserNotActive
 	}
 	return existing, err

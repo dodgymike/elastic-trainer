@@ -3,11 +3,13 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/base64"
 	"encoding/json/v2"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"slices"
 	"strings"
@@ -19,27 +21,42 @@ func TestRefusesNonLoopback(t *testing.T) {
 	// Already cancelled: an accepted address would return at once instead of serving.
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	db := fakeDatabase(t)
 	for _, addr := range []string{"0.0.0.0:0", ":0", "[::]:0", "192.0.2.1:0", "localhost:0", "example.invalid:0"} {
-		err := run(ctx, []string{"-addr", addr, "-dynamodb", db}, io.Discard)
+		err := run(ctx, []string{"-addr", addr, "-database", noDatabase}, io.Discard)
 		if err == nil || !strings.HasPrefix(err.Error(), "-addr:") {
 			t.Errorf("-addr %s: %v", addr, err)
 		}
 	}
-	for _, endpoint := range []string{
-		"", "https://127.0.0.1:8000", "http://192.0.2.1:8000", "http://localhost:8000", "http://0.0.0.0:8000",
-		"http://127.0.0.1.example.invalid", "127.0.0.1:8000", "https://dynamodb.eu-west-1.amazonaws.com",
+	const planted = "MARKER-planted"
+	for _, url := range []string{
+		"", "postgres://app:" + planted + "@192.0.2.1/db", "postgres://app:" + planted + "@example.invalid/db",
+		"postgres://app:" + planted + "@0.0.0.0/db", "postgres://app:" + planted + "@127.0.0.1.example.invalid/db",
+		"postgres://app:" + planted + "@127.0.0.1,192.0.2.1/db", "host=192.0.2.1 password=" + planted,
+		"postgres://app:" + planted + "@127.0.0.1:port/db",
 	} {
-		var out bytes.Buffer
-		err := run(ctx, []string{"-addr", "127.0.0.1:0", "-dynamodb", endpoint}, &out)
-		if err == nil || !strings.HasPrefix(err.Error(), "-dynamodb") || out.Len() != 0 {
-			t.Errorf("-dynamodb %q: %v %s", endpoint, err, &out)
+		for flag, args := range map[string][]string{
+			"-database": {"-database", url},
+			"-owner":    {"-database", noDatabase, "-owner", url},
+		} {
+			if flag == "-owner" && url == "" {
+				continue // no owner is allowed
+			}
+			var out bytes.Buffer
+			err := run(ctx, append([]string{"-addr", "127.0.0.1:0"}, args...), &out)
+			if err == nil || !strings.HasPrefix(err.Error(), flag) || strings.Contains(err.Error(), "MARKER") || out.Len() != 0 {
+				t.Errorf("%s %q: %v %s", flag, url, err, &out)
+			}
 		}
 	}
 }
 
 func TestHostCheck(t *testing.T) {
-	svc, err := newService(t.Context(), fakeDatabase(t), "t", time.Now, io.Discard)
+	pool, err := openDatabase(t.Context(), noDatabase, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	svc, err := newService(pool, time.Now, io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,18 +186,57 @@ func familyID(t *testing.T, access string) string {
 	return claims.Fam
 }
 
-func TestCreatesAndReusesTheTable(t *testing.T) {
-	l := newLocal(t) // creates it
+// -owner applies the schema, and applying it again keeps what is stored.
+func TestMigratesAndReusesTheDatabase(t *testing.T) {
+	db, flags := unmigratedStorage(t)
+	serveOnce := func() {
+		t.Helper()
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		out, done := make(lines, 16), make(chan error, 1)
+		go func() { done <- run(ctx, append([]string{"-addr", "127.0.0.1:0"}, flags...), out) }()
+		select {
+		case line := <-out:
+			listeningAddr(t, line)
+		case err := <-done:
+			t.Fatalf("run returned %v", err)
+		}
+		cancel()
+		if err := next(t, done); err != nil {
+			t.Fatal(err)
+		}
+	}
+	serveOnce()
+	l := &local{t: t, now: time.Now()}
+	svc, err := db.connect(func() time.Time { return l.now }, &l.logs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.svc = svc
 	l.signIn("alice")
-	before := len(l.storage.contents())
-	if before == 0 {
+	before := db.contents()
+	if len(before) == 0 {
 		t.Fatal("nothing stored")
 	}
-	if _, err := l.storage.connect(time.Now, io.Discard); err != nil {
-		t.Fatalf("existing table: %v", err)
+	serveOnce()
+	if after := db.contents(); !slices.Equal(after, before) {
+		t.Errorf("%d rows, then %d", len(before), len(after))
 	}
-	if after := len(l.storage.contents()); after != before {
-		t.Errorf("%d items, then %d", before, after)
+}
+
+// A schema failure may be the fault of either login, so it names neither flag.
+func TestSchemaErrorBlamesNoFlag(t *testing.T) {
+	_, flags := unmigratedStorage(t)
+	// A login made up for this run, so that the server cannot have it.
+	login, err := url.Parse(noDatabase)
+	if err != nil {
+		t.Fatal(err)
+	}
+	login.User = url.User("missing_" + strings.ToLower(rand.Text()))
+	flags[1] = login.String()
+	_, err = openDatabase(t.Context(), flags[1], flags[3])
+	if err == nil || !strings.HasPrefix(err.Error(), "applying the schema: ") {
+		t.Errorf("error %v", err)
 	}
 }
 
@@ -239,7 +295,10 @@ func TestEndToEnd(t *testing.T) {
 	if !slices.Equal(first["accepted"].([]any), ids) || len(first["duplicate"].([]any)) != 0 || len(first["rejected"].([]any)) != 0 {
 		t.Errorf("first upload %v", first)
 	}
+	// A second later: the store takes a same-second, identical upload for its own earlier write.
+	l.now = l.now.Add(time.Second)
 	again := upload(alice.access, 200, "")
+	l.now = l.now.Add(-time.Second)
 	if !slices.Equal(again["duplicate"].([]any), ids) || len(again["accepted"].([]any)) != 0 || len(again["rejected"].([]any)) != 0 {
 		t.Errorf("second upload %v", again)
 	}
@@ -262,15 +321,14 @@ func TestEndToEnd(t *testing.T) {
 	l.storage.revokeFamily(bob.userID, familyID(t, bob.access))
 	upload(bob.access, 401, "unauthorized")
 
-	// Deleting user, with a family and then without.
+	// Deleted user. Signing in again makes a new one.
 	carol := l.signIn("carol")
-	l.storage.markDeleting(carol.userID)
+	l.storage.deleteUser(carol.userID)
 	upload(carol.access, 401, "account_gone")
-	nonce := l.nonce()
-	made := l.want(localGoogleRoute, "", `{"nonce":"`+nonce+`","account":"carol"}`, 200, "")
-	carolAgain := made["idToken"].(string)
-	l.want("/v1/auth/google", "", idTokenBody(carolAgain), 401, "account_gone")
-	l.storage.revokeFamily(carol.userID, familyID(t, carol.access))
+	back := l.signIn("carol")
+	if back.userID == carol.userID {
+		t.Error("the deleted user came back")
+	}
 	upload(carol.access, 401, "account_gone")
 
 	// Rate limit: 60 requests in the minute, then 429 until the next one.
@@ -325,7 +383,7 @@ func TestEndToEnd(t *testing.T) {
 	}
 	for _, token := range []string{
 		alice.idToken, alice.access, alice.refresh, bob.idToken, bob.access, bob.refresh,
-		carol.idToken, carol.access, carol.refresh, carolAgain, dave.idToken, dave.access, dave.refresh, wrongToken,
+		carol.idToken, carol.access, carol.refresh, back.idToken, back.access, back.refresh, dave.idToken, dave.access, dave.refresh, wrongToken,
 	} {
 		secret = append(secret, token)
 		// A part of a token is a leak too. Shorter parts are versions, counters and our own 32-digit ids.
@@ -335,6 +393,8 @@ func TestEndToEnd(t *testing.T) {
 			}
 		}
 	}
+	// Fails the test at its end if the database's server logged one of these.
+	l.storage.env.Marker(secret...)
 	for _, s := range secret {
 		if strings.Contains(stored, s) {
 			t.Errorf("storage holds %.40q", s)
@@ -347,14 +407,16 @@ func TestEndToEnd(t *testing.T) {
 		t.Errorf("written outside the log: %.300q", got)
 	}
 	// Never in the logs: nonces, request content and user ids.
-	private := []string{alice.nonce, carol.nonce, nonce, "MARKER", "side-plank", "quick-test", "squat",
-		alice.userID, bob.userID, carol.userID, dave.userID, familyID(t, alice.access)}
+	private := []string{alice.nonce, carol.nonce, back.nonce, "MARKER", "side-plank", "quick-test", "squat",
+		alice.userID, bob.userID, carol.userID, back.userID, dave.userID, familyID(t, alice.access)}
 	for _, id := range ids {
 		private = append(private, id.(string))
 	}
-	for _, n := range []string{alice.nonce, nonce} {
+	for _, n := range []string{alice.nonce, back.nonce} {
 		private = append(private, strings.Split(n, ".")[2])
 	}
+	// Every account still has a user here, the deleted one a new one with the same Google key.
+	private = append(private, l.storage.hashes()...)
 	for _, s := range private {
 		if strings.Contains(logs, s) {
 			t.Errorf("logs hold %.40q", s)

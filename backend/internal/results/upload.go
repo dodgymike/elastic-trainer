@@ -7,28 +7,17 @@ import (
 	"time"
 )
 
-// Store saves results. PutNew is one all-or-nothing transaction, such as one DynamoDB TransactWriteItems.
-//
-// It is called with 1 to MaxResults results with distinct ids. The transaction holds len(results)+1
-// actions (at most 51, under DynamoDB's limit of 100): a check that the user is active, and one put
-// per result, conditional on that user having no result with that id. A stored result is never overwritten.
-//
-// PutNew returns:
-//   - no ids and a nil error: every result is durably written.
-//   - ids and a nil error: nothing was written; the ids are the given ones found already stored
-//     (at least one). Upload removes them and calls again.
-//   - ErrUserNotActive: nothing was written. It takes precedence over existing ids.
-//   - any other error (throttling, transaction conflict, timeout): the outcome is unknown. Upload reports
-//     nothing as saved; the app's retry is safe because ids are idempotent.
-//
-// An error must hold no item content in its text or its fields (for example, do not request old item
-// values on a failed condition). An implementation that retries internally must use one client
-// request token per call, so that it does not see its own write as existing.
+// Store saves results and never overwrites one. PutNew is atomic and takes 1 to MaxResults distinct ids.
+// An identical result of the same second, stored before the call, counts as its own earlier write; one that
+// another upload commits during the call is reported as existing. No item content in an error's text or fields.
 type Store interface {
+	// No ids, nil error: all are stored. Ids: those were already stored; the rest may be too, so Upload calls
+	// again with the same receivedAt. ErrUserNotActive (nothing written) comes before ids. After any other
+	// error the outcome is unknown: nothing is reported saved, and ids make the app's retry safe.
 	PutNew(ctx context.Context, userID string, receivedAt time.Time, results []Result) (existing []string, err error)
 }
 
-// ErrUserNotActive means the user does not exist or is being deleted.
+// ErrUserNotActive means the user does not exist.
 var ErrUserNotActive = errors.New("results: user is not active")
 
 var errNoUser = errors.New("results: no user id")

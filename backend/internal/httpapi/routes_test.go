@@ -1,0 +1,105 @@
+package httpapi
+
+import (
+	"bytes"
+	"context"
+	"net/http"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/dodgymike/elastic-trainer/backend/internal/pgstore"
+)
+
+// Every route that is not listed here as open must need a token and heed a deletion, a new one included.
+func TestEveryOtherRouteIsSignedIn(t *testing.T) {
+	open := []string{
+		"GET /v1/health", "POST /v1/auth/nonce", "POST /v1/auth/google", "POST /v1/auth/refresh", "POST /v1/auth/logout",
+	}
+	var logs bytes.Buffer
+	routes := newFakes().api(&logs).(*api).routes
+	var signedIn []string
+	for path, methods := range routes {
+		for method := range methods {
+			if slices.Contains(open, method+" "+path) || path == "/v1/probe" {
+				continue
+			}
+			signedIn = append(signedIn, method+" "+path)
+			f := newFakes()
+			r := request(method, path, oneResult)
+			r.Header.Del("Authorization")
+			checkReply(t, serve(f.api(&logs), r), 401, bodyUnauthorized)
+			if len(f.calls) != 0 {
+				t.Errorf("%s %s without a token: %q", method, path, f.calls)
+			}
+			f = newFakes()
+			f.families, f.deleted = []familyReply{{err: pgstore.ErrNotFound}}, true
+			checkReply(t, serve(f.api(&logs), request(method, path, oneResult)), 401, bodyGone)
+		}
+	}
+	slices.Sort(signedIn)
+	if want := []string{"DELETE /v1/me", "POST /v1/results"}; !slices.Equal(signedIn, want) {
+		t.Errorf("signed-in routes %q, want %q", signedIn, want)
+	}
+}
+
+// DELETE goes through the same checks as any signed-in request, and marks the pair as used first.
+func TestDeleteIsGuarded(t *testing.T) {
+	const del = "DeleteUser u1"
+	unused := []familyReply{{generation: 5}}
+	for _, tc := range []struct {
+		name   string
+		set    func(*fakes)
+		status int
+		calls  []string
+	}{
+		{"unused pair is marked first", func(f *fakes) { f.families = unused }, 204, calls(family, mark, user, rate, del)},
+		{"previous generation", func(f *fakes) { f.claims.Generation, f.families = 4, unused }, 204, calls(family, user, rate, del)},
+		{"two generations old", func(f *fakes) { f.claims.Generation = 3 }, 401, calls(family, record)},
+		{"mark fails", func(f *fakes) { f.families, f.markErr = unused, pgstore.ErrBusy }, 503, calls(family, mark)},
+		{"over the rate limit", func(f *fakes) { f.count = 61 }, 429, calls(family, user, rate)},
+		{"bad token", func(f *fakes) { f.verifyErr = errMarker }, 401, nil},
+	} {
+		f := newFakes()
+		tc.set(f)
+		var logs bytes.Buffer
+		w := serve(f.api(&logs), request("DELETE", "/v1/me", ""))
+		if w.Code != tc.status || !slices.Equal(f.calls, tc.calls) || (w.Code == 204 && w.Body.Len() != 0) {
+			t.Errorf("%s: %d %s, calls %q, want %d %q", tc.name, w.Code, w.Body, f.calls, tc.status, tc.calls)
+		}
+	}
+}
+
+// deadlines records the context the last-seen write was given.
+type deadlines struct {
+	*fakes
+	got context.Context
+}
+
+func (d *deadlines) TouchLastSeen(ctx context.Context, _ pgstore.User) error {
+	d.got = ctx
+	return nil
+}
+
+type key struct{}
+
+// A touch has two seconds of its own, under the request's context.
+func TestTouchContext(t *testing.T) {
+	d := &deadlines{fakes: newFakes()}
+	var logs bytes.Buffer
+	h := d.api(&logs).(*api)
+	h.services.Accounts = d
+	before := time.Now()
+	r := request("POST", "/v1/results", oneResult)
+	w := serve(h, r.WithContext(context.WithValue(r.Context(), key{}, "request")))
+	if w.Code != http.StatusOK || d.got == nil {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	deadline, ok := d.got.Deadline()
+	if left := deadline.Sub(before); !ok || left < 2*time.Second || left > 2*time.Second+time.Since(before) {
+		t.Errorf("deadline in %v (set %t), want 2s", left, ok)
+	}
+	if d.got.Value(key{}) != "request" || d.got.Err() == nil {
+		t.Errorf("not under the request's context, or left running: %v", d.got.Err())
+	}
+}

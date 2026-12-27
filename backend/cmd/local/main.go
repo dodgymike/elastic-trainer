@@ -11,10 +11,14 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
+
+	"github.com/dodgymike/elastic-trainer/backend/internal/pgstore/pgxdb"
+	"github.com/dodgymike/elastic-trainer/backend/internal/pgstore/schema"
 )
 
 const shutdownTimeout = 10 * time.Second
@@ -35,10 +39,16 @@ func main() {
 func run(ctx context.Context, args []string, out io.Writer) error {
 	flags := flag.NewFlagSet("local", flag.ContinueOnError)
 	addr := flags.String("addr", "127.0.0.1:8080", "loopback address to listen on")
-	endpoint := flags.String("dynamodb", "", "DynamoDB Local, as http:// and a loopback IP (required)")
-	table := flags.String("table", "elastic-trainer-local", "table name, created if missing")
-	if err := flags.Parse(args); err != nil {
+	database := flags.String("database", "", "PostgreSQL on this machine: the app login's URL (required)")
+	owner := flags.String("owner", "", "the owner login's URL; when given, the schema is applied first")
+	flags.SetOutput(io.Discard) // its messages repeat what was typed, which may be a URL with a password
+	switch err := flags.Parse(args); {
+	case errors.Is(err, flag.ErrHelp):
+		flags.SetOutput(os.Stderr)
+		flags.PrintDefaults()
 		return err
+	case err != nil:
+		return errors.New("unknown or incomplete flag; -h lists them")
 	}
 	// The fake sign-in must not be reachable from another machine.
 	if host, _, err := net.SplitHostPort(*addr); err != nil || !isLoopback(host) {
@@ -50,7 +60,12 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	}
 	defer listener.Close()
 
-	svc, err := newService(ctx, *endpoint, *table, time.Now, out)
+	pool, err := openDatabase(ctx, *database, *owner)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	svc, err := newService(pool, time.Now, out)
 	if err != nil {
 		return err
 	}
@@ -70,6 +85,41 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	defer cancel()
 	if err := server.Shutdown(shutdownCtx); err != nil {
 		return errors.Join(err, server.Close())
+	}
+	return nil
+}
+
+// openDatabase connects as the app login, on first use, after applying the schema if ownerURL is given.
+// Its errors never quote a URL.
+func openDatabase(ctx context.Context, appURL, ownerURL string) (*pgxdb.DB, error) {
+	if appURL == "" {
+		return nil, errors.New("-database is required")
+	}
+	if ownerURL != "" {
+		if err := migrate(ctx, appURL, ownerURL); err != nil {
+			return nil, err
+		}
+	}
+	pool, err := pgxdb.Open(ctx, appURL)
+	if err != nil {
+		return nil, fmt.Errorf("-database: %w", err)
+	}
+	return pool, nil
+}
+
+// migrate applies the schema as the owner and gives the login named in appURL its rights.
+func migrate(ctx context.Context, appURL, ownerURL string) error {
+	u, err := url.Parse(appURL)
+	if err != nil || u.User == nil {
+		return errors.New("-database must be a URL naming the app login")
+	}
+	owner, err := pgxdb.Open(ctx, ownerURL)
+	if err != nil {
+		return fmt.Errorf("-owner: %w", err)
+	}
+	defer owner.Close()
+	if _, err := schema.Migrate(ctx, owner, u.User.Username()); err != nil {
+		return fmt.Errorf("applying the schema: %w", err)
 	}
 	return nil
 }

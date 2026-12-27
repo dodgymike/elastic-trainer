@@ -1,5 +1,5 @@
-// Package session rotates refresh tokens (DESIGN.md section 3) and ends sessions. It does no logging,
-// and its errors are bare sentinels.
+// Package session rotates refresh tokens (DESIGN.md section 3) and ends sessions. It does no logging.
+// ErrSignedOut and ErrAccountGone are bare; an ErrUnavailable carries its cause for the caller's log.
 //
 // Refresh reads the family, signs the new pair, then advances, so a failed signature changes nothing.
 // A lost reply before the advance changes nothing. If the advance's reply or our own reply is lost, the
@@ -23,7 +23,7 @@ import (
 	"time"
 
 	"github.com/dodgymike/elastic-trainer/backend/internal/auth"
-	store "github.com/dodgymike/elastic-trainer/backend/internal/store"
+	"github.com/dodgymike/elastic-trainer/backend/internal/pgstore"
 )
 
 var (
@@ -35,12 +35,21 @@ var (
 	ErrUnavailable = errors.New("try again")
 )
 
+// unavailableError is an ErrUnavailable with its cause. Its text is the sentinel's, so it quotes nothing.
+type unavailableError struct{ cause error }
+
+func (e *unavailableError) Error() string        { return ErrUnavailable.Error() }
+func (e *unavailableError) Is(target error) bool { return target == ErrUnavailable }
+func (e *unavailableError) Unwrap() error        { return e.cause }
+
+func unavailable(cause error) error { return &unavailableError{cause} }
+
 // maxAttempts bounds how often Refresh starts over after losing a race.
 const maxAttempts = 3
 
-// Store is what refresh and logout need from storage; errors are those of package store.
+// Store is what refresh and logout need from storage; errors are those of package pgstore.
 type Store interface {
-	GetFamily(ctx context.Context, userID, familyID string) (store.Family, error)
+	GetFamily(ctx context.Context, userID, familyID string) (pgstore.Family, error)
 	AdvanceFamily(ctx context.Context, userID, familyID string, expectedGeneration int64, newExpiresAt time.Time) error
 	RevokeFamily(ctx context.Context, userID, familyID string) error
 	// IsDeleted reports whether a deletion record exists for the user.
@@ -72,26 +81,26 @@ func New(keys *auth.MACKeys, access *auth.AccessTokenIssuer, store Store, clock 
 
 func nilDependency(name string) error { return fmt.Errorf("session: %s is required", name) }
 
-// Refresh applies the rotation rules. Its error is ErrSignedOut, ErrAccountGone or ErrUnavailable.
+// Refresh applies the rotation rules. Its error matches ErrSignedOut, ErrAccountGone or ErrUnavailable.
 func (s *Service) Refresh(ctx context.Context, refreshToken string) (auth.Session, error) {
 	claims, err := auth.VerifyRefreshToken(ctx, s.keys, refreshToken)
 	switch {
 	case errors.Is(err, auth.ErrBadToken):
 		return auth.Session{}, ErrSignedOut
 	case err != nil:
-		return auth.Session{}, ErrUnavailable
+		return auth.Session{}, unavailable(err)
 	}
 	userID, familyID := claims.UserID, claims.FamilyID
 
 	for range maxAttempts {
 		family, err := s.store.GetFamily(ctx, userID, familyID)
 		switch {
-		case errors.Is(err, store.ErrInvalid): // an id we never issue
+		case errors.Is(err, pgstore.ErrInvalid): // an id we never issue
 			return auth.Session{}, ErrSignedOut
-		case errors.Is(err, store.ErrNotFound):
+		case errors.Is(err, pgstore.ErrNotFound):
 			return auth.Session{}, s.refuse(ctx, userID)
 		case err != nil:
-			return auth.Session{}, ErrUnavailable
+			return auth.Session{}, unavailable(err)
 		}
 		now, end := s.clock(), family.CreatedAt.Add(auth.SessionLifetime)
 		if !now.Before(end) {
@@ -112,53 +121,53 @@ func (s *Service) Refresh(ctx context.Context, refreshToken string) (auth.Sessio
 			switch {
 			case err == nil:
 				return next, nil
-			case errors.Is(err, store.ErrConditionLost):
+			case errors.Is(err, pgstore.ErrConditionLost):
 				continue // read again: it may have been this call's own write
-			case errors.Is(err, store.ErrNotFound):
+			case errors.Is(err, pgstore.ErrNotFound):
 				return auth.Session{}, s.refuse(ctx, userID)
 			}
-			return auth.Session{}, ErrUnavailable
+			return auth.Session{}, unavailable(err)
 
 		case claims.Generation == family.Generation-1 && !family.Used:
 			return s.sign(ctx, userID, familyID, family.Generation)
 
 		default: // reused, older, ahead of the record, or out of generations
 			err := s.store.RevokeFamily(ctx, userID, familyID)
-			if err != nil && !errors.Is(err, store.ErrNotFound) {
-				return auth.Session{}, ErrUnavailable
+			if err != nil && !errors.Is(err, pgstore.ErrNotFound) {
+				return auth.Session{}, unavailable(err)
 			}
 			return auth.Session{}, s.refuse(ctx, userID)
 		}
 	}
-	return auth.Session{}, ErrUnavailable
+	return auth.Session{}, unavailable(pgstore.ErrConditionLost) // every attempt lost its race
 }
 
-// Logout revokes the token's family at any generation. Its only error is ErrUnavailable.
+// Logout revokes the token's family at any generation. Its only error matches ErrUnavailable.
 func (s *Service) Logout(ctx context.Context, refreshToken string) error {
 	claims, err := auth.VerifyRefreshToken(ctx, s.keys, refreshToken)
 	switch {
 	case errors.Is(err, auth.ErrBadToken):
 		return nil
 	case err != nil:
-		return ErrUnavailable
+		return unavailable(err)
 	}
 	err = s.store.RevokeFamily(ctx, claims.UserID, claims.FamilyID)
 	// ErrInvalid is an id we never issue, so there is no such family.
-	if err == nil || errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrInvalid) {
+	if err == nil || errors.Is(err, pgstore.ErrNotFound) || errors.Is(err, pgstore.ErrInvalid) {
 		return nil
 	}
-	return ErrUnavailable
+	return unavailable(err)
 }
 
-// sign makes the pair for one generation. Its only error is ErrUnavailable.
+// sign makes the pair for one generation. Its only error matches ErrUnavailable.
 func (s *Service) sign(ctx context.Context, userID, familyID string, generation int64) (auth.Session, error) {
 	access, lifetime, err := s.access.Mint(ctx, userID, familyID, generation)
 	if err != nil {
-		return auth.Session{}, ErrUnavailable
+		return auth.Session{}, unavailable(err)
 	}
 	refresh, err := auth.EncodeRefreshToken(ctx, s.keys, userID, familyID, generation)
 	if err != nil {
-		return auth.Session{}, ErrUnavailable
+		return auth.Session{}, unavailable(err)
 	}
 	return auth.Session{AccessToken: access, AccessTokenLifetime: lifetime, RefreshToken: refresh, UserID: userID}, nil
 }
@@ -168,7 +177,7 @@ func (s *Service) refuse(ctx context.Context, userID string) error {
 	deleted, err := s.store.IsDeleted(ctx, userID)
 	switch {
 	case err != nil:
-		return ErrUnavailable
+		return unavailable(err)
 	case deleted:
 		return ErrAccountGone
 	}

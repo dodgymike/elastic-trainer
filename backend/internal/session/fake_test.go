@@ -13,19 +13,19 @@ import (
 
 	"github.com/dodgymike/elastic-trainer/backend/internal/auth"
 	"github.com/dodgymike/elastic-trainer/backend/internal/auth/localkeys"
-	"github.com/dodgymike/elastic-trainer/backend/internal/store"
+	"github.com/dodgymike/elastic-trainer/backend/internal/pgstore"
 )
 
 // mem holds one family and whether its account has a deletion record.
 type mem struct {
 	now     func() time.Time
-	family  *store.Family
+	family  *pgstore.Family
 	deleted bool
 }
 
-func (m *mem) GetFamily(ctx context.Context, _, _ string) (store.Family, error) {
+func (m *mem) GetFamily(ctx context.Context, _, _ string) (pgstore.Family, error) {
 	if ctx.Err() != nil || m.family == nil || !m.now().Before(m.family.ExpiresAt) {
-		return store.Family{}, cmp.Or(ctx.Err(), store.ErrNotFound)
+		return pgstore.Family{}, cmp.Or(ctx.Err(), pgstore.ErrNotFound)
 	}
 	return *m.family, nil
 }
@@ -43,7 +43,7 @@ func (m *mem) RevokeFamily(ctx context.Context, _, _ string) error {
 		return ctx.Err()
 	}
 	if m.family == nil {
-		return store.ErrNotFound
+		return pgstore.ErrNotFound
 	}
 	m.family = nil
 	return nil
@@ -72,7 +72,7 @@ func memCase(t *testing.T, p path) (r *rig, m *mem, h *hooked, svc *Service, use
 	r = newRig(t)
 	user, family = newID(), newID()
 	m = &mem{now: r.clock,
-		family: &store.Family{UserID: user, ID: family, Generation: 3, CreatedAt: r.now, ExpiresAt: r.now.Add(idle)}}
+		family: &pgstore.Family{UserID: user, ID: family, Generation: 3, CreatedAt: r.now, ExpiresAt: r.now.Add(idle)}}
 	if p.noFamily {
 		m.family = nil
 	}
@@ -80,9 +80,9 @@ func memCase(t *testing.T, p path) (r *rig, m *mem, h *hooked, svc *Service, use
 	return r, m, h, r.service(h), user, family, r.token(user, family, p.gen)
 }
 
-func snapshot(m *mem) store.Family {
+func snapshot(m *mem) pgstore.Family {
 	if m.family == nil {
-		return store.Family{}
+		return pgstore.Family{}
 	}
 	return *m.family
 }
@@ -90,8 +90,8 @@ func snapshot(m *mem) store.Family {
 // ErrBusy, any other store error and a cancelled context at every store call give ErrUnavailable.
 func TestStoreFailureAtEachCall(t *testing.T) {
 	errs := map[string]error{
-		"busy": store.ErrBusy, "generic": errors.New("boom"), "deadline": context.DeadlineExceeded,
-		"condition lost": store.ErrConditionLost, "cancelled": nil,
+		"busy": pgstore.ErrBusy, "generic": errors.New("boom"), "deadline": context.DeadlineExceeded,
+		"condition lost": pgstore.ErrConditionLost, "cancelled": nil,
 	}
 	for _, p := range paths {
 		for i, call := range p.calls {
@@ -111,6 +111,9 @@ func TestStoreFailureAtEachCall(t *testing.T) {
 					before := snapshot(m)
 					got, err := svc.Refresh(ctx, token)
 					is(t, err, ErrUnavailable, got)
+					if want := cmp.Or(cause, context.Canceled); !errors.Is(err, want) {
+						t.Fatalf("the cause %v is lost", want)
+					}
 					for _, secret := range []string{token, user, family} {
 						if strings.Contains(err.Error(), secret) {
 							t.Fatal("error holds a token or id")
@@ -150,14 +153,14 @@ func TestStoreSentinels(t *testing.T) {
 		want    error
 		calls   []string
 	}{
-		{rotate, "GetFamily", store.ErrInvalid, false, ErrSignedOut, []string{"GetFamily"}},
-		{rotate, "GetFamily", store.ErrInvalid, true, ErrSignedOut, []string{"GetFamily"}},
-		{rotate, "GetFamily", store.ErrNotFound, false, ErrSignedOut, []string{"GetFamily", "IsDeleted"}},
-		{rotate, "GetFamily", store.ErrNotFound, true, ErrAccountGone, []string{"GetFamily", "IsDeleted"}},
-		{rotate, "AdvanceFamily", store.ErrNotFound, false, ErrSignedOut, []string{"GetFamily", "AdvanceFamily", "IsDeleted"}},
-		{rotate, "AdvanceFamily", store.ErrNotFound, true, ErrAccountGone, []string{"GetFamily", "AdvanceFamily", "IsDeleted"}},
-		{reuse, "RevokeFamily", store.ErrNotFound, false, ErrSignedOut, []string{"GetFamily", "RevokeFamily", "IsDeleted"}},
-		{reuse, "RevokeFamily", store.ErrNotFound, true, ErrAccountGone, []string{"GetFamily", "RevokeFamily", "IsDeleted"}},
+		{rotate, "GetFamily", pgstore.ErrInvalid, false, ErrSignedOut, []string{"GetFamily"}},
+		{rotate, "GetFamily", pgstore.ErrInvalid, true, ErrSignedOut, []string{"GetFamily"}},
+		{rotate, "GetFamily", pgstore.ErrNotFound, false, ErrSignedOut, []string{"GetFamily", "IsDeleted"}},
+		{rotate, "GetFamily", pgstore.ErrNotFound, true, ErrAccountGone, []string{"GetFamily", "IsDeleted"}},
+		{rotate, "AdvanceFamily", pgstore.ErrNotFound, false, ErrSignedOut, []string{"GetFamily", "AdvanceFamily", "IsDeleted"}},
+		{rotate, "AdvanceFamily", pgstore.ErrNotFound, true, ErrAccountGone, []string{"GetFamily", "AdvanceFamily", "IsDeleted"}},
+		{reuse, "RevokeFamily", pgstore.ErrNotFound, false, ErrSignedOut, []string{"GetFamily", "RevokeFamily", "IsDeleted"}},
+		{reuse, "RevokeFamily", pgstore.ErrNotFound, true, ErrAccountGone, []string{"GetFamily", "RevokeFamily", "IsDeleted"}},
 	} {
 		_, m, h, svc, user, _, token := memCase(t, c.p)
 		m.deleted = c.deleted
@@ -196,8 +199,8 @@ func TestEveryRefusalChecksTheDeletionRecord(t *testing.T) {
 		}{
 			{"live", false, nil, ErrSignedOut},
 			{"deleted", true, nil, ErrAccountGone},
-			{"check fails", true, store.ErrBusy, ErrUnavailable},
-			{"check says not found", false, store.ErrNotFound, ErrUnavailable},
+			{"check fails", true, pgstore.ErrBusy, ErrUnavailable},
+			{"check says not found", false, pgstore.ErrNotFound, ErrUnavailable},
 		} {
 			t.Run(c.name+"/"+o.name, func(t *testing.T) {
 				_, m, h, svc, user, family, token := memCase(t, path{gen: c.token})
@@ -252,7 +255,7 @@ func TestUnknownOutcomeWithoutDatabase(t *testing.T) {
 // ErrConditionLost starts over, a bounded number of times, and never revokes by itself.
 func TestConditionLost(t *testing.T) {
 	_, m, h, svc, _, _, token := memCase(t, paths[0])
-	h.fail["AdvanceFamily"] = store.ErrConditionLost
+	h.fail["AdvanceFamily"] = pgstore.ErrConditionLost
 	got, err := svc.Refresh(context.Background(), token)
 	is(t, err, ErrUnavailable, got)
 	h.called(t, "GetFamily", "AdvanceFamily", "GetFamily", "AdvanceFamily", "GetFamily", "AdvanceFamily")
@@ -262,7 +265,7 @@ func TestConditionLost(t *testing.T) {
 
 	// Lost once: the second attempt applies the rules to what it reads then.
 	r, _, h, svc, user, family, token := memCase(t, paths[0])
-	h.fail["AdvanceFamily"] = store.ErrConditionLost
+	h.fail["AdvanceFamily"] = pgstore.ErrConditionLost
 	h.after["AdvanceFamily"] = func() { delete(h.fail, "AdvanceFamily") }
 	got, err = svc.Refresh(context.Background(), token)
 	is(t, err, nil)
@@ -332,13 +335,13 @@ func TestLogoutFailures(t *testing.T) {
 		mac   int
 		want  error
 	}{
-		{"busy", store.ErrBusy, 0, ErrUnavailable},
+		{"busy", pgstore.ErrBusy, 0, ErrUnavailable},
 		{"generic", errors.New("boom"), 0, ErrUnavailable},
-		{"condition lost", store.ErrConditionLost, 0, ErrUnavailable},
+		{"condition lost", pgstore.ErrConditionLost, 0, ErrUnavailable},
 		{"cancelled", context.Canceled, 0, ErrUnavailable},
 		{"MAC", nil, 1, ErrUnavailable},
-		{"not found", store.ErrNotFound, 0, nil},
-		{"invalid id", store.ErrInvalid, 0, nil},
+		{"not found", pgstore.ErrNotFound, 0, nil},
+		{"invalid id", pgstore.ErrInvalid, 0, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r, m, h, svc, user, family, token := memCase(t, paths[0])

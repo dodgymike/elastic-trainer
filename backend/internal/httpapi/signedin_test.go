@@ -8,10 +8,12 @@ import (
 	"log/slog"
 	"slices"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/dodgymike/elastic-trainer/backend/internal/auth"
-	"github.com/dodgymike/elastic-trainer/backend/internal/store"
+	"github.com/dodgymike/elastic-trainer/backend/internal/auth/localkeys"
+	"github.com/dodgymike/elastic-trainer/backend/internal/pgstore"
 )
 
 const (
@@ -32,14 +34,13 @@ func TestSignedIn(t *testing.T) {
 	ok := calls(family, user, rate, touch, handled)
 	fams := func(r ...familyReply) []familyReply { return r }
 	users := func(r ...userReply) []userReply { return r }
-	missing := users(userReply{err: store.ErrNotFound})
-	deleting := users(userReply{status: store.StatusDeleting})
+	missing := users(userReply{err: pgstore.ErrNotFound})
 	unused := fams(familyReply{generation: 5})
-	noFamily := fams(familyReply{err: store.ErrNotFound})
+	noFamily := fams(familyReply{err: pgstore.ErrNotFound})
 	// lost is an unused family whose mark loses its condition, then what the re-read finds.
 	lost := func(second familyReply) func(*fakes) {
 		return func(f *fakes) {
-			f.families, f.markErr = fams(familyReply{generation: 5}, second), store.ErrConditionLost
+			f.families, f.markErr = fams(familyReply{generation: 5}, second), pgstore.ErrConditionLost
 		}
 	}
 	gen := func(token int64) func(*fakes) {
@@ -59,37 +60,31 @@ func TestSignedIn(t *testing.T) {
 			status: 204, calls: calls(family, mark, user, rate, touch, handled)},
 		{name: "previous generation, new pair unused", set: gen(4), status: 204, calls: ok},
 		{name: "previous generation, new pair used", set: func(f *fakes) { f.claims.Generation = 4 }, status: 204, calls: ok},
-		{name: "two generations behind", set: gen(3), status: 401, body: bodyUnauthorized, calls: calls(family, user)},
-		{name: "ahead of the family", set: gen(6), status: 401, body: bodyUnauthorized, calls: calls(family, user)},
-		{name: "old generation, deleting", set: func(f *fakes) { gen(3)(f); f.users = deleting },
-			status: 401, body: bodyGone, calls: calls(family, user)},
+		{name: "two generations behind", set: gen(3), status: 401, body: bodyUnauthorized, calls: calls(family, record)},
+		{name: "ahead of the family", set: gen(6), status: 401, body: bodyUnauthorized, calls: calls(family, record)},
+		{name: "old generation, deleted", set: func(f *fakes) { gen(3)(f); f.deleted = true },
+			status: 401, body: bodyGone, calls: calls(family, record)},
 
-		{name: "no family, active user", set: func(f *fakes) { f.families = noFamily },
-			status: 401, body: bodyUnauthorized, calls: calls(family, user)},
-		{name: "no family, deleting", set: func(f *fakes) { f.families, f.users = noFamily, deleting },
-			status: 401, body: bodyGone, calls: calls(family, user)},
-		{name: "no family, no profile, record", set: func(f *fakes) { f.families, f.users, f.deleted = noFamily, missing, true },
-			status: 401, body: bodyGone, calls: calls(family, user, record)},
-		{name: "no family, no profile, no record", set: func(f *fakes) { f.families, f.users = noFamily, missing },
-			status: 401, body: bodyUnauthorized, calls: calls(family, user, record)},
+		{name: "no family, record", set: func(f *fakes) { f.families, f.deleted = noFamily, true },
+			status: 401, body: bodyGone, calls: calls(family, record)},
+		{name: "no family, no record", set: func(f *fakes) { f.families = noFamily },
+			status: 401, body: bodyUnauthorized, calls: calls(family, record)},
 		{name: "no family, record check fails", set: func(f *fakes) {
-			f.families, f.users, f.recordErr = noFamily, missing, &store.Error{Op: "IsDeleted", Code: "Boom"}
-		}, status: 503, body: bodyUnavailable, calls: calls(family, user, record), cause: "store: IsDeleted: Boom"},
+			f.families, f.recordErr = noFamily, &pgstore.Error{Op: "IsDeleted", Code: "Boom"}
+		}, status: 503, body: bodyUnavailable, calls: calls(family, record), cause: "pgstore: IsDeleted: Boom"},
 		{name: "record check says true with an error", set: func(f *fakes) {
-			f.families, f.users, f.deleted, f.recordErr = noFamily, missing, true, errMarker
-		}, status: 503, body: bodyUnavailable, calls: calls(family, user, record), cause: "unknown"},
-		{name: "no family, user read fails", set: func(f *fakes) { f.families, f.users = noFamily, users(userReply{err: store.ErrBusy}) },
-			status: 503, body: bodyUnavailable, calls: calls(family, user), cause: "store: busy"},
-		{name: "family read fails", set: func(f *fakes) { f.families, f.users = fams(familyReply{err: errMarker}), deleting },
+			f.families, f.deleted, f.recordErr = noFamily, true, errMarker
+		}, status: 503, body: bodyUnavailable, calls: calls(family, record), cause: "unknown"},
+		{name: "family read fails", set: func(f *fakes) { f.families, f.deleted = fams(familyReply{err: errMarker}), true },
 			status: 503, body: bodyUnavailable, calls: calls(family), cause: "unknown"},
 
-		{name: "mark finds no family", set: func(f *fakes) { f.families, f.markErr = unused, store.ErrNotFound },
-			status: 401, body: bodyUnauthorized, calls: calls(family, mark, user)},
-		{name: "mark finds no family, deleting", set: func(f *fakes) {
-			f.families, f.markErr, f.users = unused, store.ErrNotFound, deleting
-		}, status: 401, body: bodyGone, calls: calls(family, mark, user)},
-		{name: "mark busy", set: func(f *fakes) { f.families, f.markErr = unused, store.ErrBusy },
-			status: 503, body: bodyUnavailable, calls: calls(family, mark), cause: "store: busy"},
+		{name: "mark finds no family", set: func(f *fakes) { f.families, f.markErr = unused, pgstore.ErrNotFound },
+			status: 401, body: bodyUnauthorized, calls: calls(family, mark, record)},
+		{name: "mark finds no family, deleted", set: func(f *fakes) {
+			f.families, f.markErr, f.deleted = unused, pgstore.ErrNotFound, true
+		}, status: 401, body: bodyGone, calls: calls(family, mark, record)},
+		{name: "mark busy", set: func(f *fakes) { f.families, f.markErr = unused, pgstore.ErrBusy },
+			status: 503, body: bodyUnavailable, calls: calls(family, mark), cause: "pgstore: busy"},
 		{name: "mark fails", set: func(f *fakes) { f.families, f.markErr = unused, errMarker },
 			status: 503, body: bodyUnavailable, calls: calls(family, mark), cause: "unknown"},
 
@@ -98,19 +93,18 @@ func TestSignedIn(t *testing.T) {
 		{name: "lost, now previous", set: lost(familyReply{generation: 6}),
 			status: 204, calls: calls(family, mark, family, user, rate, touch, handled)},
 		{name: "lost, now two behind", set: lost(familyReply{generation: 7}),
-			status: 401, body: bodyUnauthorized, calls: calls(family, mark, family, user)},
+			status: 401, body: bodyUnauthorized, calls: calls(family, mark, family, record)},
 		{name: "lost, now behind the token", set: lost(familyReply{generation: 4}),
-			status: 401, body: bodyUnauthorized, calls: calls(family, mark, family, user)},
-		{name: "lost, family gone", set: lost(familyReply{err: store.ErrNotFound}),
-			status: 401, body: bodyUnauthorized, calls: calls(family, mark, family, user)},
-		{name: "lost, family gone, deleting", set: func(f *fakes) { lost(familyReply{err: store.ErrNotFound})(f); f.users = deleting },
-			status: 401, body: bodyGone, calls: calls(family, mark, family, user)},
-		{name: "lost, re-read fails", set: lost(familyReply{err: store.ErrBusy}),
-			status: 503, body: bodyUnavailable, calls: calls(family, mark, family), cause: "store: busy"},
+			status: 401, body: bodyUnauthorized, calls: calls(family, mark, family, record)},
+		{name: "lost, family gone", set: lost(familyReply{err: pgstore.ErrNotFound}),
+			status: 401, body: bodyUnauthorized, calls: calls(family, mark, family, record)},
+		{name: "lost, family gone, deleted", set: func(f *fakes) { lost(familyReply{err: pgstore.ErrNotFound})(f); f.deleted = true },
+			status: 401, body: bodyGone, calls: calls(family, mark, family, record)},
+		{name: "lost, re-read fails", set: lost(familyReply{err: pgstore.ErrBusy}),
+			status: 503, body: bodyUnavailable, calls: calls(family, mark, family), cause: "pgstore: busy"},
 		{name: "lost, still current and unused", set: lost(familyReply{generation: 5}),
-			status: 503, body: bodyUnavailable, calls: calls(family, mark, family), cause: "store: condition lost"},
+			status: 503, body: bodyUnavailable, calls: calls(family, mark, family), cause: "pgstore: condition lost"},
 
-		{name: "deleting with a family", set: func(f *fakes) { f.users = deleting }, status: 401, body: bodyGone, calls: calls(family, user)},
 		{name: "profile missing, no record", set: func(f *fakes) { f.users = missing },
 			status: 401, body: bodyUnauthorized, calls: calls(family, user, record)},
 		{name: "profile missing, record", set: func(f *fakes) { f.users, f.deleted = missing, true },
@@ -120,32 +114,22 @@ func TestSignedIn(t *testing.T) {
 		{name: "user read fails", set: func(f *fakes) { f.users = users(userReply{err: errMarker}) },
 			status: 503, body: bodyUnavailable, calls: calls(family, user), cause: "unknown"},
 
-		{name: "rate count fails", set: func(f *fakes) { f.rateErr = &store.Error{Op: "IncrementRate", Code: "Boom"} },
-			status: 503, body: bodyUnavailable, calls: calls(family, user, rate), cause: "store: IncrementRate: Boom"},
+		{name: "rate count fails", set: func(f *fakes) { f.rateErr = &pgstore.Error{Op: "IncrementRate", Code: "Boom"} },
+			status: 503, body: bodyUnavailable, calls: calls(family, user, rate), cause: "pgstore: IncrementRate: Boom"},
+		{name: "rate finds no user, record", set: func(f *fakes) { f.rateErr, f.deleted = pgstore.ErrNotFound, true },
+			status: 401, body: bodyGone, calls: calls(family, user, rate, record)},
+		{name: "rate finds no user, no record", set: func(f *fakes) { f.rateErr = pgstore.ErrNotFound },
+			status: 401, body: bodyUnauthorized, calls: calls(family, user, rate, record)},
 		{name: "request 60", set: func(f *fakes) { f.count = 60 }, status: 204, calls: ok},
 		{name: "request 61", set: func(f *fakes) { f.count = 61 }, status: 429, body: bodyRateLimited, calls: calls(family, user, rate)},
 
-		{name: "touch finds deleting, profile says so", set: func(f *fakes) {
-			f.touchErr, f.users = store.ErrUserDeleting, users(userReply{status: store.StatusActive}, userReply{status: store.StatusDeleting})
-		}, status: 401, body: bodyGone, calls: calls(family, user, rate, touch, user)},
-		{name: "touch finds deleting, profile then missing with record", set: func(f *fakes) {
-			f.touchErr, f.users, f.deleted = store.ErrUserDeleting, users(userReply{status: store.StatusActive}, userReply{err: store.ErrNotFound}), true
-		}, status: 401, body: bodyGone, calls: calls(family, user, rate, touch, user, record)},
-		{name: "touch finds deleting, no evidence", set: func(f *fakes) { f.touchErr = store.ErrUserDeleting },
-			status: 401, body: bodyUnauthorized, calls: calls(family, user, rate, touch, user)},
-		{name: "touch finds deleting, user read fails", set: func(f *fakes) {
-			f.touchErr, f.users = store.ErrUserDeleting, users(userReply{status: store.StatusActive}, userReply{err: store.ErrBusy})
-		}, status: 503, body: bodyUnavailable, calls: calls(family, user, rate, touch, user), cause: "store: busy"},
-		{name: "touch finds nothing, record check fails", set: func(f *fakes) {
-			f.touchErr, f.users, f.recordErr = store.ErrNotFound, users(userReply{status: store.StatusActive}, userReply{err: store.ErrNotFound}), errMarker
-		}, status: 503, body: bodyUnavailable, calls: calls(family, user, rate, touch, user, record), cause: "unknown"},
-		{name: "touch finds nothing, profile then missing with record", set: func(f *fakes) {
-			f.touchErr, f.users, f.deleted = store.ErrNotFound, users(userReply{status: store.StatusActive}, userReply{err: store.ErrNotFound}), true
-		}, status: 401, body: bodyGone, calls: calls(family, user, rate, touch, user, record)},
-		{name: "touch finds nothing, no record", set: func(f *fakes) {
-			f.touchErr, f.users = store.ErrNotFound, users(userReply{status: store.StatusActive}, userReply{err: store.ErrNotFound})
-		}, status: 401, body: bodyUnauthorized, calls: calls(family, user, rate, touch, user, record)},
-		{name: "touch busy does not fail the request", set: func(f *fakes) { f.touchErr = store.ErrBusy }, status: 204, calls: ok},
+		{name: "touch finds nothing, record check fails", set: func(f *fakes) { f.touchErr, f.recordErr = pgstore.ErrNotFound, errMarker },
+			status: 503, body: bodyUnavailable, calls: calls(family, user, rate, touch, record), cause: "unknown"},
+		{name: "touch finds nothing, record", set: func(f *fakes) { f.touchErr, f.deleted = pgstore.ErrNotFound, true },
+			status: 401, body: bodyGone, calls: calls(family, user, rate, touch, record)},
+		{name: "touch finds nothing, no record", set: func(f *fakes) { f.touchErr = pgstore.ErrNotFound },
+			status: 401, body: bodyUnauthorized, calls: calls(family, user, rate, touch, record)},
+		{name: "touch busy does not fail the request", set: func(f *fakes) { f.touchErr = pgstore.ErrBusy }, status: 204, calls: ok},
 		{name: "touch fails does not fail the request", set: func(f *fakes) { f.touchErr = errMarker }, status: 204, calls: ok},
 	}
 	for _, tc := range tests {
@@ -178,10 +162,10 @@ func TestSignedIn(t *testing.T) {
 func TestTouchGetsTheUserRead(t *testing.T) {
 	f := newFakes()
 	seen := time.Date(2029, 12, 30, 0, 0, 0, 0, time.UTC)
-	f.users = []userReply{{status: store.StatusActive, lastSeen: seen}}
+	f.users = []userReply{{lastSeen: seen}}
 	var logs bytes.Buffer
 	f.probe(&logs, "Bearer tok")
-	if want := (store.User{ID: "u1", Status: store.StatusActive, LastSeen: seen}); f.touched != want {
+	if want := (pgstore.User{ID: "u1", LastSeen: seen}); f.touched != want {
 		t.Errorf("touched %+v, want %+v", f.touched, want)
 	}
 }
@@ -193,7 +177,7 @@ func TestSignedInUnverifiedTouchesNothing(t *testing.T) {
 	} {
 		f := newFakes()
 		// Were the store consulted, this account would look gone.
-		f.users, f.deleted = []userReply{{status: store.StatusDeleting}}, true
+		f.users, f.deleted = []userReply{{err: pgstore.ErrNotFound}}, true
 		var logs bytes.Buffer
 		w := f.probe(&logs, headers...)
 		checkReply(t, w, 401, bodyUnauthorized)
@@ -231,7 +215,7 @@ func TestTouchFailureIsLoggedWithSafeCause(t *testing.T) {
 	for _, tc := range []struct {
 		err   error
 		cause string
-	}{{store.ErrBusy, "store: busy"}, {errMarker, "unknown"}} {
+	}{{pgstore.ErrBusy, "pgstore: busy"}, {errMarker, "unknown"}} {
 		f := newFakes()
 		f.touchErr = tc.err
 		var logs bytes.Buffer
@@ -246,27 +230,101 @@ func TestTouchFailureIsLoggedWithSafeCause(t *testing.T) {
 }
 
 func TestSafeCauseAllowList(t *testing.T) {
-	storeErr := &store.Error{Op: "GetUser", Code: "Throttled", RequestID: "r1"}
-	unchecked := fmt.Errorf("%w: sign failed", auth.ErrUnavailable)
+	storeErr := &pgstore.Error{Op: "GetUser", Code: "Throttled", RequestID: "r1"}
 	for _, tc := range []struct {
 		err  error
 		want string
 	}{
-		{storeErr, "store: GetUser: Throttled (request r1)"},
-		{fmt.Errorf("MARKER: %w", storeErr), "store: GetUser: Throttled (request r1)"},
-		{fmt.Errorf("MARKER: %w", store.ErrNotFound), "store: not found"},
-		{fmt.Errorf("MARKER: %w", store.ErrConditionLost), "store: condition lost"},
-		{fmt.Errorf("MARKER: %w", store.ErrUserDeleting), "store: user is being deleted"},
-		{fmt.Errorf("MARKER: %w", store.ErrBusy), "store: busy"},
-		{fmt.Errorf("MARKER: %w", store.ErrUserNotActive), "store: user is not active"},
-		{fmt.Errorf("MARKER: %w", store.ErrInvalid), "store: invalid argument"},
-		{unchecked, "could not check: sign failed"},
+		{storeErr, "pgstore: GetUser: Throttled (request r1)"},
+		{fmt.Errorf("MARKER: %w", storeErr), "pgstore: GetUser: Throttled (request r1)"},
+		{fmt.Errorf("MARKER: %w", pgstore.ErrNotFound), "pgstore: not found"},
+		{fmt.Errorf("MARKER: %w", pgstore.ErrConditionLost), "pgstore: condition lost"},
+		{fmt.Errorf("MARKER: %w", pgstore.ErrBusy), "pgstore: busy"},
+		{fmt.Errorf("MARKER: %w", pgstore.ErrUserNotActive), "pgstore: user is not active"},
+		{fmt.Errorf("MARKER: %w", pgstore.ErrInvalid), "pgstore: invalid argument"},
+		// Only auth's own text is kept, not what wraps it.
+		{fmt.Errorf("MARKER: %w", authFault(t)), "could not check: no randomness"},
+		{fmt.Errorf("%w: MARKER", auth.ErrUnavailable), "unknown"},
 		{auth.ErrBadToken, "unknown"},
 		{context.DeadlineExceeded, "unknown"},
 		{errMarker, "unknown"},
 	} {
 		if got := safeCause(tc.err); got != tc.want {
 			t.Errorf("safeCause(%v) = %q, want %q", tc.err, got, tc.want)
+		}
+	}
+}
+
+// authFault is an error of package auth's own making.
+func authFault(t *testing.T) error {
+	t.Helper()
+	mac, err := localkeys.NewMAC()
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys, err := auth.NewMACKeys(mac)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nonces, err := auth.NewNonces(keys, time.Now, iotest.ErrReader(errMarker))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = nonces.Issue(context.Background())
+	return err
+}
+
+// A touch that never answers is cut off, by its own limit or the request's end, and the request goes on.
+func TestHungTouch(t *testing.T) {
+	// The longer of the two limits only stops a broken touch from hanging the run.
+	const long, prompt = 10 * time.Second, 5 * time.Second
+	for _, tc := range []struct {
+		name                     string
+		touchTimeout, requestFor time.Duration
+	}{
+		{"own limit", time.Millisecond, long},
+		{"request ends", long, 5 * time.Millisecond},
+	} {
+		for _, path := range []string{"/v1/results", "/v1/auth/refresh"} {
+			f := newFakes()
+			f.hang = true
+			var logs bytes.Buffer
+			h := f.api(&logs)
+			h.(*api).touchTimeout = tc.touchTimeout
+			body := oneResult
+			if path == "/v1/auth/refresh" {
+				body = `{"refreshToken":"r"}`
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), tc.requestFor)
+			defer cancel()
+			start := time.Now()
+			w := serve(h, request("POST", path, body).WithContext(ctx))
+			if took := time.Since(start); w.Code != 200 || took >= prompt {
+				t.Errorf("%s, %s: %d %s after %v", tc.name, path, w.Code, w.Body, took)
+			}
+			if lines := logLines(t, &logs); len(lines) != 2 || lines[0]["msg"] != "last seen not updated" {
+				t.Errorf("%s, %s: lines %q", tc.name, path, logs.String())
+			}
+		}
+	}
+}
+
+// Uploads count as using the account; deleting it must not wait for, or make, that write.
+func TestWhichRoutesTouch(t *testing.T) {
+	for _, tc := range []struct {
+		method, path, body string
+		status             int
+		calls              []string
+	}{
+		{"POST", "/v1/results", oneResult, 200, calls(family, user, rate, touch, "PutNew u1 1")},
+		{"DELETE", "/v1/me", "MARKER-ignored", 204, calls(family, user, rate, "DeleteUser u1")},
+	} {
+		f := newFakes()
+		f.hang = tc.method == "DELETE"
+		var logs bytes.Buffer
+		w := serve(f.api(&logs), request(tc.method, tc.path, tc.body))
+		if w.Code != tc.status || !slices.Equal(f.calls, tc.calls) {
+			t.Errorf("%s: %d, calls %q, want %q", tc.path, w.Code, f.calls, tc.calls)
 		}
 	}
 }

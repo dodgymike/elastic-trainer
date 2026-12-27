@@ -14,8 +14,9 @@ import (
 	"time"
 
 	"github.com/dodgymike/elastic-trainer/backend/internal/auth"
+	"github.com/dodgymike/elastic-trainer/backend/internal/pgstore"
 	"github.com/dodgymike/elastic-trainer/backend/internal/results"
-	"github.com/dodgymike/elastic-trainer/backend/internal/store"
+	"github.com/dodgymike/elastic-trainer/backend/internal/session"
 )
 
 func TestNonceReply(t *testing.T) {
@@ -28,7 +29,7 @@ func TestNonceReply(t *testing.T) {
 	}
 	var logs bytes.Buffer
 	f := newFakes()
-	f.nonceErr = fmt.Errorf("%w: no randomness", auth.ErrUnavailable)
+	f.nonceErr = authFault(t)
 	checkReply(t, serve(f.api(&logs), request("POST", "/v1/auth/nonce", "")), 503, bodyUnavailable)
 	checkCause(t, &logs, "could not check: no randomness")
 }
@@ -46,30 +47,68 @@ func TestSignInReply(t *testing.T) {
 }
 
 func TestSignInErrors(t *testing.T) {
-	storeErr := &store.Error{Op: "FindOrCreateUser", Code: "Boom"}
+	storeErr := &pgstore.Error{Op: "FindOrCreateUser", Code: "Boom"}
+	vanished := errors.Join(auth.ErrAccountUnavailable, pgstore.ErrNotFound)
 	for _, tc := range []struct {
-		name   string
-		err    error
-		status int
-		body   string
-		cause  string
+		name      string
+		err       error
+		deleted   bool
+		recordErr error
+		status    int
+		body      string
+		cause     string
 	}{
-		{"bad token", auth.ErrBadToken, 401, bodyUnauthorized, ""},
-		{"unavailable account", auth.ErrAccountUnavailable, 401, bodyUnauthorized, ""},
-		{"unavailable, profile missing", errors.Join(auth.ErrAccountUnavailable, store.ErrNotFound), 401, bodyUnauthorized, ""},
-		{"deleting", errors.Join(auth.ErrAccountUnavailable, store.ErrUserDeleting), 401, bodyGone, ""},
-		{"deleting alone is not a verdict", store.ErrUserDeleting, 503, bodyUnavailable, "store: user is being deleted"},
-		{"store failed", errors.Join(auth.ErrUnavailable, storeErr), 503, bodyUnavailable, "store: FindOrCreateUser: Boom"},
-		{"auth unavailable", fmt.Errorf("%w: sign failed", auth.ErrUnavailable), 503, bodyUnavailable, "could not check: sign failed"},
-		{"anything else", errMarker, 503, bodyUnavailable, "unknown"},
+		{"bad token", auth.ErrBadToken, true, nil, 401, bodyUnauthorized, ""},
+		{"unavailable account", auth.ErrAccountUnavailable, true, nil, 401, bodyUnauthorized, ""},
+		{"vanished, no record", vanished, false, nil, 401, bodyUnauthorized, ""},
+		{"vanished, deleted", vanished, true, nil, 401, bodyUnauthorized, ""},
+		{"vanished, record unreadable", vanished, false, pgstore.ErrBusy, 401, bodyUnauthorized, ""},
+		{"session's account gone", session.ErrAccountGone, true, nil, 503, bodyUnavailable, "unknown"},
+		{"not found alone is not a verdict", pgstore.ErrNotFound, true, nil, 503, bodyUnavailable, "pgstore: not found"},
+		{"store failed", errors.Join(auth.ErrUnavailable, storeErr), false, nil, 503, bodyUnavailable, "pgstore: FindOrCreateUser: Boom"},
+		{"auth unavailable", authFault(t), false, nil, 503, bodyUnavailable, "could not check: no randomness"},
+		{"anything else", errMarker, false, nil, 503, bodyUnavailable, "unknown"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFakes()
-			f.signInErr = tc.err
+			f.signInErr, f.deleted, f.recordErr = tc.err, tc.deleted, tc.recordErr
 			var logs bytes.Buffer
 			checkReply(t, serve(f.api(&logs), request("POST", "/v1/auth/google", `{"idToken":"x"}`)), tc.status, tc.body)
 			checkCause(t, &logs, tc.cause)
 		})
+	}
+}
+
+// Whatever sign-in returns, the reply is never account_gone and no deletion record is read.
+func TestSignInNeverSaysAccountGone(t *testing.T) {
+	sentinels := []error{
+		auth.ErrBadToken, auth.ErrUnavailable, auth.ErrNonceUsed, auth.ErrAccountUnavailable,
+		pgstore.ErrNotFound, pgstore.ErrConditionLost, pgstore.ErrBusy, pgstore.ErrUserNotActive, pgstore.ErrInvalid,
+		&pgstore.Error{Op: "CreateFamily", Code: "Boom"},
+		session.ErrSignedOut, session.ErrAccountGone, session.ErrUnavailable,
+	}
+	var all []error
+	for _, a := range sentinels {
+		all = append(all, a, fmt.Errorf("wrapped: %w", a))
+		for _, b := range sentinels {
+			all = append(all, errors.Join(a, b), fmt.Errorf("wrapped: %w", errors.Join(a, b)))
+		}
+	}
+	for _, err := range all {
+		f := newFakes()
+		f.signInErr, f.deleted = err, true
+		var logs bytes.Buffer
+		w := serve(f.api(&logs), request("POST", "/v1/auth/google", `{"idToken":"x"}`))
+		status, body := 503, bodyUnavailable
+		if errors.Is(err, auth.ErrBadToken) || errors.Is(err, auth.ErrAccountUnavailable) {
+			status, body = 401, bodyUnauthorized
+		}
+		if w.Code != status || w.Body.String() != body {
+			t.Errorf("%v: %d %s, want %d %s", err, w.Code, w.Body, status, body)
+		}
+		if len(f.calls) != 0 {
+			t.Errorf("%v: calls %q", err, f.calls)
+		}
 	}
 }
 
@@ -166,28 +205,25 @@ func TestUploadUnreadableBody(t *testing.T) {
 }
 
 func TestUploadStoreErrors(t *testing.T) {
-	active := userReply{status: store.StatusActive}
 	for _, tc := range []struct {
-		name    string
-		err     error
-		after   userReply // what refuse finds
-		deleted bool
-		status  int
-		body    string
-		cause   string
+		name      string
+		err       error
+		deleted   bool
+		recordErr error // what refuse finds
+		status    int
+		body      string
+		cause     string
 	}{
-		{"not active, deleting", results.ErrUserNotActive, userReply{status: store.StatusDeleting}, false, 401, bodyGone, ""},
-		{"not active, deleted", results.ErrUserNotActive, userReply{err: store.ErrNotFound}, true, 401, bodyGone, ""},
-		{"not active, just missing", results.ErrUserNotActive, userReply{err: store.ErrNotFound}, false, 401, bodyUnauthorized, ""},
-		{"not active, read says active", results.ErrUserNotActive, active, false, 401, bodyUnauthorized, ""},
-		{"not active, read fails", results.ErrUserNotActive, userReply{err: store.ErrBusy}, false, 503, bodyUnavailable, "store: busy"},
-		{"store error", &store.Error{Op: "PutNew", Code: "Boom"}, active, false, 503, bodyUnavailable, "store: PutNew: Boom"},
-		{"busy", store.ErrBusy, active, false, 503, bodyUnavailable, "store: busy"},
-		{"arbitrary", errMarker, active, false, 503, bodyUnavailable, "unknown"},
+		{"not active, deleted", results.ErrUserNotActive, true, nil, 401, bodyGone, ""},
+		{"not active, just missing", results.ErrUserNotActive, false, nil, 401, bodyUnauthorized, ""},
+		{"not active, read fails", results.ErrUserNotActive, false, pgstore.ErrBusy, 503, bodyUnavailable, "pgstore: busy"},
+		{"store error", &pgstore.Error{Op: "PutNew", Code: "Boom"}, true, nil, 503, bodyUnavailable, "pgstore: PutNew: Boom"},
+		{"busy", pgstore.ErrBusy, true, nil, 503, bodyUnavailable, "pgstore: busy"},
+		{"arbitrary", errMarker, true, nil, 503, bodyUnavailable, "unknown"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFakes()
-			f.putErr, f.users, f.deleted = tc.err, []userReply{active, tc.after}, tc.deleted
+			f.putErr, f.deleted, f.recordErr = tc.err, tc.deleted, tc.recordErr
 			var logs bytes.Buffer
 			checkReply(t, serve(f.api(&logs), request("POST", "/v1/results", oneResult)), tc.status, tc.body)
 			checkCause(t, &logs, tc.cause)
@@ -204,9 +240,9 @@ func TestRetryAfterOnUnavailable(t *testing.T) {
 	}{
 		"sign-in": {func(f *fakes) { f.signInErr = errMarker },
 			func(f *fakes, logs *bytes.Buffer) *httptest.ResponseRecorder { return serve(f.api(logs), signIn) }},
-		"middleware": {func(f *fakes) { f.rateErr = store.ErrBusy },
+		"middleware": {func(f *fakes) { f.rateErr = pgstore.ErrBusy },
 			func(f *fakes, logs *bytes.Buffer) *httptest.ResponseRecorder { return f.probe(logs, "Bearer tok") }},
-		"upload": {func(f *fakes) { f.putErr = store.ErrBusy },
+		"upload": {func(f *fakes) { f.putErr = pgstore.ErrBusy },
 			func(f *fakes, logs *bytes.Buffer) *httptest.ResponseRecorder { return serve(f.api(logs), upload) }},
 	} {
 		f := newFakes()

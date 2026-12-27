@@ -15,7 +15,7 @@ import (
 
 	"github.com/dodgymike/elastic-trainer/backend/internal/auth"
 	"github.com/dodgymike/elastic-trainer/backend/internal/auth/localkeys"
-	"github.com/dodgymike/elastic-trainer/backend/internal/store"
+	"github.com/dodgymike/elastic-trainer/backend/internal/pgstore"
 )
 
 const (
@@ -132,10 +132,15 @@ func (r *rig) pair(got auth.Session, user, family string, generation int64) {
 	}
 }
 
-// is requires the bare sentinel itself (==), and no session with an error.
+// is requires the bare sentinel itself (==), or for ErrUnavailable an error matching it with exactly its
+// text, and no session with an error.
 func is(t *testing.T, err, want error, got ...auth.Session) {
 	t.Helper()
-	if err != want {
+	if want == ErrUnavailable {
+		if !errors.Is(err, want) || err.Error() != want.Error() {
+			t.Fatalf("error = %v, want one matching %v with its text", err, want)
+		}
+	} else if err != want {
 		t.Fatalf("error = %v, want %v", err, want)
 	}
 	for _, s := range got {
@@ -202,11 +207,11 @@ func (h *hooked) called(t *testing.T, names ...string) {
 	}
 }
 
-func (h *hooked) GetFamily(ctx context.Context, u, f string) (store.Family, error) {
+func (h *hooked) GetFamily(ctx context.Context, u, f string) (pgstore.Family, error) {
 	leave, err := h.enter("GetFamily")
 	defer leave()
 	if err != nil {
-		return store.Family{}, err
+		return pgstore.Family{}, err
 	}
 	return h.inner.GetFamily(ctx, u, f)
 }
@@ -251,7 +256,7 @@ type backend interface {
 	newUser(t *testing.T) string
 	// putFamily writes the family as given, replacing any with that id; it may already be expired.
 	putFamily(t *testing.T, user, family string, f stored)
-	// readFamily returns the stored family, expired or not, or the zero value if there is none.
+	// readFamily returns the stored family, expired or revoked too, or the zero value if there is none.
 	readFamily(t *testing.T, user, family string) stored
 	// account reports whether the user's own record exists and how many families are stored for it.
 	account(t *testing.T, user string) (exists bool, families int)
@@ -275,6 +280,13 @@ type stored struct {
 	gen              int64
 	used             bool
 	created, expires int64
+	revoked          bool
+}
+
+// revoked is what a revocation leaves of f: the same record, marked.
+func revoked(f stored) stored {
+	f.revoked = true
+	return f
 }
 
 // world is a rig over a real store with its own data.
@@ -313,7 +325,7 @@ func (w *world) user() string { return w.be.newUser(w.t) }
 
 // fam is a family signed in now.
 func (w *world) fam(gen int64, used bool) stored {
-	return stored{gen, used, w.now.Unix(), w.now.Add(idle).Unix()}
+	return stored{gen: gen, used: used, created: w.now.Unix(), expires: w.now.Add(idle).Unix()}
 }
 
 // put stores a new family and returns its id.

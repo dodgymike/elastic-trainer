@@ -8,14 +8,16 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dodgymike/elastic-trainer/backend/internal/store"
+	"github.com/dodgymike/elastic-trainer/backend/internal/pgstore"
 )
 
-// requestsPerMinute is each user's limit.
-const requestsPerMinute = 60
+const (
+	requestsPerMinute = 60              // each user's limit
+	touchTimeout      = 2 * time.Second // of one last-seen write
+)
 
 // userHandler serves a signed-in request.
-type userHandler func(r *http.Request, user store.User) (response, error)
+type userHandler func(r *http.Request, user pgstore.User) (response, error)
 
 // signedIn checks the access token and the account before next. The order of the checks matters.
 func (a *api) signedIn(next userHandler) handlerFunc {
@@ -32,7 +34,7 @@ func (a *api) signedIn(next userHandler) handlerFunc {
 		userID := claims.UserID
 
 		family, err := accounts.GetFamily(ctx, userID, claims.FamilyID)
-		if err := a.familyError(ctx, userID, err); err != nil {
+		if err := a.lookupError(ctx, userID, err); err != nil {
 			return response{}, err
 		}
 		if !acceptable(claims.Generation, family) {
@@ -42,49 +44,65 @@ func (a *api) signedIn(next userHandler) handlerFunc {
 		if claims.Generation == family.Generation && !family.Used {
 			err := accounts.MarkFamilyUsed(ctx, userID, claims.FamilyID, claims.Generation)
 			switch {
-			case errors.Is(err, store.ErrConditionLost):
+			case errors.Is(err, pgstore.ErrConditionLost):
 				family, err = accounts.GetFamily(ctx, userID, claims.FamilyID)
-				if err := a.familyError(ctx, userID, err); err != nil {
+				if err := a.lookupError(ctx, userID, err); err != nil {
 					return response{}, err
 				}
 				if !acceptable(claims.Generation, family) {
 					return response{}, a.refuse(ctx, userID)
 				}
 				if claims.Generation == family.Generation && !family.Used {
-					return response{}, unavailable(store.ErrConditionLost)
+					return response{}, unavailable(pgstore.ErrConditionLost)
 				}
 			default:
-				if err := a.familyError(ctx, userID, err); err != nil {
+				if err := a.lookupError(ctx, userID, err); err != nil {
 					return response{}, err
 				}
 			}
 		}
 
 		user, err := accounts.GetUser(ctx, userID)
-		if err := a.accountRefusal(ctx, userID, user, err); err != nil {
+		if err := a.lookupError(ctx, userID, err); err != nil {
 			return response{}, err
 		}
 
 		count, err := accounts.IncrementRate(ctx, userID)
-		if err != nil {
-			return response{}, unavailable(err)
+		if err := a.lookupError(ctx, userID, err); err != nil {
+			return response{}, err
 		}
 		if count > requestsPerMinute {
 			now := a.services.Clock()
 			return response{}, rateLimited(now.Truncate(time.Minute).Add(time.Minute).Sub(now))
 		}
+		return next(r, user)
+	}
+}
 
-		switch err := accounts.TouchLastSeen(ctx, user); {
-		case errors.Is(err, store.ErrUserDeleting), errors.Is(err, store.ErrNotFound):
-			return response{}, a.refuse(ctx, userID)
-		case err != nil:
-			// The next request retries it, and inactivity is judged over months.
-			id, _ := ctx.Value(requestIDKey{}).(string)
-			a.log.LogAttrs(ctx, slog.LevelWarn, "last seen not updated",
-				slog.String("request_id", id), slog.String("cause", safeCause(err)))
+// seen records the use of the account before next. DELETE must not go through it.
+func (a *api) seen(next userHandler) userHandler {
+	return func(r *http.Request, user pgstore.User) (response, error) {
+		if a.touch(r.Context(), user, true) {
+			return response{}, a.refuse(r.Context(), user.ID)
 		}
 		return next(r, user)
 	}
+}
+
+// touch is every last-seen write, with its own time limit. A failure is only logged, as the next request
+// retries it and inactivity is judged over months. A caller that canRefuse is told of a vanished user instead.
+func (a *api) touch(ctx context.Context, user pgstore.User, canRefuse bool) (vanished bool) {
+	limited, cancel := context.WithTimeout(ctx, a.touchTimeout)
+	defer cancel()
+	switch err := a.services.Accounts.TouchLastSeen(limited, user); {
+	case canRefuse && errors.Is(err, pgstore.ErrNotFound):
+		return true
+	case err != nil:
+		id, _ := ctx.Value(requestIDKey{}).(string)
+		a.log.LogAttrs(ctx, slog.LevelWarn, "last seen not updated",
+			slog.String("request_id", id), slog.String("cause", safeCause(err)))
+	}
+	return false
 }
 
 // bearerToken accepts exactly one Authorization header with the Bearer scheme.
@@ -97,16 +115,16 @@ func bearerToken(values []string) (string, bool) {
 }
 
 // acceptable allows the family's current generation and the one before it.
-func acceptable(generation int64, f store.Family) bool {
+func acceptable(generation int64, f pgstore.Family) bool {
 	return generation <= f.Generation && generation >= f.Generation-1
 }
 
-// familyError is nil, or the reply for a failed family operation.
-func (a *api) familyError(ctx context.Context, userID string, err error) error {
+// lookupError is nil, or the reply for a failed read or write of the account's rows.
+func (a *api) lookupError(ctx context.Context, userID string, err error) error {
 	switch {
 	case err == nil:
 		return nil
-	case errors.Is(err, store.ErrNotFound):
+	case errors.Is(err, pgstore.ErrNotFound):
 		return a.refuse(ctx, userID)
 	}
 	return unavailable(err)

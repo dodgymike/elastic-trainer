@@ -8,52 +8,38 @@ import (
 	"errors"
 
 	"github.com/dodgymike/elastic-trainer/backend/internal/auth"
-	"github.com/dodgymike/elastic-trainer/backend/internal/store"
+	"github.com/dodgymike/elastic-trainer/backend/internal/session"
 )
 
-// accountRefusal judges the result of a GetUser call: nil for an active account, else the reply.
-func (a *api) accountRefusal(ctx context.Context, userID string, user store.User, err error) error {
+// refuse decides every refusal of a signed-in call once its access token has verified (a bad token is
+// refused without it). Only a deletion record makes it account_gone. It never returns nil.
+func (a *api) refuse(ctx context.Context, userID string) error {
+	deleted, err := a.services.Accounts.IsDeleted(ctx, userID)
 	switch {
-	case errors.Is(err, store.ErrNotFound):
-		// A missing profile is gone only if there is a record that the account was deleted.
-		deleted, err := a.services.Deletions.IsDeleted(ctx, userID)
-		switch {
-		case err != nil:
-			return unavailable(err)
-		case deleted:
-			return errAccountGone
-		}
-		return errUnauthorized
 	case err != nil:
 		return unavailable(err)
-	case user.Status == store.StatusDeleting:
+	case deleted:
 		return errAccountGone
-	case user.Status != store.StatusActive:
-		return errUnauthorized
-	}
-	return nil
-}
-
-// refuse decides every refusal after token verification, looking at the user first: deletion removes
-// families before the profile. It never returns nil.
-func (a *api) refuse(ctx context.Context, userID string) error {
-	user, err := a.services.Accounts.GetUser(ctx, userID)
-	if refusal := a.accountRefusal(ctx, userID, user, err); refusal != nil {
-		return refusal
 	}
 	return errUnauthorized
 }
 
-// signInRefusal is the reply to a failed sign-in.
+// signInRefusal is the reply to a failed sign-in. It is never account_gone: a user who vanished part
+// way is auth.ErrAccountUnavailable, an ordinary 401, and the app tries again.
 func signInRefusal(err error) error {
+	if errors.Is(err, auth.ErrBadToken) || errors.Is(err, auth.ErrAccountUnavailable) {
+		return errUnauthorized
+	}
+	return unavailable(err)
+}
+
+// refreshRefusal is the reply to a failed refresh. package session has already read the deletion record.
+func refreshRefusal(err error) error {
 	switch {
-	case errors.Is(err, auth.ErrBadToken):
+	case errors.Is(err, session.ErrSignedOut):
 		return errUnauthorized
-	case errors.Is(err, auth.ErrAccountUnavailable):
-		if errors.Is(err, store.ErrUserDeleting) {
-			return errAccountGone
-		}
-		return errUnauthorized
+	case errors.Is(err, session.ErrAccountGone):
+		return errAccountGone
 	}
 	return unavailable(err)
 }

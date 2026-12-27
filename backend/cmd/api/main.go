@@ -12,19 +12,22 @@ import (
 
 	"github.com/aws/aws-lambda-go/lambda"
 	"github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/kms"
+	"github.com/aws/aws-sdk-go-v2/service/rdsdata"
 
 	"github.com/dodgymike/elastic-trainer/backend/internal/app"
 	"github.com/dodgymike/elastic-trainer/backend/internal/auth"
-	"github.com/dodgymike/elastic-trainer/backend/internal/store"
+	"github.com/dodgymike/elastic-trainer/backend/internal/pgstore"
+	"github.com/dodgymike/elastic-trainer/backend/internal/pgstore/dataapi"
 )
 
 // startTimeout is within Lambda's 10 seconds for start-up.
 const startTimeout = 8 * time.Second
 
 type settings struct {
-	table, signingKeyID, macKeyID, accountMACKeyID, googleClientID, issuer, audience string
+	dbClusterARN, dbSecretARN, dbName string
+
+	signingKeyID, macKeyID, accountMACKeyID, googleClientID, issuer, audience string
 }
 
 // readSettings names every missing setting and never quotes a value.
@@ -38,7 +41,9 @@ func readSettings(getenv func(string) string) (settings, error) {
 		return value
 	}
 	s := settings{
-		table:           get("TABLE_NAME"),
+		dbClusterARN:    get("DB_CLUSTER_ARN"),
+		dbSecretARN:     get("DB_SECRET_ARN"),
+		dbName:          get("DB_NAME"),
 		signingKeyID:    get("SIGNING_KEY_ID"),
 		macKeyID:        get("MAC_KEY_ID"),
 		accountMACKeyID: get("ACCOUNT_MAC_KEY_ID"),
@@ -85,12 +90,13 @@ func configure(ctx context.Context, getenv func(string) string, log *slog.Logger
 	if err != nil {
 		return none, err
 	}
+	// Nothing is asked of the database until a request needs it, so a paused one does not stop a start.
+	database := dataapi.New(rdsdata.NewFromConfig(aws), s.dbClusterARN, s.dbSecretARN, s.dbName)
 	return app.Config{
-		Log: log, Store: store.New(dynamodb.NewFromConfig(aws), s.table, store.WithClock(time.Now)),
+		Log: log, Store: pgstore.New(database, pgstore.WithClock(time.Now)),
 		Signer: signer, MAC: mac, AccountMAC: accountMAC,
 		GoogleClientID: s.googleClientID, Issuer: s.issuer, Audience: s.audience,
 		Transport: http.DefaultTransport, Clock: time.Now,
-		Deletions: app.NoDeletionRecords{}, // stand-in until the store can look up deletion records
 	}, nil
 }
 

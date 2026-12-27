@@ -13,8 +13,8 @@ import (
 	"time"
 
 	"github.com/dodgymike/elastic-trainer/backend/internal/auth"
+	"github.com/dodgymike/elastic-trainer/backend/internal/pgstore"
 	"github.com/dodgymike/elastic-trainer/backend/internal/results"
-	"github.com/dodgymike/elastic-trainer/backend/internal/store"
 )
 
 const (
@@ -31,7 +31,6 @@ type familyReply struct {
 }
 
 type userReply struct {
-	status   store.Status
 	err      error
 	lastSeen time.Time
 }
@@ -51,14 +50,21 @@ type fakes struct {
 	deleted   bool
 	recordErr error
 	putErr    error
+	deleteErr error
 	now       time.Time
-	touched   store.User
+	touched   pgstore.User
 	received  time.Time
 
 	nonceErr  error
 	session   auth.Session
 	signInErr error
 	idToken   string
+
+	refreshErr error
+	logoutErr  error
+	presented  string // the refresh token
+	// hang makes TouchLastSeen wait for its context to end.
+	hang bool
 }
 
 // newFakes is a signed-in request that succeeds: current generation, already used.
@@ -66,7 +72,7 @@ func newFakes() *fakes {
 	return &fakes{
 		claims:   auth.AccessClaims{UserID: "u1", FamilyID: "f1", Generation: 5},
 		families: []familyReply{{generation: 5, used: true}},
-		users:    []userReply{{status: store.StatusActive}},
+		users:    []userReply{{}},
 		count:    1,
 		now:      time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC),
 	}
@@ -83,16 +89,16 @@ func (f *fakes) Verify(token string) (auth.AccessClaims, error) {
 	return f.claims, f.verifyErr
 }
 
-func (f *fakes) GetFamily(_ context.Context, userID, familyID string) (store.Family, error) {
+func (f *fakes) GetFamily(_ context.Context, userID, familyID string) (pgstore.Family, error) {
 	f.call("GetFamily %s/%s", userID, familyID)
 	r := f.families[0]
 	if len(f.families) > 1 {
 		f.families = f.families[1:]
 	}
 	if r.err != nil {
-		return store.Family{}, r.err
+		return pgstore.Family{}, r.err
 	}
-	return store.Family{UserID: userID, ID: familyID, Generation: r.generation, Used: r.used}, nil
+	return pgstore.Family{UserID: userID, ID: familyID, Generation: r.generation, Used: r.used}, nil
 }
 
 func (f *fakes) MarkFamilyUsed(_ context.Context, userID, familyID string, generation int64) error {
@@ -100,16 +106,16 @@ func (f *fakes) MarkFamilyUsed(_ context.Context, userID, familyID string, gener
 	return f.markErr
 }
 
-func (f *fakes) GetUser(_ context.Context, userID string) (store.User, error) {
+func (f *fakes) GetUser(_ context.Context, userID string) (pgstore.User, error) {
 	f.call("GetUser %s", userID)
 	r := f.users[0]
 	if len(f.users) > 1 {
 		f.users = f.users[1:]
 	}
 	if r.err != nil {
-		return store.User{}, r.err
+		return pgstore.User{}, r.err
 	}
-	return store.User{ID: userID, Status: r.status, LastSeen: r.lastSeen}, nil
+	return pgstore.User{ID: userID, LastSeen: r.lastSeen}, nil
 }
 
 func (f *fakes) IncrementRate(_ context.Context, userID string) (int64, error) {
@@ -117,10 +123,31 @@ func (f *fakes) IncrementRate(_ context.Context, userID string) (int64, error) {
 	return f.count, f.rateErr
 }
 
-func (f *fakes) TouchLastSeen(_ context.Context, u store.User) error {
+func (f *fakes) TouchLastSeen(ctx context.Context, u pgstore.User) error {
 	f.call("TouchLastSeen %s", u.ID)
 	f.touched = u
+	if f.hang {
+		<-ctx.Done()
+		return ctx.Err()
+	}
 	return f.touchErr
+}
+
+func (f *fakes) DeleteUser(_ context.Context, userID string) error {
+	f.call("DeleteUser %s", userID)
+	return f.deleteErr
+}
+
+func (f *fakes) Refresh(_ context.Context, token string) (auth.Session, error) {
+	f.presented = token
+	f.call("Refresh")
+	return f.session, f.refreshErr
+}
+
+func (f *fakes) Logout(_ context.Context, token string) error {
+	f.presented = token
+	f.call("Logout")
+	return f.logoutErr
 }
 
 func (f *fakes) IsDeleted(_ context.Context, userID string) (bool, error) {
@@ -146,13 +173,14 @@ func (f *fakes) SignIn(_ context.Context, idToken string) (auth.Session, error) 
 // api is the real handler over the fakes, plus a signed-in route that only records that it ran.
 func (f *fakes) api(logs *bytes.Buffer) http.Handler {
 	a := New(slog.New(slog.NewJSONHandler(logs, nil)), Services{
-		Nonces: f, SignIn: f, Tokens: f, Accounts: f, Deletions: f, Results: f,
+		Nonces: f, SignIn: f, Tokens: f, Sessions: f, Accounts: f, Results: f,
 		Clock: func() time.Time { return f.now },
 	}).(*api)
-	a.routes["/v1/probe"] = map[string]handlerFunc{http.MethodGet: a.signedIn(func(_ *http.Request, u store.User) (response, error) {
+	// As the upload route: signed in and seen.
+	a.routes["/v1/probe"] = map[string]handlerFunc{http.MethodGet: a.signedIn(a.seen(func(_ *http.Request, u pgstore.User) (response, error) {
 		f.call("handler %s", u.ID)
 		return response{status: http.StatusNoContent}, nil
-	})}
+	}))}
 	return a
 }
 

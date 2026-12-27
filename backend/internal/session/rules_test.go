@@ -14,7 +14,7 @@ func TestRules(t *testing.T) {
 	const (
 		unchanged = iota
 		advanced
-		revoked
+		ended
 	)
 	for _, c := range []struct {
 		rule   string
@@ -29,13 +29,13 @@ func TestRules(t *testing.T) {
 		{"b used", 5, true, 5, nil, advanced},
 		{"c", 2, false, 1, nil, unchanged},
 		{"c later", 6, false, 5, nil, unchanged},
-		{"d previous used", 6, true, 5, ErrSignedOut, revoked},
-		{"d two behind unused", 6, false, 4, ErrSignedOut, revoked},
-		{"d two behind used", 6, true, 4, ErrSignedOut, revoked},
-		{"d far behind unused", 6, false, 1, ErrSignedOut, revoked},
-		{"d far behind used", 6, true, 1, ErrSignedOut, revoked},
-		{"ahead of the record", 5, false, 6, ErrSignedOut, revoked},
-		{"far ahead", 5, true, 60, ErrSignedOut, revoked},
+		{"d previous used", 6, true, 5, ErrSignedOut, ended},
+		{"d two behind unused", 6, false, 4, ErrSignedOut, ended},
+		{"d two behind used", 6, true, 4, ErrSignedOut, ended},
+		{"d far behind unused", 6, false, 1, ErrSignedOut, ended},
+		{"d far behind used", 6, true, 1, ErrSignedOut, ended},
+		{"ahead of the record", 5, false, 6, ErrSignedOut, ended},
+		{"far ahead", 5, true, 60, ErrSignedOut, ended},
 	} {
 		t.Run(c.rule, func(t *testing.T) {
 			w.t = t
@@ -47,12 +47,12 @@ func TestRules(t *testing.T) {
 			switch c.after {
 			case advanced:
 				w.pair(got, user, id, c.stored+1)
-				w.check(user, id, stored{c.stored + 1, false, before.created, w.now.Add(idle).Unix()})
+				w.check(user, id, stored{gen: c.stored + 1, created: before.created, expires: w.now.Add(idle).Unix()})
 			case unchanged:
 				w.pair(got, user, id, c.stored)
 				w.check(user, id, before)
-			case revoked:
-				w.check(user, id, stored{})
+			case ended:
+				w.check(user, id, revoked(before))
 			}
 			w.check(user, other, before) // only the token's own family is touched
 		})
@@ -92,11 +92,18 @@ func TestRuleAChangesNothing(t *testing.T) {
 // Rule c repeats the same token; rule e ends that, whichever way the new pair was first used.
 func TestRuleE(t *testing.T) {
 	w := newWorld(t)
-	for name, use := range map[string]func(user, id string, next auth.Session){
-		"marked used": func(user, id string, _ auth.Session) {
+	// use returns the record it leaves, given the one before it.
+	for name, use := range map[string]func(user, id string, next auth.Session, f stored) stored{
+		"marked used": func(user, id string, _ auth.Session, f stored) stored {
 			w.use(user, id, 2)
+			f.used = true
+			return f
 		},
-		"refreshed": func(_, _ string, next auth.Session) { w.refresh(next.RefreshToken, nil) },
+		"refreshed": func(_, _ string, next auth.Session, f stored) stored {
+			w.refresh(next.RefreshToken, nil)
+			f.gen, f.expires = 3, w.now.Add(idle).Unix()
+			return f
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w.t = t
@@ -113,10 +120,11 @@ func TestRuleE(t *testing.T) {
 				}
 				w.check(user, id, after) // and does not extend the expiry
 			}
-			use(user, id, next)
+			last := use(user, id, next, after)
 			w.refresh(first, ErrSignedOut)
-			w.check(user, id, stored{})
+			w.check(user, id, revoked(last))
 			w.refresh(next.RefreshToken, ErrSignedOut)
+			w.check(user, id, revoked(last))
 		})
 	}
 }
@@ -136,7 +144,9 @@ func TestLifetimes(t *testing.T) {
 		{"idle, after", idle + time.Second, -time.Second, ErrSignedOut, 0},
 		{"crossover, one second before", year - idle - time.Second, idle, nil, idle},
 		{"crossover", year - idle, idle, nil, idle},
-		{"crossover, one second after", year - idle + time.Second, idle, nil, idle - time.Second},
+		// The new expiry stops at the year's end, but a stored later one never moves earlier.
+		{"crossover, one second after", year - idle + time.Second, idle, nil, idle},
+		{"crossover, one second after, short expiry", year - idle + time.Second, time.Hour, nil, idle - time.Second},
 		{"year, last second", year - time.Second, time.Second, nil, time.Second},
 		// The stored expiry is wrongly later here: the service's own limit must hold.
 		{"year, on the dot", year, day, ErrSignedOut, 0},
@@ -144,7 +154,7 @@ func TestLifetimes(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w.t = t
-			f := stored{3, false, w.now.Add(-c.age).Unix(), w.now.Add(c.left).Unix()}
+			f := stored{gen: 3, created: w.now.Add(-c.age).Unix(), expires: w.now.Add(c.left).Unix()}
 			id := w.put(user, f)
 			got := w.refresh(w.token(user, id, 3), c.want)
 			if c.want != nil {
@@ -152,11 +162,11 @@ func TestLifetimes(t *testing.T) {
 				w.refresh(w.token(user, id, 1), c.want) // and nothing revoked
 				w.check(user, id, f)
 				w.logout(w.token(user, id, 3))
-				w.check(user, id, stored{})
+				w.check(user, id, revoked(f))
 				return
 			}
 			w.pair(got, user, id, 4)
-			w.check(user, id, stored{4, false, f.created, w.now.Add(c.newExpiryFrom).Unix()})
+			w.check(user, id, stored{gen: 4, created: f.created, expires: w.now.Add(c.newExpiryFrom).Unix()})
 		})
 	}
 }
@@ -179,7 +189,7 @@ func TestChainEndsAfterAYear(t *testing.T) {
 		if expires = w.now.Add(idle); end.Before(expires) {
 			expires = end
 		}
-		w.check(user, id, stored{gen, false, start.Unix(), expires.Unix()})
+		w.check(user, id, stored{gen: gen, created: start.Unix(), expires: expires.Unix()})
 		if gen > 20 {
 			t.Fatal("the chain did not end")
 		}
@@ -201,7 +211,7 @@ func TestMaxGeneration(t *testing.T) {
 	w.check(user, id, w.fam(last, false))
 	w.pair(w.refresh(before, nil), user, id, last)
 	w.refresh(got.RefreshToken, ErrSignedOut)
-	w.check(user, id, stored{})
+	w.check(user, id, revoked(w.fam(last, false)))
 }
 
 func TestKeyRotation(t *testing.T) {
@@ -308,7 +318,9 @@ func TestLogout(t *testing.T) {
 		{"previous", 3, false, nil},
 		{"old", 1, false, nil},
 		{"ahead", 9, false, nil},
-		{"expired", 4, false, func() stored { return stored{4, false, w.now.Add(-year - day).Unix(), w.now.Unix() - 1} }},
+		{"expired", 4, false, func() stored {
+			return stored{gen: 4, created: w.now.Add(-year - day).Unix(), expires: w.now.Unix() - 1}
+		}},
 		{"deleted account", 4, true, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -326,13 +338,35 @@ func TestLogout(t *testing.T) {
 			h := hook(w.db)
 			is(t, w.service(h).Logout(context.Background(), w.token(user, id, c.token)), nil)
 			h.called(t, "RevokeFamily") // no account state is read
-			w.check(user, id, stored{})
+			left := revoked(f)
 			if c.deleted {
+				left = stored{} // the row went with the account
 				w.holds(user, false, 0)
 			} else {
 				w.check(user, other, w.fam(4, false))
 			}
+			w.check(user, id, left)
 			w.logout(w.token(user, id, c.token)) // repeated
+			w.check(user, id, left)
+		})
+	}
+}
+
+// Once signed out, by logout or by reuse, neither generation that used to work does, and it is never account_gone.
+func TestSignedOutFamilyStaysSignedOut(t *testing.T) {
+	w := newWorld(t)
+	for name, end := range map[string]func(user, id string){
+		"logout": func(user, id string) { w.logout(w.token(user, id, 3)) },
+		"reuse":  func(user, id string) { w.refresh(w.token(user, id, 1), ErrSignedOut) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			w.t = t
+			user, id := w.family(3, false) // unused, so 2 would repeat and 3 would rotate
+			end(user, id)
+			for _, gen := range []int64{3, 2, 3} {
+				w.refresh(w.token(user, id, gen), ErrSignedOut)
+			}
+			w.check(user, id, revoked(w.fam(3, false)))
 		})
 	}
 }

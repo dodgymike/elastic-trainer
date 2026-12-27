@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -10,7 +11,6 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -52,22 +52,16 @@ func listeningAddr(t *testing.T, line string) string {
 	return entry.Addr
 }
 
-// fakeDatabase answers the one call made at start-up, so these tests need no DynamoDB.
-func fakeDatabase(t *testing.T) string {
-	t.Helper()
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte("{}"))
-	}))
-	t.Cleanup(server.Close)
-	return server.URL
-}
+// noDatabase names a loopback port nothing listens on. The pool connects on first use and start-up asks
+// nothing of it, so these tests need no PostgreSQL.
+const noDatabase = "postgres://app@127.0.0.1:1/none"
 
 func start(t *testing.T) (addr string, out lines, cancel context.CancelFunc, done chan error) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	out, done = make(lines, 16), make(chan error, 1)
-	args := []string{"-addr", "127.0.0.1:0", "-dynamodb", fakeDatabase(t)}
+	args := []string{"-addr", "127.0.0.1:0", "-database", noDatabase}
 	go func() { done <- run(ctx, args, out) }()
 	return listeningAddr(t, next(t, out)), out, cancel, done
 }
@@ -183,7 +177,7 @@ func TestDefaultAddressIsLoopback(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	out, done := make(lines, 16), make(chan error, 1)
-	args := []string{"-dynamodb", fakeDatabase(t)}
+	args := []string{"-database", noDatabase}
 	go func() { done <- run(ctx, args, out) }()
 	const want = "127.0.0.1:8080"
 	select {
@@ -223,9 +217,8 @@ func TestRunErrors(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
-	db := fakeDatabase(t)
 	for name, args := range map[string][]string{
-		"occupied port": {"-addr", taken.Addr().String(), "-dynamodb", db},
+		"occupied port": {"-addr", taken.Addr().String(), "-database", noDatabase},
 		"bad address":   {"-addr", "not-an-address"},
 		"unknown flag":  {"-nope"},
 	} {
@@ -235,6 +228,22 @@ func TestRunErrors(t *testing.T) {
 	}
 	if err := run(ctx, []string{"-h"}, io.Discard); !errors.Is(err, flag.ErrHelp) {
 		t.Errorf("-h returned %v", err)
+	}
+}
+
+// The flag package's own messages repeat what was typed, so none of them may get out.
+func TestBadFlagIsNotRepeated(t *testing.T) {
+	output := captureOutput(t)
+	const typed = "postgres://app:MARKER-typed@192.0.2.1/db"
+	for _, arg := range []string{"---database=" + typed, "-" + typed} {
+		var out bytes.Buffer
+		err := run(t.Context(), []string{arg}, &out)
+		if err == nil || strings.Contains(err.Error(), "MARKER") || out.Len() != 0 {
+			t.Errorf("%s: %v %s", arg, err, &out)
+		}
+	}
+	if got := output(); got != "" {
+		t.Errorf("written to stdout or stderr: %q", got)
 	}
 }
 

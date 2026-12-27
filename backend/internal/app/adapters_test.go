@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/dodgymike/elastic-trainer/backend/internal/auth"
+	"github.com/dodgymike/elastic-trainer/backend/internal/pgstore"
 	"github.com/dodgymike/elastic-trainer/backend/internal/results"
-	"github.com/dodgymike/elastic-trainer/backend/internal/store"
 )
 
 var errStore = errors.New("some store failure")
@@ -20,54 +20,64 @@ var errStore = errors.New("some store failure")
 // fakeDB records what the adapters pass on, and fails each operation as told. It is read-only after set-up
 // when shared between goroutines.
 type fakeDB struct {
-	consumeErr, findErr, createErr, putErr, touchErr error
+	consumeErr, findErr, createErr, putErr error
+	deletedErr                             error
+	deleted                                bool
 
-	hash     store.NonceHash
+	hash     pgstore.NonceHash
 	expires  time.Time
 	key      string
 	family   [2]string
 	existing []string
 	userID   string
 	received time.Time
-	batch    []store.Result
-	touched  store.User
+	batch    []pgstore.Result
 }
 
-func (f *fakeDB) ConsumeNonce(_ context.Context, hash store.NonceHash, expiresAt time.Time) error {
+func (f *fakeDB) ConsumeNonce(_ context.Context, hash pgstore.NonceHash, expiresAt time.Time) error {
 	f.hash, f.expires = hash, expiresAt
 	return f.consumeErr
 }
 
-func (f *fakeDB) FindOrCreateUser(_ context.Context, googleKey string) (store.User, error) {
+func (f *fakeDB) FindOrCreateUser(_ context.Context, googleKey string) (pgstore.User, error) {
 	f.key = googleKey
 	if f.findErr != nil {
-		return store.User{}, f.findErr
+		return pgstore.User{}, f.findErr
 	}
-	return store.User{ID: "store-user", LastSeen: at}, nil
+	return pgstore.User{ID: "store-user", LastSeen: at}, nil
 }
 
-func (f *fakeDB) CreateFamily(_ context.Context, userID, familyID string, expiresAt time.Time) (store.Family, error) {
+func (f *fakeDB) CreateFamily(_ context.Context, userID, familyID string, expiresAt time.Time) (pgstore.Family, error) {
 	f.family, f.expires = [2]string{userID, familyID}, expiresAt
-	return store.Family{}, f.createErr
+	return pgstore.Family{}, f.createErr
 }
 
-func (f *fakeDB) PutNew(_ context.Context, userID string, receivedAt time.Time, batch []store.Result) ([]string, error) {
+func (f *fakeDB) PutNew(_ context.Context, userID string, receivedAt time.Time, batch []pgstore.Result) ([]string, error) {
 	f.userID, f.received, f.batch = userID, receivedAt, batch
 	return f.existing, f.putErr
 }
 
-func (f *fakeDB) TouchLastSeen(_ context.Context, u store.User) error {
-	f.touched = u
-	return f.touchErr
+// The store records last seen in FindOrCreateUser, so sign-in must not.
+func (*fakeDB) TouchLastSeen(context.Context, pgstore.User) error {
+	panic("sign-in called TouchLastSeen")
 }
 
+func (f *fakeDB) IsDeleted(context.Context, string) (bool, error) { return f.deleted, f.deletedErr }
+
 // The other account methods only complete Store.
-func (*fakeDB) GetFamily(context.Context, string, string) (store.Family, error) {
-	return store.Family{}, errStore
+func (*fakeDB) GetFamily(context.Context, string, string) (pgstore.Family, error) {
+	return pgstore.Family{}, errStore
 }
 func (*fakeDB) MarkFamilyUsed(context.Context, string, string, int64) error { return errStore }
-func (*fakeDB) GetUser(context.Context, string) (store.User, error)         { return store.User{}, errStore }
-func (*fakeDB) IncrementRate(context.Context, string) (int64, error)        { return 0, errStore }
+func (*fakeDB) GetUser(context.Context, string) (pgstore.User, error) {
+	return pgstore.User{}, errStore
+}
+func (*fakeDB) IncrementRate(context.Context, string) (int64, error) { return 0, errStore }
+func (*fakeDB) RevokeFamily(context.Context, string, string) error   { return errStore }
+func (*fakeDB) DeleteUser(context.Context, string) error             { return errStore }
+func (*fakeDB) AdvanceFamily(context.Context, string, string, int64, time.Time) error {
+	return errStore
+}
 
 var at = time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
 
@@ -83,9 +93,9 @@ func TestUseNonce(t *testing.T) {
 	raw := bytes.Repeat([]byte{0xab, 0x01}, 16)
 	for _, tc := range []struct{ db, want error }{
 		{nil, nil},
-		{store.ErrConditionLost, auth.ErrNonceUsed},
-		{store.ErrInvalid, auth.ErrNonceUsed},
-		{store.ErrBusy, store.ErrBusy},
+		{pgstore.ErrConditionLost, auth.ErrNonceUsed},
+		{pgstore.ErrInvalid, auth.ErrNonceUsed},
+		{pgstore.ErrBusy, pgstore.ErrBusy},
 		{errStore, errStore},
 	} {
 		db := &fakeDB{consumeErr: tc.db}
@@ -109,39 +119,18 @@ func TestUseNonce(t *testing.T) {
 }
 
 func TestFindOrCreateUser(t *testing.T) {
-	for _, tc := range []struct{ find, touch, want error }{
-		{nil, nil, nil},
-		{store.ErrUserDeleting, nil, auth.ErrAccountUnavailable},
-		{store.ErrUserNotActive, nil, auth.ErrAccountUnavailable},
-		{store.ErrBusy, nil, store.ErrBusy},
-		{errStore, nil, errStore},
-		{nil, store.ErrUserDeleting, auth.ErrAccountUnavailable},
-		{nil, store.ErrNotFound, auth.ErrAccountUnavailable},
-		{nil, store.ErrBusy, store.ErrBusy},
-		{nil, errStore, errStore},
-	} {
-		db := &fakeDB{findErr: tc.find, touchErr: tc.touch}
+	for _, stored := range []error{nil, pgstore.ErrBusy, pgstore.ErrNotFound, errStore} {
+		db := &fakeDB{findErr: stored}
 		a := &authStore{db: db}
 		id, err := a.FindOrCreateUser(context.Background(), "the-key", "auth-new-id", at)
-		check(t, "find", err, tc.want)
-		stored := tc.find
-		if stored == nil {
-			stored = tc.touch
-		}
+		check(t, "find", err, stored) // passed on, so a 503
 		check(t, "remembered", a.err, stored)
 		want := ""
-		if tc.want == nil {
+		if stored == nil {
 			want = "store-user" // never auth's new id
 		}
 		if id != want || db.key != "the-key" {
 			t.Errorf("id %q, key %q", id, db.key)
-		}
-		touched := store.User{} // not touched after a failed find
-		if tc.find == nil {
-			touched = store.User{ID: "store-user", LastSeen: at}
-		}
-		if db.touched != touched {
-			t.Errorf("touched %+v", db.touched)
 		}
 	}
 }
@@ -149,10 +138,9 @@ func TestFindOrCreateUser(t *testing.T) {
 func TestCreateFamily(t *testing.T) {
 	for _, tc := range []struct{ db, want error }{
 		{nil, nil},
-		{store.ErrUserDeleting, auth.ErrAccountUnavailable},
-		{store.ErrNotFound, auth.ErrAccountUnavailable},
-		{store.ErrUserNotActive, auth.ErrAccountUnavailable},
-		{store.ErrBusy, store.ErrBusy},
+		{pgstore.ErrNotFound, auth.ErrAccountUnavailable},
+		{pgstore.ErrConditionLost, pgstore.ErrConditionLost},
+		{pgstore.ErrBusy, pgstore.ErrBusy},
 		{errStore, errStore},
 	} {
 		db := &fakeDB{createErr: tc.db}
@@ -172,10 +160,10 @@ func TestResultStore(t *testing.T) {
 		Completed: true,
 		Exercises: []results.Exercise{{ExerciseID: "e", SetsCompleted: 4, RepsCompleted: 5, WorkSeconds: 6, Skipped: true}},
 	}}
-	want := []store.Result{{
+	want := []pgstore.Result{{
 		ResultID: "r", SessionID: "s", ProgrammeID: "p", StartedAtEpochMs: 1, FinishedAtEpochMs: 2, ActiveSeconds: 3,
 		Completed: true,
-		Exercises: []store.Exercise{{ExerciseID: "e", SetsCompleted: 4, RepsCompleted: 5, WorkSeconds: 6, Skipped: true}},
+		Exercises: []pgstore.Exercise{{ExerciseID: "e", SetsCompleted: 4, RepsCompleted: 5, WorkSeconds: 6, Skipped: true}},
 	}}
 	db := &fakeDB{existing: []string{"r"}}
 	existing, err := resultStore{db}.PutNew(context.Background(), "u", at, in)
@@ -186,8 +174,8 @@ func TestResultStore(t *testing.T) {
 		t.Errorf("passed %q %v %+v", db.userID, db.received, db.batch)
 	}
 	for _, tc := range []struct{ db, want error }{
-		{store.ErrUserNotActive, results.ErrUserNotActive},
-		{store.ErrBusy, store.ErrBusy},
+		{pgstore.ErrUserNotActive, results.ErrUserNotActive},
+		{pgstore.ErrBusy, pgstore.ErrBusy},
 		{errStore, errStore},
 	} {
 		_, err := resultStore{&fakeDB{putErr: tc.db}}.PutNew(context.Background(), "u", at, in)
