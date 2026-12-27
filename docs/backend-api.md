@@ -42,7 +42,7 @@ Refresh tokens are opaque and never stored; the server keeps only the family's c
 - c. The immediately previous generation, while the new pair is still unused: return the same new
   refresh token again, with a freshly signed access token.
 - d. The immediately previous generation after the new pair was used, or anything older: revoke the
-  family, 401.
+  family, 401. A generation ahead of the record, or one at the generation cap, also revokes it.
 - e. The new pair counts as used at the first API call with its access token, or when its refresh
   token is refreshed.
 - A family ends after 60 days without a refresh, or 365 days after sign-in.
@@ -56,16 +56,18 @@ means "signed out".
 - `POST /v1/auth/logout { "refreshToken" }` → revokes the family. 204, or 503 with `Retry-After` when the server
   could not confirm it. The app clears its tokens at once either way; on a 503 or no network it retries the logout
   in the background a few times, keeping the refresh token only for that. If it never gets through, the family
-  ends by itself after 60 days without a refresh.
+  ends by itself after 60 days without a refresh. A malformed body or wrong content type gets a 400.
 - `DELETE /v1/me` → deletes the account and all its results, revokes all tokens. 204.
 
 ## 3. What the backend stores about a person
 
 - A backend user id, a keyed hash of the Google account id (`sub`), and created and last-seen times.
 - A record of each sign-in: a random id, dates and state, kept after logout until it would have expired, at most
-  60 days after its last use.
+  60 days after its last use (removed by a daily sweep, so within a day after that).
 - A request count for the last active minute, to limit abuse.
-- After a deletion, the random user id and dates for 14 days, or up to 28 days if a backup is restored.
+- After a deletion, the random user id and dates for 14 days, or up to 28 days if a backup is restored (each
+  removed by the daily sweep within a day after that).
+- Each uploaded result's allow-listed fields, plus when the server received it.
 - Nothing else: no name, email, photo, locale, device identifier or stored IP address. Google's ID token
   also carries the email, name and picture; the backend and the app drop them at once (D28).
 - Logs never contain tokens or request bodies.
@@ -143,7 +145,7 @@ and `EXERCISE_UPLOAD_FIELDS` leave the phone.
   earlier delete got through). Google sign-in never replies `account_gone`: one that meets a deletion either creates a new, empty account or
   gets an ordinary 401 and is tried again. An account that is simply not found gets an ordinary 401. The app purges
   that account's queued results only on status 401 with exactly this code, never on a 404 or a bare 401
-  (API Gateway sends 404s of its own). Logout replies 204 (or 503, see section 2).
+  (API Gateway sends 404s of its own). Logout replies 204 (or 503, see section 2; 400 for a malformed body).
 - Waking up: the first request after a quiet spell can take several seconds or get `503` with
   `Retry-After: 5`. The app treats a 503 as "try again later" (honouring `Retry-After` when present) on
   sign-in, refresh and upload; a 503 from refresh never signs anyone out.

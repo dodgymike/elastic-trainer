@@ -736,3 +736,13 @@ Numbered, dated, append-only.
     and `WAKE_LOCK` / `FOREGROUND_SERVICE` (already declared by the timer). Its components (job service, alarm and
     constraint receivers, a diagnostics receiver guarded by the system-only `DUMP` permission) do nothing without a
     scheduled job, and none is scheduled without `backend.url`.
+
+- **D35 (2026-12-27) Backend review: accepted trade-offs and wording.** From the code, security and privacy reviews of
+  the backend at 2095c12.
+  - A refresh with the previous generation while the new pair is unused returns the current pair (contract rule c).
+    It covers lost replies on poor signal; the cost is that a stolen previous token works until the new pair is used,
+    when reuse revokes the family. Accepted, also recorded in backend/DESIGN.md.
+  - Expired sign-in records and deletion records go on a daily sweep, so the contract and README say "within a day"
+    after the stated limits.
+  - Each stored result also keeps the server's receipt time, used to spot recent activity on a restored copy; the
+    contract and README now list it.
