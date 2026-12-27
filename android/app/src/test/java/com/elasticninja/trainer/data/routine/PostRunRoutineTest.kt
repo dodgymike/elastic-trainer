@@ -131,13 +131,13 @@ class PostRunRoutineTest {
             routine.sessions.forEach { add(it.title) }
             routine.exercises.values.forEach { e -> addAll(listOfNotNull(e.name, e.howTo, e.cue, e.easier, e.equipment, e.why)) }
         }.joinToString("\n").lowercase()
-        listOf("prevent", "protect", "recover", "soreness", "heal", "cure", "treat", "injury-free", "reduce injur").forEach {
-            assertTrue("claim word: $it", it !in text)
-        }
+        val claims = listOf(
+            "prevent", "protect", "recover", "recovery", "soreness", "heal", "cure", "treat", "injury-free", "reduce injur",
+        ).map { Regex(Regex.escape(it)) } + Regex("""\bease[sd]?\b""")
+        claims.forEach { assertTrue("claim word: ${it.pattern}", !it.containsMatchIn(text)) }
     }
 
     @Test fun loaderRejectsBrokenRoutines() {
-        val ok = asset(RoutineLoader.POST_RUN_ASSET)
         assertNull(RoutineLoader.load(null))
         assertNull(RoutineLoader.load("{not json"))
         assertNull(RoutineLoader.load(ok.replace("\"exerciseKey\": \"pr-glute\"", "\"exerciseKey\": \"pr-missing\"")))
@@ -146,6 +146,42 @@ class PostRunRoutineTest {
         val bare = requireNotNull(RoutineLoader.load(ok))
         assertNull(bare.poses)
         assertTrue(bare.routine.exercises.values.all { it.diagramKey == null })
+    }
+
+    private val ok = asset(RoutineLoader.POST_RUN_ASSET)
+
+    @Test fun loaderRejectsOversizeAndEmptyRoutines() {
+        val pad = "x".repeat(com.elasticninja.trainer.data.handover.MAX_HANDOVER_ASSET_BYTES)
+        assertNull(RoutineLoader.load(ok.replaceFirst("{", "{\"pad\": \"$pad\",")))
+        val noSessions = Regex("\"sessions\": \\[.*?\\],\\s*\"exercises\"", RegexOption.DOT_MATCHES_ALL)
+        val none = ok.replace(noSessions, "\"sessions\": [], \"exercises\"")
+        assertTrue(none != ok)
+        assertNull(RoutineLoader.load(none))
+        val shortItems = Regex("(\"key\": \"short\",\\s*\"title\": \"[^\"]*\",\\s*\"minutes\": 5,\\s*\"items\": )\\[.*?\\]", RegexOption.DOT_MATCHES_ALL)
+        val emptyShort = ok.replace(shortItems, "$1[]")
+        assertTrue(emptyShort != ok)
+        assertNull(RoutineLoader.load(emptyShort))
+    }
+
+    @Test fun loaderRejectsOutOfRangeTimings() {
+        assertNull(RoutineLoader.load(ok.replace("\"restSeconds\": 10", "\"restSeconds\": -1")))
+        assertNull(RoutineLoader.load(ok.replace("\"restSeconds\": 10", "\"restSeconds\": 121")))
+        assertNotNull(RoutineLoader.load(ok.replace("\"restSeconds\": 10", "\"restSeconds\": 120")))
+        assertNull(RoutineLoader.load(ok.replaceFirst("\"repSeconds\": 5.0", "\"repSeconds\": 0.0")))
+        assertNull(RoutineLoader.load(ok.replaceFirst("\"repSeconds\": 5.0", "\"repSeconds\": -2.0")))
+        assertNull(RoutineLoader.load(ok.replaceFirst("\"repSeconds\": 5.0", "\"repSeconds\": 61.0")))
+        assertNotNull(RoutineLoader.load(ok.replaceFirst("\"repSeconds\": 5.0", "\"repSeconds\": 60.0")))
+        assertNull(RoutineLoader.load(ok.replace("\"dose\": \"2 × 10\"", "\"dose\": \"as many as you like\"")))
+    }
+
+    @Test fun brokenFigureJsonLeavesTheRoutineWithoutFigures() {
+        val r = requireNotNull(RoutineLoader.load(ok, "{not json", "{\"diagrams\": 3}"))
+        assertNull(r.poses)
+        assertTrue(r.routine.exercises.values.all { it.diagramKey == null })
+        // A broken routine-poses file still leaves the shared figures in use.
+        val shared = requireNotNull(RoutineLoader.load(ok, "{not json", asset("diagrams/first-chair-poses.json")))
+        assertEquals("bridge", shared.routine.exercises.getValue("pr-bridge").diagramKey)
+        assertNull(shared.routine.exercises.getValue("pr-walk").diagramKey)
     }
 
     @Test fun reusedFiguresComeFromTheSharedPoses() {

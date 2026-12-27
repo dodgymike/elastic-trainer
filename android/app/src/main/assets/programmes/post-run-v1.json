@@ -114,9 +114,9 @@
     "pr-calf-straight": {
       "key": "pr-calf-straight",
       "kind": "stretch",
-      "name": "Wall calf stretch, straight knee",
+      "name": "Straight-knee calf stretch",
       "howTo": "Stand facing a wall with your hands on it and step one foot back. Keep that back leg straight and its heel on the floor, then lean in gently until you feel a mild stretch in the calf.",
-      "cue": "Toes point forward. Flat floor only, never off a step, and don't force the heel down.",
+      "cue": "Flat floor, toes forward. Don't force the heel down.",
       "easier": "Take a shorter step back so the stretch is lighter.",
       "diagramKey": "pr-calf-straight",
       "equipment": "A wall",
@@ -125,8 +125,8 @@
     "pr-calf-bent": {
       "key": "pr-calf-bent",
       "kind": "stretch",
-      "name": "Wall calf stretch, bent knee",
-      "howTo": "From the same position, bring the back foot in a little and bend both knees, keeping the back heel down. You should feel a gentle stretch lower down, near the ankle.",
+      "name": "Bent-knee calf stretch",
+      "howTo": "Stand facing a wall with your hands on it and one foot a small step back. Bend both knees, keeping the back heel down, until you feel a mild stretch low in the calf, near the ankle.",
       "cue": "Sink your hips straight down, not forward. Keep the heel down without forcing it.",
       "easier": "Bend the knee less, or bring the back foot in closer.",
       "diagramKey": "pr-calf-bent",
@@ -137,9 +137,9 @@
       "key": "pr-hip-kneel",
       "kind": "stretch",
       "name": "Kneeling hip stretch",
-      "howTo": "Kneel on one knee on a soft surface with the other foot flat in front. Tuck your tailbone under a little, then shift your hips forward until you feel a stretch at the front of the back hip.",
-      "cue": "Keep your back tall and don't let it arch. Squeeze the buttock of the kneeling leg.",
-      "easier": "Do it standing in a short split stance, holding a chair, with the back knee soft.",
+      "howTo": "Kneel on one knee on a soft surface with the other foot flat in front. Tuck your bottom under a little, then shift your hips forward until you feel a mild stretch at the front of the back hip.",
+      "cue": "Keep your back tall and don't let it arch. Squeeze the buttock on the kneeling side.",
+      "easier": "Do it standing, one foot a step in front of the other, holding a chair, with the back knee slightly bent.",
       "diagramKey": "pr-hip-kneel",
       "equipment": "A mat or folded towel; a chair to hold if you like",
       "why": "Running tightens the front of the hips, and looser hips help you stand tall and sink into turns."
@@ -148,8 +148,8 @@
       "key": "pr-hamstring",
       "kind": "stretch",
       "name": "Lying hamstring stretch",
-      "howTo": "Lie on your back with one knee bent and that foot on the floor. Loop a towel round the other foot, lift the leg and gently straighten the knee until you feel a stretch behind the thigh.",
-      "cue": "Keep your back and head resting on the floor. Leave a slight bend in the knee.",
+      "howTo": "Lie on your back with one knee bent and that foot on the floor. Loop a towel round the other foot, lift the leg and gently straighten the knee, keeping a slight bend, until you feel a mild stretch behind the thigh.",
+      "cue": "Keep your back and head on the floor.",
       "easier": "Hold the leg lower, or keep the knee more bent.",
       "diagramKey": "pr-hamstring",
       "equipment": "A mat and a towel or strap",
@@ -158,46 +158,46 @@
     "pr-glute": {
       "key": "pr-glute",
       "kind": "stretch",
-      "name": "Lying glute stretch",
-      "howTo": "Lie on your back with both knees bent. Cross one ankle over the other knee, then hold behind the lower thigh and draw it gently towards you until you feel a stretch in the buttock.",
-      "cue": "Keep your head and shoulders relaxed on the floor. Flex the foot of the crossed leg.",
+      "name": "Lying buttock stretch",
+      "howTo": "Lie on your back with both knees bent. Cross one ankle over the other knee, then hold behind the thigh of the bottom leg and gently pull it towards your chest until you feel a mild stretch in the buttock.",
+      "cue": "Keep your head and shoulders on the floor. Pull the toes of the crossed foot up towards your shin.",
       "easier": "Keep the bottom foot on the floor and just let the crossed knee fall open.",
       "diagramKey": "pr-glute",
       "equipment": "A mat",
-      "why": "Free-moving hips and glutes help you steer the board from your hips."
+      "why": "Free-moving hips and buttocks help you steer the board from your hips."
     },
     "pr-thigh": {
       "key": "pr-thigh",
       "kind": "stretch",
       "name": "Side-lying thigh stretch",
-      "howTo": "Lie on your side with your head resting on your lower arm. Hold the top ankle, or a towel looped round it, and draw the heel gently towards your buttock until you feel a stretch at the front of the thigh.",
+      "howTo": "Lie on your side with your head resting on your lower arm. Hold the top ankle, or a towel looped round it, and draw the heel gently towards your buttock until you feel a mild stretch at the front of the thigh.",
       "cue": "Keep your knees together and push the top hip slightly forward. Don't arch your back.",
-      "easier": "Loop a towel round the ankle so you don't have to reach.",
+      "easier": "Let the heel stay further from your buttock.",
       "diagramKey": "pr-thigh",
       "equipment": "A mat; a towel if you like",
-      "why": "Riding works the front of your thighs hard, and this eases them after your run."
+      "why": "Riding works the front of your thighs hard; this keeps them moving freely."
     },
     "pr-open-book": {
       "key": "pr-open-book",
       "kind": "mobility",
       "name": "Open book",
-      "howTo": "Lie on your side with your knees bent up in front and both arms straight out in front, palms together. Slowly open the top arm across to the other side, turning your chest to the ceiling, then bring it back.",
-      "cue": "Keep your knees together on the floor. Turn only as far as is comfortable and let your eyes follow your hand.",
+      "howTo": "Lie on your side with your knees bent up in front and both arms straight out in front, palms together. Slowly lift the top arm up and over to the other side, turning your chest to the ceiling, then bring it back.",
+      "cue": "Knees stay together. Turn only as far as is comfortable.",
       "easier": "Make the movement smaller, or rest the top hand on your chest as you turn.",
       "diagramKey": "pr-open-book",
       "equipment": "A mat; a pillow under your head if you like",
-      "why": "Turning your upper body leads each turn on the board."
+      "why": "Turning your upper body starts each turn on the board; this keeps your upper back free to turn."
     },
     "pr-bridge": {
       "key": "pr-bridge",
       "kind": "strength",
       "name": "Glute bridge",
       "howTo": "Lie on your back with your knees bent and feet flat, hip-width apart. Squeeze your buttocks and lift your hips until your body makes a straight line from shoulders to knees, pause, then lower slowly.",
-      "cue": "Lift with your buttocks, not your back, and don't arch at the top. Keep your knees in line with your feet.",
+      "cue": "Lift with your buttocks, not your back.",
       "easier": "Lift only halfway.",
       "diagramKey": "bridge",
       "equipment": "A mat",
-      "why": "Strong glutes help keep your knees in line and give you power for edging and soaking up bumps."
+      "why": "Strong buttock muscles help keep your knees in line and give you power for pressing on the edge and soaking up bumps."
     },
     "pr-bird-dog": {
       "key": "pr-bird-dog",
@@ -207,7 +207,7 @@
       "cue": "Keep your back flat and still, as if a cup were sitting on it. Reach long, not high.",
       "easier": "Move only the leg, or only the arm, and keep the other three points down.",
       "diagramKey": "bird",
-      "equipment": "A mat",
+      "equipment": "A mat, or a folded towel under your knees",
       "why": "Trains your trunk to stay steady while your arms and legs move, as it has to on the board."
     },
     "pr-side-plank": {
@@ -215,7 +215,7 @@
       "kind": "strength",
       "name": "Side plank on knees",
       "howTo": "Lie on your side, propped on your elbow, with your knees bent behind you. Lift your hips so your body makes a straight line from head to knees, and hold.",
-      "cue": "Keep your elbow under your shoulder. Push your hips forward; don't let them sag back.",
+      "cue": "Elbow under shoulder. Keep your hips pushed forward, not dropping.",
       "easier": "Lift for 5 to 10 seconds at a time, or keep your hips a little lower.",
       "diagramKey": "pr-side-plank",
       "equipment": "A mat",
