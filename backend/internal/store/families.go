@@ -43,18 +43,21 @@ func userFailure(c *types.TransactionCanceledException) error {
 	if len(c.CancellationReasons[0].Item) == 0 {
 		return ErrNotFound
 	}
-	return ErrUserDeleting
+	if status, _ := getStr(c.CancellationReasons[0].Item, "status"); status == string(StatusDeleting) {
+		return ErrUserDeleting
+	}
+	return ErrUserNotActive
 }
 
-// CreateFamily starts a family at generation 1 for an active user.
-func (s *Store) CreateFamily(ctx context.Context, userID string, expiresAt time.Time) (Family, error) {
+// CreateFamily starts family familyID at generation 1 for an active user; it never overwrites one.
+func (s *Store) CreateFamily(ctx context.Context, userID, familyID string, expiresAt time.Time) (Family, error) {
 	const op = "CreateFamily"
 	now := s.now().Unix()
-	if !validID(userID) || expiresAt.Unix() <= now {
+	if !validID(userID) || !validID(familyID) || expiresAt.Unix() <= now {
 		return Family{}, ErrInvalid
 	}
 	f := Family{
-		UserID: userID, ID: newID(), Generation: 1,
+		UserID: userID, ID: familyID, Generation: 1,
 		CreatedAt: time.Unix(now, 0).UTC(), ExpiresAt: time.Unix(expiresAt.Unix(), 0).UTC(),
 	}
 	it := familyKey(userID, f.ID)

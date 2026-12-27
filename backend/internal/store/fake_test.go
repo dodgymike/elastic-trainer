@@ -100,7 +100,7 @@ var writeOps = []operation{
 	{"TouchLastSeen", func(c context.Context, s *Store) error { return s.TouchLastSeen(c, User{ID: markerUser}) }},
 	{"MarkUserDeleting", func(c context.Context, s *Store) error { return s.MarkUserDeleting(c, markerUser) }},
 	{"CreateFamily", func(c context.Context, s *Store) error {
-		_, err := s.CreateFamily(c, markerUser, hourAhead)
+		_, err := s.CreateFamily(c, markerUser, markerFamily, hourAhead)
 		return err
 	}},
 	{"AdvanceFamily", func(c context.Context, s *Store) error {
@@ -416,7 +416,7 @@ func TestInvalidArgumentsSendNothing(t *testing.T) {
 			func() error { _, err := s.GetUser(ctx, bad); return err }(),
 			s.TouchLastSeen(ctx, User{ID: bad}),
 			s.MarkUserDeleting(ctx, bad),
-			func() error { _, err := s.CreateFamily(ctx, bad, hourAhead); return err }(),
+			func() error { _, err := s.CreateFamily(ctx, bad, markerFamily, hourAhead); return err }(),
 			func() error { _, err := s.GetFamily(ctx, bad, markerFamily); return err }(),
 			func() error { _, err := s.GetFamily(ctx, markerUser, bad); return err }(),
 			s.AdvanceFamily(ctx, bad, markerFamily, 1, hourAhead),

@@ -6,8 +6,6 @@ import (
 	"maps"
 	"reflect"
 	"slices"
-	"strconv"
-	"strings"
 	"testing"
 	"time"
 )
@@ -38,47 +36,53 @@ func TestJSONFieldsEqualKeepList(t *testing.T) {
 	}
 }
 
-// The fixture can be replaced by any bare array in the app's current export shape, without resultId:
-// its values, ids and length are not assumed.
+// The fixture is shared with the app; its values, ids and length are not assumed.
 // Synthetic data only: never a real export, as this repo is public.
 func TestAppExport(t *testing.T) {
 	export := appExport(t)
-	wantCode(t, string(export), CodeInvalidRequest) // the bare array, as exported today
-
-	var entries []json.RawMessage
-	if err := json.Unmarshal(export, &entries); err != nil {
+	var request struct {
+		Results []json.RawMessage `json:"results"`
+	}
+	if err := json.Unmarshal(export, &request); err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) == 0 {
-		t.Fatal("fixture has no results")
+	if len(request.Results) == 0 || len(request.Results) > MaxResults {
+		t.Fatalf("fixture has %d results", len(request.Results))
 	}
-	var wrapped, ids []string
+	keys := func(v map[string]any) []string { return slices.Sorted(maps.Keys(v)) }
+	sorted := func(s []string) []string { return slices.Sorted(slices.Values(s)) }
+	var ids []string
 	var newest int64
-	for i, raw := range entries {
-		var keys map[string]any
-		if err := json.Unmarshal(raw, &keys); err != nil {
+	for i, raw := range request.Results {
+		var entry map[string]any
+		if err := json.Unmarshal(raw, &entry); err != nil {
 			t.Fatal(err)
 		}
-		if got, want := slices.Sorted(maps.Keys(keys)), slices.Sorted(slices.Values(uploadFields)); !slices.Equal(got, want) {
+		if got, want := keys(entry), sorted(append(slices.Clone(uploadFields), "resultId")); !slices.Equal(got, want) {
 			t.Fatalf("fixture entry %d fields = %v", i, got)
 		}
-		var times Result
-		if err := json.Unmarshal(raw, &times); err != nil {
+		exercises, _ := entry["exercises"].([]any)
+		for _, e := range exercises {
+			exercise, _ := e.(map[string]any)
+			if got := keys(exercise); !slices.Equal(got, sorted(exerciseUploadFields)) {
+				t.Fatalf("fixture entry %d exercise fields = %v", i, got)
+			}
+		}
+		var r Result
+		if err := json.Unmarshal(raw, &r); err != nil {
 			t.Fatal(err)
 		}
-		newest = max(newest, times.FinishedAtEpochMs)
-		// Only resultId is added; the app's bytes are otherwise untouched.
-		ids = append(ids, "r"+strconv.Itoa(i+1))
-		wrapped = append(wrapped, `{"resultId":"`+ids[i]+`",`+strings.TrimPrefix(string(raw), "{"))
+		newest = max(newest, r.FinishedAtEpochMs)
+		ids = append(ids, r.ResultID)
 	}
-	// Equal as JSON values, whatever the export's spacing and field order.
-	same := func(r Result, sent string) {
+	// Equal as JSON values, whatever the fixture's spacing and field order.
+	same := func(r Result, sent json.RawMessage) {
 		t.Helper()
 		var got, want any
 		if err := json.Unmarshal([]byte(mustJSON(t, r)), &got); err != nil {
 			t.Fatal(err)
 		}
-		if err := json.Unmarshal([]byte(sent), &want); err != nil {
+		if err := json.Unmarshal(sent, &want); err != nil {
 			t.Fatal(err)
 		}
 		if !reflect.DeepEqual(got, want) {
@@ -86,30 +90,26 @@ func TestAppExport(t *testing.T) {
 		}
 	}
 
-	store := newFakeStore(t)
-	var accepted []string
-	for chunk := range slices.Chunk(wrapped, MaxResults) {
-		// Received as the newest result finishes, so no fixture date is in the future.
-		batch, err := Parse([]byte(body(chunk...)), time.UnixMilli(newest))
-		if err != nil || len(batch) != len(chunk) {
-			t.Fatalf("Parse: %d of %d entries, %v", len(batch), len(chunk), err)
-		}
-		for i, e := range batch {
-			if e.Rejection != nil {
-				t.Fatalf("entry rejected: %+v", e.Rejection)
-			}
-			same(e.Result, chunk[i])
-		}
-		resp, err := Upload(context.Background(), store, "u1", now, batch)
-		if err != nil || len(resp.Duplicate) != 0 || len(resp.Rejected) != 0 {
-			t.Fatalf("Upload: %+v, %v", resp, err)
-		}
-		accepted = append(accepted, resp.Accepted...)
+	// Received as the newest result finishes, so no fixture date is in the future.
+	batch, err := Parse(export, time.UnixMilli(newest))
+	if err != nil || len(batch) != len(ids) {
+		t.Fatalf("Parse: %d of %d entries, %v", len(batch), len(ids), err)
 	}
-	if !slices.Equal(accepted, ids) || len(store.stored) != len(ids) {
-		t.Fatalf("accepted %v, %d stored, want %v", accepted, len(store.stored), ids)
+	for i, e := range batch {
+		if e.Rejection != nil {
+			t.Fatalf("entry rejected: %+v", e.Rejection)
+		}
+		same(e.Result, request.Results[i])
+	}
+	store := newFakeStore(t)
+	resp, err := Upload(context.Background(), store, "u1", now, batch)
+	if err != nil || len(resp.Duplicate) != 0 || len(resp.Rejected) != 0 {
+		t.Fatalf("Upload: %+v, %v", resp, err)
+	}
+	if !slices.Equal(resp.Accepted, ids) || len(store.stored) != len(ids) {
+		t.Fatalf("accepted %v, %d stored, want %v", resp.Accepted, len(store.stored), ids)
 	}
 	for i, id := range ids {
-		same(store.stored[id], wrapped[i])
+		same(store.stored[id], request.Results[i])
 	}
 }

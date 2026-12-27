@@ -38,9 +38,9 @@ type testInput struct {
 	} `json:"items"`
 }
 
-// testAPI is the real handler with extra routes in its table; no shipped route reads a body yet.
+// testAPI is the real handler with extra routes in its table.
 func testAPI(out io.Writer) http.Handler {
-	a := New(slog.New(slog.NewJSONHandler(out, nil))).(*api)
+	a := New(slog.New(slog.NewJSONHandler(out, nil)), Services{}).(*api)
 	a.routes["/v1/read"] = map[string]handlerFunc{
 		http.MethodPost: func(r *http.Request) (response, error) {
 			v, err := readJSON[testInput](r)
@@ -91,13 +91,26 @@ func checkReply(t *testing.T, w *httptest.ResponseRecorder, status int, body str
 	if got := w.Header().Get("Location"); got != "" {
 		t.Errorf("unexpected redirect to %q", got)
 	}
-	if got := w.Header().Values("Retry-After"); status != http.StatusTooManyRequests && got != nil {
-		t.Errorf("Retry-After %q on a %d", got, status)
+	// A 429's wait varies, so its tests check it.
+	if status != http.StatusTooManyRequests {
+		checkRetryAfter(t, w, status)
+	}
+}
+
+// checkRetryAfter wants exactly "5" on a 503 and no header otherwise.
+func checkRetryAfter(t *testing.T, w *httptest.ResponseRecorder, status int) {
+	t.Helper()
+	var want []string
+	if status == http.StatusServiceUnavailable {
+		want = []string{"5"}
+	}
+	if got := w.Header().Values("Retry-After"); !slices.Equal(got, want) {
+		t.Errorf("Retry-After %q on a %d, want %q", got, status, want)
 	}
 }
 
 func TestHealth(t *testing.T) {
-	h := New(slog.New(slog.DiscardHandler))
+	h := New(slog.New(slog.DiscardHandler), Services{})
 	for _, target := range []string{"/v1/health", "/v1/health?MARKER=query"} {
 		checkReply(t, serve(h, httptest.NewRequest(http.MethodGet, target, nil)), 200, `{"status":"ok"}`)
 	}

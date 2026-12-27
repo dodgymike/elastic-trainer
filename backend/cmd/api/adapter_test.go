@@ -56,7 +56,7 @@ func invoke(t *testing.T, h http.Handler, e events.APIGatewayV2HTTPRequest) even
 }
 
 func service(out io.Writer) http.Handler {
-	return httpapi.New(slog.New(slog.NewJSONHandler(out, nil)))
+	return httpapi.New(slog.New(slog.NewJSONHandler(out, nil)), httpapi.Services{})
 }
 
 func checkHeaders(t *testing.T, got map[string]string, extra map[string]string) {
@@ -137,7 +137,7 @@ func TestAdapterErrors(t *testing.T) {
 
 // Both entry points must agree on odd paths, with no redirect.
 func TestPathsMatchNetHTTP(t *testing.T) {
-	server := httptest.NewServer(httpapi.New(slog.New(slog.DiscardHandler)))
+	server := httptest.NewServer(httpapi.New(slog.New(slog.DiscardHandler), httpapi.Services{}))
 	defer server.Close()
 	const notFound = `{"error":"not_found","message":"no such resource"}`
 	paths := map[string]int{

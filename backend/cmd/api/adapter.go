@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/aws/aws-lambda-go/events"
 
@@ -21,6 +22,8 @@ type lambdaHandler func(context.Context, events.APIGatewayV2HTTPRequest) (events
 // adapt runs h for API Gateway events. It never returns an error, as Lambda would log it.
 func adapt(h http.Handler) lambdaHandler {
 	return func(ctx context.Context, event events.APIGatewayV2HTTPRequest) (events.APIGatewayV2HTTPResponse, error) {
+		ctx, cancel := requestContext(ctx)
+		defer cancel()
 		w := &bufferWriter{header: http.Header{}, status: http.StatusOK}
 		h.ServeHTTP(w, toRequest(ctx, event))
 
@@ -30,6 +33,16 @@ func adapt(h http.Handler) lambdaHandler {
 		}
 		return events.APIGatewayV2HTTPResponse{StatusCode: w.status, Headers: headers, Body: w.body.String()}, nil
 	}
+}
+
+// replyMargin is kept back from Lambda's deadline, so that a slow request can still be answered and logged.
+const replyMargin = 500 * time.Millisecond
+
+func requestContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	if deadline, ok := ctx.Deadline(); ok {
+		return context.WithDeadline(ctx, deadline.Add(-replyMargin))
+	}
+	return ctx, func() {}
 }
 
 // Invoke makes lambdaHandler a lambda.Handler, so the library never decodes the event: its

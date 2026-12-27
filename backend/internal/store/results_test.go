@@ -266,7 +266,7 @@ func TestCreateFamilyRequestToken(t *testing.T) {
 	a := &snapshotAPI{fakeAPI: f}
 	s := fakeStore(a)
 	for range 2 {
-		_, err := s.CreateFamily(context.Background(), markerUser, hourAhead)
+		_, err := s.CreateFamily(context.Background(), markerUser, markerFamily, hourAhead)
 		want(t, err, nil)
 	}
 	if len(a.sent) != 4 {

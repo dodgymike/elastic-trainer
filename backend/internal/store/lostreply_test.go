@@ -93,7 +93,7 @@ func TestLostReplyThenSDKRetry(t *testing.T) {
 		"MarkUserDeleting": {run: func(l *Store, s *subject) error { return l.MarkUserDeleting(ctx, s.u.ID) }},
 		"CreateFamily": {
 			run: func(l *Store, s *subject) error {
-				f, err := l.CreateFamily(ctx, s.u.ID, e.now.Add(time.Hour))
+				f, err := l.CreateFamily(ctx, s.u.ID, newID(), e.now.Add(time.Hour))
 				s.f = f
 				return err
 			},

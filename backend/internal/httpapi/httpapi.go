@@ -59,7 +59,15 @@ var (
 	errMethodNotAllowed = &apiError{http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed"}
 	errInternal         = &apiError{http.StatusInternalServerError, "internal_error", "something went wrong"}
 	errRateLimited      = &apiError{http.StatusTooManyRequests, "rate_limited", "too many requests"}
+	errUnavailable      = &apiError{http.StatusServiceUnavailable, "unavailable", "try again later"}
+	// Every ordinary 401 is this one, whatever the reason.
+	errUnauthorized  = &apiError{http.StatusUnauthorized, "unauthorized", "sign in again"}
+	errAccountGone   = &apiError{http.StatusUnauthorized, "account_gone", "this account no longer exists"}
+	errMalformedJSON = &apiError{http.StatusBadRequest, "malformed_json", "the request body is not valid"}
 )
+
+// retryUnavailable is the Retry-After of every 503, in seconds.
+const retryUnavailable = "5"
 
 type requestIDKey struct{}
 
@@ -69,15 +77,23 @@ func WithRequestID(ctx context.Context, id string) context.Context {
 }
 
 type api struct {
-	log    *slog.Logger
-	routes routeTable
+	log      *slog.Logger
+	services Services
+	routes   routeTable
 }
 
 // New returns the service handler. It writes one log line per request to log.
-func New(log *slog.Logger) http.Handler {
-	return &api{log: log, routes: routeTable{
+func New(log *slog.Logger, services Services) http.Handler {
+	a := &api{log: log, services: services}
+	a.routes = routeTable{
 		"/v1/health": {http.MethodGet: health},
-	}}
+		// Without an access token. POST /v1/auth/refresh and /v1/auth/logout go here.
+		"/v1/auth/nonce":  {http.MethodPost: a.nonce},
+		"/v1/auth/google": {http.MethodPost: a.signIn},
+		// Signed in. DELETE /v1/me goes here.
+		"/v1/results": {http.MethodPost: a.signedIn(a.upload)},
+	}
+	return a
 }
 
 func health(*http.Request) (response, error) {
@@ -89,6 +105,7 @@ func (a *api) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	id, _ := r.Context().Value(requestIDKey{}).(string)
 	if id == "" {
 		id = rand.Text()
+		r = r.WithContext(WithRequestID(r.Context(), id))
 	}
 
 	// Only the table's own path is logged, never the client's.
@@ -109,7 +126,7 @@ func (a *api) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		handle = h
 	}
-	status, body, code := render(w.Header(), handle, r)
+	status, body, code, cause := render(w.Header(), handle, r)
 
 	header := w.Header()
 	if status != http.StatusNoContent {
@@ -129,6 +146,9 @@ func (a *api) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if code != "" {
 		attrs = append(attrs, slog.String("error_code", code))
 	}
+	if status >= http.StatusInternalServerError && cause != nil {
+		attrs = append(attrs, slog.String("cause", safeCause(cause)))
+	}
 	a.log.LogAttrs(r.Context(), slog.LevelInfo, "request", attrs...)
 }
 
@@ -136,28 +156,40 @@ func fail(err error) handlerFunc {
 	return func(*http.Request) (response, error) { return response{}, err }
 }
 
-// render runs the handler and marshals its result; code is empty on success.
-func render(header http.Header, handle handlerFunc, r *http.Request) (status int, body []byte, code string) {
+// render runs the handler and marshals its result; code is empty on success. cause is set only for a
+// reply made by unavailable.
+func render(header http.Header, handle handlerFunc, r *http.Request) (status int, body []byte, code string, cause error) {
 	defer func() {
 		// The panic value and stack are dropped: they may hold user data.
 		if recover() != nil {
 			status, body, code = renderError(header, errInternal)
+			cause = nil
 		}
 	}()
 	res, err := handle(r)
 	switch {
 	case err != nil:
-		return renderError(header, err)
+		if caused, ok := errors.AsType[*causedError](err); ok {
+			cause = caused.cause
+			// A nil cause is still reported, as unknown.
+			if cause == nil {
+				cause = errInternal
+			}
+		}
+		status, body, code = renderError(header, err)
+		return status, body, code, cause
 	case res.status < 200 || res.status > 299, res.status == http.StatusNoContent && res.body != nil:
-		return renderError(header, errInternal)
+		status, body, code = renderError(header, errInternal)
+		return status, body, code, nil
 	case res.status == http.StatusNoContent:
-		return res.status, nil, ""
+		return res.status, nil, "", nil
 	}
 	body, err = json.Marshal(res.body)
 	if err != nil {
-		return renderError(header, err)
+		status, body, code = renderError(header, err)
+		return status, body, code, nil
 	}
-	return res.status, body, ""
+	return res.status, body, "", nil
 }
 
 func renderError(header http.Header, err error) (int, []byte, string) {
@@ -169,6 +201,9 @@ func renderError(header http.Header, err error) (int, []byte, string) {
 	body, marshalErr := json.Marshal(errorBody{e.code, e.message})
 	if marshalErr != nil {
 		panic("httpapi: error body does not marshal")
+	}
+	if e.status == http.StatusServiceUnavailable {
+		header.Set("Retry-After", retryUnavailable)
 	}
 	if e.status == http.StatusTooManyRequests {
 		var wait time.Duration

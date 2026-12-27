@@ -38,3 +38,9 @@ private/
 bin/
 dist/
 *.zip
+# Binaries from `go build ./cmd/...` run here; anchored, so the cmd/ folders are unaffected.
+/api
+/local
+/sweep
+/redelete
+/bootstrap

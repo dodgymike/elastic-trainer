@@ -2,16 +2,15 @@ package main
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/json/v2"
 	"errors"
 	"flag"
 	"io"
 	"log"
-	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -53,12 +52,23 @@ func listeningAddr(t *testing.T, line string) string {
 	return entry.Addr
 }
 
+// fakeDatabase answers the one call made at start-up, so these tests need no DynamoDB.
+func fakeDatabase(t *testing.T) string {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("{}"))
+	}))
+	t.Cleanup(server.Close)
+	return server.URL
+}
+
 func start(t *testing.T) (addr string, out lines, cancel context.CancelFunc, done chan error) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	out, done = make(lines, 16), make(chan error, 1)
-	go func() { done <- run(ctx, []string{"-addr", "127.0.0.1:0"}, out) }()
+	args := []string{"-addr", "127.0.0.1:0", "-dynamodb", fakeDatabase(t)}
+	go func() { done <- run(ctx, args, out) }()
 	return listeningAddr(t, next(t, out)), out, cancel, done
 }
 
@@ -100,7 +110,7 @@ func TestServeAndShutDown(t *testing.T) {
 		"OPTIONS *":      {404, `{"error":"not_found","message":"no such resource"}`},
 	} {
 		conn := dial(t, addr)
-		io.WriteString(conn, target+" HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+		io.WriteString(conn, target+" HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
 		if status, body := readReply(t, conn); status != want.status || body != want.body {
 			t.Errorf("%s: %d %s", target, status, body)
 		}
@@ -122,7 +132,7 @@ func TestShutdownFinishesInFlightRequest(t *testing.T) {
 	addr, out, cancel, done := start(t)
 	conn := dial(t, addr)
 	// net/http holds the reply until the unread body arrives, which keeps the request in flight.
-	io.WriteString(conn, "GET /v1/health HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\n\r\n")
+	io.WriteString(conn, "GET /v1/health HTTP/1.1\r\nHost: localhost\r\nContent-Length: 5\r\n\r\n")
 	next(t, out) // the handler has run
 	cancel()
 	// Shutdown has started once new connections are refused.
@@ -155,7 +165,7 @@ func TestWritesNoFiles(t *testing.T) {
 	t.Chdir(dir)
 	addr, out, cancel, done := start(t)
 	conn := dial(t, addr)
-	io.WriteString(conn, "GET /v1/health HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+	io.WriteString(conn, "GET /v1/health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
 	if status, body := readReply(t, conn); status != 200 {
 		t.Errorf("got %d %s", status, body)
 	}
@@ -173,7 +183,8 @@ func TestDefaultAddressIsLoopback(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	out, done := make(lines, 16), make(chan error, 1)
-	go func() { done <- run(ctx, nil, out) }()
+	args := []string{"-dynamodb", fakeDatabase(t)}
+	go func() { done <- run(ctx, args, out) }()
 	const want = "127.0.0.1:8080"
 	select {
 	case line := <-out:
@@ -212,8 +223,9 @@ func TestRunErrors(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
+	db := fakeDatabase(t)
 	for name, args := range map[string][]string{
-		"occupied port": {"-addr", taken.Addr().String()},
+		"occupied port": {"-addr", taken.Addr().String(), "-dynamodb", db},
 		"bad address":   {"-addr", "not-an-address"},
 		"unknown flag":  {"-nope"},
 	} {
@@ -227,7 +239,7 @@ func TestRunErrors(t *testing.T) {
 }
 
 func TestServerLimits(t *testing.T) {
-	s := newServer(slog.New(slog.DiscardHandler))
+	s := newServer(http.NotFoundHandler())
 	for name, v := range map[string]struct{ got, want time.Duration }{
 		"ReadHeaderTimeout": {s.ReadHeaderTimeout, 5 * time.Second},
 		"ReadTimeout":       {s.ReadTimeout, 15 * time.Second},
@@ -244,41 +256,41 @@ func TestServerLimits(t *testing.T) {
 }
 
 func TestServerErrorLogIsDiscarded(t *testing.T) {
-	// All are swapped before the server is built, so a logger bound to any of them is seen.
-	stdout, err := os.Create(filepath.Join(t.TempDir(), "stdout"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	stderr, err := os.Create(filepath.Join(t.TempDir(), "stderr"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var out, std bytes.Buffer
-	previousStdout, previousStderr, previousLog := os.Stdout, os.Stderr, log.Writer()
-	os.Stdout, os.Stderr = stdout, stderr
-	log.SetOutput(&std)
-	t.Cleanup(func() {
-		os.Stdout, os.Stderr = previousStdout, previousStderr
-		log.SetOutput(previousLog)
-		stdout.Close()
-		stderr.Close()
-	})
+	// Swapped before the server is built, so a logger bound to any of them is seen.
+	output := captureOutput(t)
 
-	s := newServer(slog.New(slog.NewJSONHandler(&out, nil)))
+	s := newServer(http.NotFoundHandler())
 	if s.ErrorLog == nil {
 		t.Fatal("no ErrorLog, so net/http would use the default logger")
 	}
 	s.ErrorLog.Print("MARKER-server-error")
 
-	printed, err := os.ReadFile(stdout.Name())
+	if got := output(); got != "" {
+		t.Errorf("ErrorLog reached the process's output: %q", got)
+	}
+}
+
+// captureOutput diverts os.Stdout, os.Stderr and the standard log until the test ends, and returns what
+// they have received.
+func captureOutput(t *testing.T) func() string {
+	t.Helper()
+	file, err := os.Create(filepath.Join(t.TempDir(), "output"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	written, err := os.ReadFile(stderr.Name())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if out.Len() != 0 || std.Len() != 0 || len(printed) != 0 || len(written) != 0 {
-		t.Errorf("ErrorLog reached log %q, default log %q, stdout %q, stderr %q", out.String(), std.String(), printed, written)
+	previousStdout, previousStderr, previousLog := os.Stdout, os.Stderr, log.Writer()
+	os.Stdout, os.Stderr = file, file
+	log.SetOutput(file)
+	t.Cleanup(func() {
+		os.Stdout, os.Stderr = previousStdout, previousStderr
+		log.SetOutput(previousLog)
+		file.Close()
+	})
+	return func() string {
+		written, err := os.ReadFile(file.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(written)
 	}
 }

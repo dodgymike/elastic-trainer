@@ -20,10 +20,10 @@ type field struct{ name, raw string }
 
 type fields []field
 
-// appExport is the only reader of the app's export: a bare array of results without resultId.
+// appExport is the only reader of the shared fixture: a whole upload request, as the app sends it.
 func appExport(tb testing.TB) []byte {
 	tb.Helper()
-	b, err := os.ReadFile("testdata/app_export.json")
+	b, err := os.ReadFile("../../../docs/examples/upload-batch.json")
 	if err != nil {
 		tb.Fatal(err)
 	}

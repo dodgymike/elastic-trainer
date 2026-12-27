@@ -89,7 +89,7 @@ func (e *env) user(googleKey string) User {
 
 func (e *env) family(u User) Family {
 	e.t.Helper()
-	f, err := e.s.CreateFamily(e.ctx, u.ID, e.now.Add(time.Hour))
+	f, err := e.s.CreateFamily(e.ctx, u.ID, newID(), e.now.Add(time.Hour))
 	want(e.t, err, nil)
 	return f
 }
@@ -294,7 +294,7 @@ func TestRaceDeletingAgainstCreateAndAdvance(t *testing.T) {
 				atMark = families()
 				return nil
 			case i%2 == 0:
-				_, err := e.s.CreateFamily(e.ctx, u.ID, exp)
+				_, err := e.s.CreateFamily(e.ctx, u.ID, newID(), exp)
 				return err
 			}
 			return e.s.AdvanceFamily(e.ctx, u.ID, f.ID, 1, exp)
@@ -317,7 +317,7 @@ func TestRaceDeletingAgainstCreateAndAdvance(t *testing.T) {
 		if end := families(); end != atMark || end != total {
 			t.Fatalf("round %d: families at mark %d, at end %d, want %d: one was created after the mark", round, atMark, end, total)
 		}
-		_, err := e.s.CreateFamily(e.ctx, u.ID, exp)
+		_, err := e.s.CreateFamily(e.ctx, u.ID, newID(), exp)
 		want(t, err, ErrUserDeleting)
 		want(t, e.s.AdvanceFamily(e.ctx, u.ID, f.ID, 2, exp), ErrUserDeleting)
 	}
@@ -344,8 +344,8 @@ func TestTypedErrors(t *testing.T) {
 	signIn := func(s *subject) error { _, err := e.s.FindOrCreateUser(e.ctx, s.gk); return err }
 	touch := func(s *subject) error { s.u.LastSeen = time.Time{}; return e.s.TouchLastSeen(e.ctx, s.u) }
 	markDeleting := func(s *subject) error { return e.s.MarkUserDeleting(e.ctx, s.u.ID) }
-	create := func(s *subject) error { _, err := e.s.CreateFamily(e.ctx, s.u.ID, later()); return err }
-	createAt := func(s *subject) error { _, err := e.s.CreateFamily(e.ctx, s.u.ID, e.now); return err }
+	create := func(s *subject) error { _, err := e.s.CreateFamily(e.ctx, s.u.ID, newID(), later()); return err }
+	createAt := func(s *subject) error { _, err := e.s.CreateFamily(e.ctx, s.u.ID, newID(), e.now); return err }
 	get := func(s *subject) error { _, err := e.s.GetFamily(e.ctx, s.u.ID, s.f.ID); return err }
 	advance := func(gen int64) func(*subject) error {
 		return func(s *subject) error { return e.s.AdvanceFamily(e.ctx, s.u.ID, s.f.ID, gen, later()) }
@@ -543,7 +543,7 @@ func TestDeletedItemsAreNeverRecreated(t *testing.T) {
 	want(t, e.s.TouchLastSeen(e.ctx, stale), ErrNotFound)
 	want(t, e.s.MarkUserDeleting(e.ctx, u.ID), ErrNotFound)
 	want(t, e.s.AdvanceFamily(e.ctx, u.ID, f.ID, 1, e.now.Add(time.Hour)), ErrNotFound)
-	_, err := e.s.CreateFamily(e.ctx, u.ID, e.now.Add(time.Hour))
+	_, err := e.s.CreateFamily(e.ctx, u.ID, newID(), e.now.Add(time.Hour))
 	want(t, err, ErrNotFound)
 	if left := e.scan(); len(left) != 0 {
 		t.Fatalf("recreated: %v", slices.Collect(maps.Keys(left)))
@@ -787,7 +787,7 @@ func TestStoredExpiry(t *testing.T) {
 			t.Errorf("%s: expiresAt = %d, want %d", name, got, expected)
 		}
 	}
-	f, err := e.s.CreateFamily(e.ctx, u.ID, time.Date(2030, 1, 2, 5, 6, 7, 800, time.UTC))
+	f, err := e.s.CreateFamily(e.ctx, u.ID, newID(), time.Date(2030, 1, 2, 5, 6, 7, 800, time.UTC))
 	want(t, err, nil)
 	familyItem := "USER#" + u.ID + "|FAMILY#" + f.ID
 	check("created family", familyItem, at(5, 6, 7))

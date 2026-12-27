@@ -15,8 +15,6 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
-
-	"github.com/dodgymike/elastic-trainer/backend/internal/httpapi"
 )
 
 const shutdownTimeout = 10 * time.Second
@@ -36,17 +34,28 @@ func main() {
 // run serves until ctx is cancelled, then shuts down gracefully. Logs go to out.
 func run(ctx context.Context, args []string, out io.Writer) error {
 	flags := flag.NewFlagSet("local", flag.ContinueOnError)
-	addr := flags.String("addr", "127.0.0.1:8080", "address to listen on")
+	addr := flags.String("addr", "127.0.0.1:8080", "loopback address to listen on")
+	endpoint := flags.String("dynamodb", "", "DynamoDB Local, as http:// and a loopback IP (required)")
+	table := flags.String("table", "elastic-trainer-local", "table name, created if missing")
 	if err := flags.Parse(args); err != nil {
 		return err
+	}
+	// The fake sign-in must not be reachable from another machine.
+	if host, _, err := net.SplitHostPort(*addr); err != nil || !isLoopback(host) {
+		return fmt.Errorf("-addr: %w", errNotLoopback)
 	}
 	listener, err := net.Listen("tcp", *addr)
 	if err != nil {
 		return err
 	}
+	defer listener.Close()
 
+	svc, err := newService(ctx, *endpoint, *table, time.Now, out)
+	if err != nil {
+		return err
+	}
 	logger := slog.New(slog.NewJSONHandler(out, nil))
-	server := newServer(logger)
+	server := newServer(svc.handler)
 	logger.Info("listening", "addr", listener.Addr().String())
 
 	served := make(chan error, 1)
@@ -65,9 +74,9 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	return nil
 }
 
-func newServer(logger *slog.Logger) *http.Server {
+func newServer(handler http.Handler) *http.Server {
 	return &http.Server{
-		Handler:           httpapi.New(logger),
+		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      15 * time.Second,
