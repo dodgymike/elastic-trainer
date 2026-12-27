@@ -47,7 +47,7 @@ func TestRules(t *testing.T) {
 			switch c.after {
 			case advanced:
 				w.pair(got, user, id, c.stored+1)
-				w.check(user, id, stored{gen: c.stored + 1, created: before.created, expires: w.now.Add(idle).Unix()})
+				w.check(user, id, stored{gen: c.stored + 1, created: before.created, expires: w.now.Add(idle).Unix(), advanced: w.now.Unix()})
 			case unchanged:
 				w.pair(got, user, id, c.stored)
 				w.check(user, id, before)
@@ -101,7 +101,7 @@ func TestRuleE(t *testing.T) {
 		},
 		"refreshed": func(_, _ string, next auth.Session, f stored) stored {
 			w.refresh(next.RefreshToken, nil)
-			f.gen, f.expires = 3, w.now.Add(idle).Unix()
+			f.gen, f.expires, f.advanced = 3, w.now.Add(idle).Unix(), w.now.Unix()
 			return f
 		},
 	} {
@@ -112,7 +112,7 @@ func TestRuleE(t *testing.T) {
 			next := w.refresh(first, nil)
 			after := w.fam(2, false)
 			for range 3 { // however often the reply is lost
-				w.now = w.now.Add(day)
+				w.now = w.now.Add(day / 2)
 				again := w.refresh(first, nil)
 				w.pair(again, user, id, 2)
 				if again.RefreshToken != next.RefreshToken {
@@ -166,7 +166,7 @@ func TestLifetimes(t *testing.T) {
 				return
 			}
 			w.pair(got, user, id, 4)
-			w.check(user, id, stored{gen: 4, created: f.created, expires: w.now.Add(c.newExpiryFrom).Unix()})
+			w.check(user, id, stored{gen: 4, created: f.created, expires: w.now.Add(c.newExpiryFrom).Unix(), advanced: w.now.Unix()})
 		})
 	}
 }
@@ -189,7 +189,7 @@ func TestChainEndsAfterAYear(t *testing.T) {
 		if expires = w.now.Add(idle); end.Before(expires) {
 			expires = end
 		}
-		w.check(user, id, stored{gen: gen, created: start.Unix(), expires: expires.Unix()})
+		w.check(user, id, stored{gen: gen, created: start.Unix(), expires: expires.Unix(), advanced: w.now.Unix()})
 		if gen > 20 {
 			t.Fatal("the chain did not end")
 		}

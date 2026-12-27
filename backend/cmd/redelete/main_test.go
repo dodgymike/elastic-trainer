@@ -631,7 +631,7 @@ func TestASweepOnTheCopyIsNotAnEarlierRun(t *testing.T) {
 				w.expect(arguments(nil, "-delete", "-copy-is-quiet"), counts(written, 1, 1, 1, 0, 3, 3, 0, 0))
 				families = 0
 			}
-			deleted, err := store(w.copy, now).DeleteInactive(t.Context(), unused.ID, time.Date(2028, 6, 1, 0, 0, 0, 0, time.UTC))
+			deleted, err := store(w.copy, now).DeleteInactive(t.Context(), unused.ID, time.Date(2028, 6, 1, 0, 0, 0, 0, time.UTC), now, 50)
 			if err != nil || !deleted {
 				t.Fatal(deleted, err)
 			}

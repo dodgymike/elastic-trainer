@@ -92,7 +92,7 @@ var actions = map[string]func(context.Context, *pgstore.Store, returning) error{
 		return s.AdvanceFamily(ctx, r.u.ID, r.family, 1, now.Add(time.Hour))
 	},
 	"upload": func(ctx context.Context, s *pgstore.Store, r returning) error {
-		_, err := s.PutNew(ctx, r.u.ID, now, []pgstore.Result{{ResultID: "r2", SessionID: "s", ProgrammeID: "p"}})
+		_, err := s.PutNew(ctx, r.u.ID, now, []pgstore.Result{{ResultID: "r2", SessionID: "s", ProgrammeID: "p", Activity: "training"}})
 		return err
 	},
 }

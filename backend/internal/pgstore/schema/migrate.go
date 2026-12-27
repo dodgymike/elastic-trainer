@@ -13,6 +13,10 @@ const (
 	// Run first in each transaction, so that no name or operator resolves to an object someone else made.
 	sqlSearchPath = `SET LOCAL search_path = pg_catalog, pg_temp`
 
+	// A statement that waits longer for a lock fails the migration, which can then be run again: while it waits,
+	// it holds up the app's own statements.
+	sqlLockTimeout = `SET LOCAL lock_timeout = '3s'`
+
 	// Not 0 if our schema exists and it or a relation in it belongs to someone other than the login running
 	// this, or it holds any function, as ours has none.
 	sqlForeign = `SELECT CAST(pg_catalog.count(*) AS bigint) FROM pg_catalog.pg_namespace n
@@ -48,15 +52,18 @@ type grant struct {
 // UPDATE on at least one column.
 var appGrants = []grant{
 	{"users", []string{"SELECT", "INSERT", "UPDATE(last_seen_on)", "DELETE"}},
-	{"families", []string{"SELECT", "INSERT", "UPDATE(generation)", "UPDATE(used)", "UPDATE(expires_at)", "UPDATE(revoked)", "DELETE"}},
+	{"families", []string{"SELECT", "INSERT", "UPDATE(generation)", "UPDATE(used)", "UPDATE(expires_at)", "UPDATE(revoked)",
+		"UPDATE(advanced_at)", "DELETE"}},
 	{"results", []string{"SELECT", "INSERT"}},
 	{"nonces", []string{"SELECT", "INSERT", "UPDATE(expires_at)", "DELETE"}},
 	{"rate_counters", []string{"SELECT", "INSERT", "UPDATE(minute)", "UPDATE(count)", "DELETE"}},
 	{"deletion_records", []string{"SELECT", "INSERT", "UPDATE(deleted_at)", "UPDATE(expires_at)", "DELETE"}},
+	{"inactive_deletions", []string{"SELECT", "INSERT", "UPDATE(count)", "DELETE"}},
 }
 
 // Migrate applies the missing schema files and resets the app login's rights, in one transaction.
-// It may be run again at any time, and returns how many files it applied.
+// It may be run again at any time, also after it gave up waiting for a lock (a busy db.Error, 55P03).
+// It returns how many files it applied.
 func Migrate(ctx context.Context, database db.DB, appLogin string) (int, error) {
 	if !validLogin(appLogin) {
 		return 0, ErrLogin
@@ -68,7 +75,7 @@ func Migrate(ctx context.Context, database db.DB, appLogin string) (int, error) 
 	applied := 0
 	err = database.InTx(ctx, func(q db.Querier) error {
 		applied = 0
-		if err := run(ctx, q, sqlSearchPath); err != nil {
+		if err := run(ctx, q, sqlSearchPath, sqlLockTimeout); err != nil {
 			return err
 		}
 		if _, err := q.Query(ctx, sqlLock, db.Args{"key": lockKey}); err != nil {

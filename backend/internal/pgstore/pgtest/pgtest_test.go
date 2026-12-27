@@ -143,7 +143,7 @@ func TestValuesAreMarked(t *testing.T) {
 	at := time.Now()
 	_, err1 := env.Store.CreateFamily(ctx, u.ID, family, at.Add(time.Hour))
 	err2 := env.Store.ConsumeNonce(ctx, pgstore.NonceHash{0xab}, at.Add(time.Hour))
-	_, err3 := env.Store.PutNew(ctx, u.ID, at, []pgstore.Result{{ResultID: result, SessionID: "s", ProgrammeID: "p"}})
+	_, err3 := env.Store.PutNew(ctx, u.ID, at, []pgstore.Result{{ResultID: result, SessionID: "s", ProgrammeID: "p", Activity: "training"}})
 	if err := errors.Join(err1, err2, err3); err != nil {
 		t.Fatal(err)
 	}

@@ -113,7 +113,7 @@ func restoreScene(t *testing.T) (*sides, history) {
 	after := point.Add(time.Hour)
 	must(t, storeAt(s.live.App, after).RevokeFamily(t.Context(), h.revoked.ID, revoked))
 	// idle had not yet gone 24 months at the restore point; it goes by the sweep's condition here.
-	deleted, err := storeAt(s.live.App, after).DeleteInactive(t.Context(), h.idle.ID, date(2028, 6, 2))
+	deleted, err := storeAt(s.live.App, after).DeleteInactive(t.Context(), h.idle.ID, date(2028, 6, 2), after, 50)
 	must(t, err)
 	if !deleted {
 		t.Fatal("the idle account stays")
@@ -439,7 +439,7 @@ func TestNewestActivity(t *testing.T) {
 		},
 		func() time.Time {
 			_, err := storeAt(e.App, now).PutNew(t.Context(), u.ID, date(2030, 3, 1).Add(time.Hour),
-				[]pgstore.Result{{ResultID: "r", SessionID: "s", ProgrammeID: "p"}})
+				[]pgstore.Result{{ResultID: "r", SessionID: "s", ProgrammeID: "p", Activity: "training"}})
 			must(t, err)
 			return date(2030, 3, 1).Add(time.Hour)
 		},

@@ -19,6 +19,7 @@ type Result struct {
 	FinishedAtEpochMs int64
 	ActiveSeconds     int64
 	Completed         bool
+	Activity          string // "training" or "post_run"
 	Exercises         []Exercise
 }
 
@@ -58,8 +59,9 @@ const (
 // "taken" adds the ids that another upload committed while this statement ran, which DO NOTHING skips.
 //
 // "fresh" numbers the ids not stored yet in the order sent, "kept" counts the account's rows and "gate" decides:
-// "late" refuses all of the fresh ones for the day, otherwise the first "room" of them go in. An account that
-// is full is never "late". With nothing fresh nothing is counted, and so nothing is refused.
+// "room" is how many of them the account can hold. If those would exceed the day's limit, "late" refuses all of
+// the fresh ones; otherwise those go in. An account that is full is never "late". With nothing fresh nothing is
+// counted, and so nothing is refused.
 //
 // The limits are approximate when several uploads of one account arrive at once.
 const sqlPutNew = `WITH u AS (
@@ -67,11 +69,11 @@ const sqlPutNew = `WITH u AS (
 ), b AS (
     SELECT * FROM pg_catalog.jsonb_to_recordset(CAST(CAST(:batch AS text) AS jsonb)) AS x(
         pos bigint, id text, session_id text, programme_id text, started bigint, finished bigint,
-        active_seconds bigint, completed boolean, exercises jsonb)
+        active_seconds bigint, completed boolean, activity text, exercises jsonb)
 ), old AS (
     SELECT r.id, (r.session_id = b.session_id AND r.programme_id = b.programme_id
         AND r.started_at_epoch_ms = b.started AND r.finished_at_epoch_ms = b.finished
-        AND r.active_seconds = b.active_seconds AND r.completed = b.completed AND r.exercises = b.exercises
+        AND r.active_seconds = b.active_seconds AND r.completed = b.completed AND r.activity = b.activity AND r.exercises = b.exercises
         AND r.received_at = pg_catalog.to_timestamp(CAST(:received AS bigint))) AS same
     FROM b JOIN trainer.results AS r ON r.user_id = CAST(:user AS text) AND r.id = b.id
 ), fresh AS (
@@ -82,15 +84,15 @@ const sqlPutNew = `WITH u AS (
         > pg_catalog.to_timestamp(CAST(:received AS bigint) - CAST(:window AS bigint))) AS recent
     FROM trainer.results AS r WHERE r.user_id = CAST(:user AS text) AND EXISTS (SELECT 1 FROM fresh)
 ), gate AS (
-    SELECT greatest(CAST(:max_total AS bigint) - kept.total, 0) AS room,
-        kept.recent + f.n - CAST(:max_daily AS bigint) AS excess,
-        kept.total < CAST(:max_total AS bigint) AND kept.recent + f.n > CAST(:max_daily AS bigint) AS late
-    FROM kept CROSS JOIN (SELECT pg_catalog.count(*) AS n FROM fresh) AS f
+    SELECT g.room, g.recent + least(g.n, g.room) - CAST(:max_daily AS bigint) AS excess,
+        g.room > 0 AND g.recent + least(g.n, g.room) > CAST(:max_daily AS bigint) AS late
+    FROM (SELECT kept.recent, greatest(CAST(:max_total AS bigint) - kept.total, 0) AS room,
+        (SELECT pg_catalog.count(*) FROM fresh) AS n FROM kept) AS g
 ), ins AS (
     INSERT INTO trainer.results (user_id, id, session_id, programme_id, started_at_epoch_ms,
-        finished_at_epoch_ms, active_seconds, completed, exercises, received_at)
+        finished_at_epoch_ms, active_seconds, completed, activity, exercises, received_at)
     SELECT u.id, f.id, f.session_id, f.programme_id, f.started, f.finished,
-        f.active_seconds, f.completed, f.exercises, pg_catalog.to_timestamp(CAST(:received AS bigint))
+        f.active_seconds, f.completed, f.activity, f.exercises, pg_catalog.to_timestamp(CAST(:received AS bigint))
     FROM u CROSS JOIN fresh AS f CROSS JOIN gate
     WHERE NOT gate.late AND f.n <= gate.room
     ORDER BY f.id
@@ -123,6 +125,7 @@ type jsonResult struct {
 	Finished      int64          `json:"finished"`
 	ActiveSeconds int64          `json:"active_seconds"`
 	Completed     bool           `json:"completed"`
+	Activity      string         `json:"activity"`
 	Exercises     []jsonExercise `json:"exercises"`
 }
 
@@ -152,7 +155,7 @@ func batchJSON(results []Result) (string, bool) {
 		if !validResultID(r.ResultID) || seen[r.ResultID] || !validResultID(r.SessionID) || !validResultID(r.ProgrammeID) ||
 			!within(r.StartedAtEpochMs, maxEpochMs) || !within(r.FinishedAtEpochMs, maxEpochMs) ||
 			r.FinishedAtEpochMs < r.StartedAtEpochMs || !within(r.ActiveSeconds, maxActiveSeconds) ||
-			len(r.Exercises) > maxExercises {
+			r.Activity != "training" && r.Activity != "post_run" || len(r.Exercises) > maxExercises {
 			return "", false
 		}
 		seen[r.ResultID] = true
@@ -167,7 +170,7 @@ func batchJSON(results []Result) (string, bool) {
 		batch[i] = jsonResult{
 			Pos: i, ID: r.ResultID, SessionID: r.SessionID, ProgrammeID: r.ProgrammeID,
 			Started: r.StartedAtEpochMs, Finished: r.FinishedAtEpochMs,
-			ActiveSeconds: r.ActiveSeconds, Completed: r.Completed, Exercises: exercises,
+			ActiveSeconds: r.ActiveSeconds, Completed: r.Completed, Activity: r.Activity, Exercises: exercises,
 		}
 	}
 	text, err := json.Marshal(batch)

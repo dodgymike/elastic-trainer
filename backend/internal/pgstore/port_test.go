@@ -544,13 +544,14 @@ func TestStoredAttributes(t *testing.T) {
 		got[table], _ = r.Text(1)
 	}
 	expected := map[string]string{
-		"users":             "created_at google_key id last_seen_on",
-		"families":          "created_at expires_at generation id revoked used user_id",
-		"results":           "active_seconds completed exercises finished_at_epoch_ms id programme_id received_at session_id started_at_epoch_ms user_id",
-		"nonces":            "expires_at hash",
-		"rate_counters":     "count minute user_id",
-		"deletion_records":  "deleted_at expires_at user_id",
-		"schema_migrations": "applied_at checksum version",
+		"users":              "created_at google_key id last_seen_on",
+		"families":           "advanced_at created_at expires_at generation id revoked used user_id",
+		"results":            "active_seconds activity completed exercises finished_at_epoch_ms id programme_id received_at session_id started_at_epoch_ms user_id",
+		"nonces":             "expires_at hash",
+		"rate_counters":      "count minute user_id",
+		"deletion_records":   "deleted_at expires_at user_id",
+		"inactive_deletions": "count day",
+		"schema_migrations":  "applied_at checksum version",
 	}
 	if !maps.Equal(got, expected) {
 		t.Fatalf("columns = %v", got)
@@ -561,7 +562,7 @@ func TestStoredAttributes(t *testing.T) {
 func batch(ids ...string) []pgstore.Result {
 	out := make([]pgstore.Result, len(ids))
 	for i, id := range ids {
-		out[i] = pgstore.Result{ResultID: id, SessionID: "s", ProgrammeID: "p"}
+		out[i] = pgstore.Result{ResultID: id, SessionID: "s", ProgrammeID: "p", Activity: "training"}
 	}
 	return out
 }
@@ -580,7 +581,7 @@ func (e *env) stored(userID string) map[string]string {
 	e.t.Helper()
 	out := map[string]string{}
 	for _, r := range e.sql(`SELECT id, concat_ws('|', session_id, programme_id, started_at_epoch_ms, finished_at_epoch_ms,
-		active_seconds, CAST(completed AS text), CAST(extract(epoch FROM received_at) AS bigint)), CAST(exercises AS text)
+		active_seconds, CAST(completed AS text), activity, CAST(extract(epoch FROM received_at) AS bigint)), CAST(exercises AS text)
 		FROM trainer.results WHERE user_id = CAST(:u AS text)`, db.Args{"u": userID}) {
 		id, _ := r.Text(0)
 		fields, _ := r.Text(1)
@@ -603,8 +604,8 @@ func wantStored(received int64, r pgstore.Result) string {
 			"workSeconds": float64(e.WorkSeconds), "skipped": e.Skipped,
 		})
 	}
-	return fmt.Sprintf("%s|%s|%d|%d|%d|%t|%d %v", r.SessionID, r.ProgrammeID, r.StartedAtEpochMs, r.FinishedAtEpochMs,
-		r.ActiveSeconds, r.Completed, received, exercises)
+	return fmt.Sprintf("%s|%s|%d|%d|%d|%t|%s|%d %v", r.SessionID, r.ProgrammeID, r.StartedAtEpochMs, r.FinishedAtEpochMs,
+		r.ActiveSeconds, r.Completed, r.Activity, received, exercises)
 }
 
 func TestPutNewStoresEveryAttribute(t *testing.T) {
@@ -614,7 +615,7 @@ func TestPutNewStoresEveryAttribute(t *testing.T) {
 		return pgstore.Result{
 			ResultID: fmt.Sprintf("r.%d_x:y-Z", i), SessionID: fmt.Sprintf("session%d", i), ProgrammeID: fmt.Sprintf("programme%d", i),
 			StartedAtEpochMs: 1<<53 - 1000 + v, FinishedAtEpochMs: 1<<53 - 500 + v, ActiveSeconds: 100 + v,
-			Completed: i%2 == 0, Exercises: ex,
+			Completed: i%2 == 0, Activity: []string{"training", "post_run"}[i%2], Exercises: ex,
 		}
 	}
 	fifty := []pgstore.Result{full(0, nil), full(1, []pgstore.Exercise{}), full(2, manyExercises(100))}
@@ -664,7 +665,7 @@ func TestPutNewNeverOverwrites(t *testing.T) {
 
 	changed := batch("new1", "c", "new2", "a")
 	for i := range changed {
-		changed[i].SessionID, changed[i].Completed, changed[i].Exercises = "different", true, manyExercises(1)
+		changed[i].SessionID, changed[i].Activity, changed[i].Exercises = "different", "post_run", manyExercises(1)
 	}
 	e.now = e.now.Add(time.Hour)
 	e.putNew(u.ID, changed, []string{"c", "a"}, nil)
@@ -692,7 +693,7 @@ func TestPutNewOwnWriteNeedsEveryColumn(t *testing.T) {
 	e := newEnv(t)
 	u := e.user()
 	r := pgstore.Result{ResultID: "r", SessionID: "s", ProgrammeID: "p", StartedAtEpochMs: 5, FinishedAtEpochMs: 9,
-		ActiveSeconds: 3, Completed: true, Exercises: manyExercises(2)}
+		ActiveSeconds: 3, Completed: true, Activity: "post_run", Exercises: manyExercises(2)}
 	e.putNew(u.ID, []pgstore.Result{r}, nil, nil)
 	e.putNew(u.ID, []pgstore.Result{r}, nil, nil)
 	for name, change := range map[string]func(*pgstore.Result){
@@ -702,6 +703,7 @@ func TestPutNewOwnWriteNeedsEveryColumn(t *testing.T) {
 		"finished":  func(r *pgstore.Result) { r.FinishedAtEpochMs++ },
 		"active":    func(r *pgstore.Result) { r.ActiveSeconds++ },
 		"completed": func(r *pgstore.Result) { r.Completed = false },
+		"activity":  func(r *pgstore.Result) { r.Activity = "training" },
 		"exercises": func(r *pgstore.Result) { r.Exercises = r.Exercises[:1] },
 		"order":     func(r *pgstore.Result) { r.Exercises = []pgstore.Exercise{r.Exercises[1], r.Exercises[0]} },
 	} {
@@ -782,7 +784,7 @@ func TestPlannerKeepsNoKeys(t *testing.T) {
 	_, err := e.s.IncrementRate(e.ctx, x.u.ID)
 	want(t, err, nil)
 	analyze := func() {
-		for _, table := range []string{"users", "families", "results", "nonces", "deletion_records", "rate_counters", "schema_migrations"} {
+		for _, table := range []string{"users", "families", "results", "nonces", "deletion_records", "rate_counters", "inactive_deletions", "schema_migrations"} {
 			e.sql("ANALYZE trainer."+table, nil)
 		}
 	}

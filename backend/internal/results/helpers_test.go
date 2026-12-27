@@ -38,7 +38,7 @@ func goodExercise() fields {
 func goodResult(id string) fields {
 	return fields{{"resultId", `"` + id + `"`}, {"sessionId", `"s1"`}, {"programmeId", `"p1"`},
 		{"startedAtEpochMs", "1000"}, {"finishedAtEpochMs", "2000"}, {"activeSeconds", "60"},
-		{"completed", "true"}, {"exercises", list(goodExercise().json())}}
+		{"completed", "true"}, {"activity", `"post_run"`}, {"exercises", list(goodExercise().json())}}
 }
 
 // with returns a copy with name set to raw; raw "" drops the field.

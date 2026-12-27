@@ -52,6 +52,7 @@ CHECKS = {
     "aws_kms_alias": (["name"], []),
     "aws_kms_key": (["tags"], []),
     "aws_lambda_function": (["function_name"], []),
+    "aws_lambda_function_event_invoke_config": (["function_name"], []),
     "aws_lambda_permission": (["statement_id"], ["function_name"]),
     "aws_secretsmanager_secret": (["name"], []),
     "aws_secretsmanager_secret_version": ([], ["secret_id"]),

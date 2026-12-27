@@ -49,13 +49,15 @@ func (p *postgres) owner(t *testing.T, sql string, args db.Args) []db.Row {
 
 func (p *postgres) putFamily(t *testing.T, user, family string, f stored) {
 	t.Helper()
-	p.owner(t, `INSERT INTO trainer.families (user_id, id, generation, used, created_at, expires_at, revoked)
+	p.owner(t, `INSERT INTO trainer.families (user_id, id, generation, used, created_at, expires_at, advanced_at, revoked)
 VALUES (CAST(:user AS text), CAST(:family AS text), CAST(:gen AS bigint), CAST(:used AS boolean),
-    to_timestamp(CAST(:created AS bigint)), to_timestamp(CAST(:expires AS bigint)), CAST(:revoked AS boolean))
+    to_timestamp(CAST(:created AS bigint)), to_timestamp(CAST(:expires AS bigint)), to_timestamp(CAST(:advanced AS bigint)),
+    CAST(:revoked AS boolean))
 ON CONFLICT (user_id, id) DO UPDATE SET generation = EXCLUDED.generation, used = EXCLUDED.used,
-    created_at = EXCLUDED.created_at, expires_at = EXCLUDED.expires_at, revoked = EXCLUDED.revoked`, db.Args{
+    created_at = EXCLUDED.created_at, expires_at = EXCLUDED.expires_at,
+    advanced_at = EXCLUDED.advanced_at, revoked = EXCLUDED.revoked`, db.Args{
 		"user": user, "family": family, "gen": f.gen, "used": f.used, "created": f.created, "expires": f.expires,
-		"revoked": f.revoked,
+		"advanced": f.advanced, "revoked": f.revoked,
 	})
 }
 
@@ -63,7 +65,8 @@ func (p *postgres) readFamily(t *testing.T, user, family string) stored {
 	t.Helper()
 	rows := p.owner(t, `SELECT CAST(generation AS bigint), used, CAST(extract(epoch FROM created_at) AS bigint),
     CAST(extract(epoch FROM expires_at) AS bigint),
-    (SELECT CAST(count(*) AS bigint) FROM jsonb_object_keys(to_jsonb(f))), revoked
+    (SELECT CAST(count(*) AS bigint) FROM jsonb_object_keys(to_jsonb(f))), revoked,
+    CAST(extract(epoch FROM advanced_at) AS bigint)
 FROM trainer.families AS f WHERE user_id = CAST(:user AS text) AND id = CAST(:family AS text)`,
 		db.Args{"user": user, "family": family})
 	if len(rows) == 0 {
@@ -74,11 +77,12 @@ FROM trainer.families AS f WHERE user_id = CAST(:user AS text) AND id = CAST(:fa
 	created, ok3 := rows[0].Int(2)
 	expires, ok4 := rows[0].Int(3)
 	revoked, ok5 := rows[0].Bool(5)
-	// A family holds nothing beyond these seven.
-	if columns, ok := rows[0].Int(4); !ok || !ok1 || !ok2 || !ok3 || !ok4 || !ok5 || columns != 7 {
+	advanced, ok6 := rows[0].Int(6)
+	// A family holds nothing beyond these eight.
+	if columns, ok := rows[0].Int(4); !ok || !ok1 || !ok2 || !ok3 || !ok4 || !ok5 || !ok6 || columns != 8 {
 		t.Fatalf("family row %v", rows[0])
 	}
-	return stored{gen, used, created, expires, revoked}
+	return stored{gen, used, created, expires, advanced, revoked}
 }
 
 func (p *postgres) account(t *testing.T, user string) (exists bool, families int) {

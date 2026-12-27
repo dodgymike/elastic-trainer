@@ -91,6 +91,33 @@ func TestNewestFamiliesAreKept(t *testing.T) {
 	e.hasOnly(other, others...)
 }
 
+// Only an advance that happens moves the time of the last one: not its repeat, a use or a refused advance.
+func TestAdvancedAt(t *testing.T) {
+	e := newEnv(t)
+	u := e.user()
+	f := e.family(u)
+	at := func(step string, expected time.Time) {
+		t.Helper()
+		got, err := e.s.GetFamily(e.ctx, u.ID, f.ID)
+		want(t, err, nil)
+		if !got.AdvancedAt.Equal(expected) {
+			t.Fatalf("%s: advanced at %v, want %v", step, got.AdvancedAt, expected)
+		}
+	}
+	at("new", testNow)
+	e.now = testNow.Add(time.Minute + 900*time.Millisecond)
+	moved := testNow.Add(time.Minute) // in whole seconds
+	want(t, e.s.AdvanceFamily(e.ctx, u.ID, f.ID, 1, e.now.Add(month)), nil)
+	at("advanced", moved)
+	e.now = testNow.Add(time.Hour)
+	want(t, e.s.AdvanceFamily(e.ctx, u.ID, f.ID, 1, e.now.Add(month)), pgstore.ErrConditionLost)
+	at("repeated", moved)
+	want(t, e.s.MarkFamilyUsed(e.ctx, u.ID, f.ID, 2), nil)
+	at("used", moved)
+	want(t, e.s.AdvanceFamily(e.ctx, u.ID, f.ID, 2, e.now.Add(month)), nil)
+	at("advanced again", e.now)
+}
+
 // Sign-ins within one second are in order too.
 func TestNewestFamiliesWithinASecond(t *testing.T) {
 	e := newEnv(t)
@@ -294,7 +321,7 @@ func TestRaceSignInsAtTheFamilyLimit(t *testing.T) {
 			func() error { return e.s.MarkFamilyUsed(e.ctx, u.ID, all[2].ID, 1) },
 			func() error { _, err := e.s.DeleteExpired(e.ctx, 1000); return err },
 			func() error { _, err := e.s.PutNew(e.ctx, u.ID, e.now, batch(fmt.Sprint("r", round))); return err },
-			func() error { _, err := e.s.DeleteInactive(e.ctx, u.ID, e.now); return err },
+			func() error { _, err := e.s.DeleteInactive(e.ctx, u.ID, e.now, e.now, 1000); return err },
 			func() error { _, err := e.s.CreateFamily(e.ctx, u.ID, all[4].ID, all[4].ExpiresAt); return err },
 			func() error {
 				if round%2 == 0 {

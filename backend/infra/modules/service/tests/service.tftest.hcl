@@ -95,7 +95,7 @@ run "declared_resources" {
         "aws_iam_role.api",
         "aws_iam_role.sweep", "aws_iam_role_policy.api", "aws_iam_role_policy.sweep", "aws_kms_alias.mac",
         "aws_kms_alias.signing", "aws_kms_key.mac", "aws_kms_key.signing", "aws_lambda_function.api",
-        "aws_lambda_function.sweep", "aws_lambda_permission.api", "aws_lambda_permission.sweep",
+        "aws_lambda_function.sweep", "aws_lambda_function_event_invoke_config.sweep", "aws_lambda_permission.api", "aws_lambda_permission.sweep",
         "aws_sns_topic.alarms", "aws_sns_topic_policy.alarms", "aws_sns_topic_subscription.email",
       ])
     )
@@ -499,6 +499,14 @@ run "defaults" {
       aws_cloudwatch_event_target.sweep.arn == "arn:aws:lambda:eu-west-1::function:sweep"
     )
     error_message = "Sweep schedule or target is wrong."
+  }
+
+  assert {
+    condition = (
+      aws_lambda_function_event_invoke_config.sweep.function_name == "elastic-trainer-dev-sweep" &&
+      aws_lambda_function_event_invoke_config.sweep.maximum_retry_attempts == 0
+    )
+    error_message = "A failed sweep must not be repeated."
   }
 
   assert {

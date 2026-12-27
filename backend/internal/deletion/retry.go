@@ -14,7 +14,7 @@ var (
 	ErrClockSkew = errors.New("deletion: clocks differ")
 	// ErrCutoff means the guard refused a cut-off that is too recent.
 	ErrCutoff = errors.New("deletion: cut-off too recent")
-	// ErrTooMany means more users look inactive than one run may delete, so none were.
+	// ErrTooMany means more users are inactive than may be deleted in a day, so some are left.
 	ErrTooMany = errors.New("deletion: too many inactive users")
 	// ErrCopyInUse means the copy holds activity later than the restore point, so nothing was written.
 	ErrCopyInUse = errors.New("deletion: the copy has newer activity")

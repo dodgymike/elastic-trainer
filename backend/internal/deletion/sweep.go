@@ -14,10 +14,12 @@ import (
 )
 
 const (
-	// MaxInactive is the most users one run deletes for inactivity. With roughly a thousand users that is
-	// one or two a day, and a launch-day group may be tens: more suggests a fault, so a human looks.
-	// Raising it is a deliberate code change.
+	// MaxInactive is the most users deleted for inactivity in one UTC day, by all runs together. With roughly a
+	// thousand users one or two a day are due, and a launch-day group may be tens. When more are due the run
+	// also fails, so a human looks. Raising it is a deliberate code change.
 	MaxInactive = 50
+	// maxListed is how many inactive users one run may try, so that those that fail do not use up MaxInactive.
+	maxListed = 200
 	// DefaultBudget is the time for a run whose context has no deadline.
 	DefaultBudget = 4 * time.Minute
 
@@ -39,7 +41,7 @@ WHERE last_seen_on < CAST(CAST(:before AS text) AS date)`
 // Store is what the sweep deletes with. *pgstore.Store implements it; give it the same clock.
 type Store interface {
 	ListInactive(ctx context.Context, before time.Time, limit int) ([]string, error)
-	DeleteInactive(ctx context.Context, userID string, before time.Time) (bool, error)
+	DeleteInactive(ctx context.Context, userID string, before, today time.Time, most int) (bool, error)
 	DeleteExpired(ctx context.Context, limit int) (pgstore.Expired, error)
 }
 
@@ -82,7 +84,7 @@ type Report struct {
 	Found            int64 // users who looked inactive
 	Inactive         int64 // users deleted for it
 	InactiveFailed   int64 // users whose deletion failed
-	InactiveNotTried int64 // users the run did not get to
+	InactiveNotTried int64 // users the run did not get to, those past the day's MaxInactive included
 	Expired          pgstore.Expired
 	ExpiredBatches   int
 	InactiveTime     time.Duration
@@ -187,32 +189,46 @@ func (s *Sweeper) inactive(ctx context.Context, today time.Time, r *Report) erro
 		return err
 	}
 	r.Found, r.InactiveNotTried = found, found
-	if found > int64(s.c.MaxInactive) {
-		return &Error{Part: part, Code: "TooManyInactive", kind: ErrTooMany}
-	}
 	if found == 0 {
 		return nil
 	}
+	full, err := s.longestUnused(ctx, part, today, before, r)
+	if full || found > int64(s.c.MaxInactive) {
+		return errors.Join(&Error{Part: part, Code: "TooManyInactive", kind: ErrTooMany}, err)
+	}
+	return err
+}
+
+// longestUnused deletes inactive users, those unused longest first, until the day's MaxInactive are deleted (full),
+// every listed one was tried or the time ends.
+func (s *Sweeper) longestUnused(ctx context.Context, part string, today, before time.Time, r *Report) (full bool, _ error) {
 	var ids []string
 	err, ended := retry(ctx, s.c.Wait, 0, func() (err error) {
-		ids, err = s.c.Store.ListInactive(ctx, before, s.c.MaxInactive)
+		ids, err = s.c.Store.ListInactive(ctx, before, maxListed)
 		return err
 	})
 	if err != nil {
-		return fail(part, err, ended)
+		return false, fail(part, err, ended)
 	}
-	// One account at a time, starting one place further on each day, so that accounts which use up the time do
-	// not hold back the same others every day. The first failure is the run's. After a lost reply the deleted
-	// user is not counted.
-	first := place(today, len(ids))
-	r.InactiveNotTried = int64(len(ids))
+	r.InactiveNotTried = max(r.Found-maxListed, 0) + int64(len(ids))
+	// The first MaxInactive start one place further on each day, so that accounts which use up the time do not hold
+	// back the same others every day; the rest replace those that fail. The first failure is the run's. After a
+	// lost reply the deleted user is not counted here, but the store counts it for the day.
+	n := min(len(ids), s.c.MaxInactive)
+	first := place(today, n)
 	var failed error
-	for _, id := range slices.Concat(ids[first:], ids[:first]) {
+	for _, id := range slices.Concat(ids[first:n], ids[:first], ids[n:]) {
 		if ctx.Err() != nil {
-			return once(failed, fail(part, nil, ctx.Err()))
+			return false, once(failed, fail(part, nil, ctx.Err()))
+		}
+		if r.Inactive >= int64(s.c.MaxInactive) {
+			return true, failed
+		}
+		deleted, err := s.account(ctx, part, id, before, today)
+		if errors.Is(err, pgstore.ErrInactiveLimit) {
+			return true, failed
 		}
 		r.InactiveNotTried--
-		deleted, err := s.account(ctx, part, id, before)
 		if err != nil {
 			r.InactiveFailed++
 			if failed == nil {
@@ -224,7 +240,7 @@ func (s *Sweeper) inactive(ctx context.Context, today time.Time, r *Report) erro
 			r.Inactive++
 		}
 	}
-	return failed
+	return false, failed
 }
 
 // place is where in a list of n the run of this UTC day begins.
@@ -235,14 +251,17 @@ func place(today time.Time, n int) int {
 	return int(today.Unix() / (24 * 60 * 60) % int64(n))
 }
 
-// account deletes one inactive account, within AccountTime.
-func (s *Sweeper) account(ctx context.Context, part, id string, before time.Time) (deleted bool, _ error) {
+// account deletes one inactive account, within AccountTime. pgstore.ErrInactiveLimit is returned as it is.
+func (s *Sweeper) account(ctx context.Context, part, id string, before, today time.Time) (deleted bool, _ error) {
 	ctx, cancel := context.WithTimeout(ctx, s.c.AccountTime)
 	defer cancel()
 	err, ended := retry(ctx, s.c.Wait, 0, func() (err error) {
-		deleted, err = s.c.Store.DeleteInactive(ctx, id, before)
+		deleted, err = s.c.Store.DeleteInactive(ctx, id, before, today, s.c.MaxInactive)
 		return err
 	})
+	if errors.Is(err, pgstore.ErrInactiveLimit) {
+		return false, err
+	}
 	if err != nil {
 		return false, fail(part, err, ended)
 	}

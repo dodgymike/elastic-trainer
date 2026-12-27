@@ -101,7 +101,7 @@ func (s resultStore) PutNew(ctx context.Context, userID string, receivedAt time.
 		converted[i] = pgstore.Result{
 			ResultID: r.ResultID, SessionID: r.SessionID, ProgrammeID: r.ProgrammeID,
 			StartedAtEpochMs: r.StartedAtEpochMs, FinishedAtEpochMs: r.FinishedAtEpochMs,
-			ActiveSeconds: r.ActiveSeconds, Completed: r.Completed, Exercises: exercises,
+			ActiveSeconds: r.ActiveSeconds, Completed: r.Completed, Activity: string(r.Activity), Exercises: exercises,
 		}
 	}
 	existing, err := s.db.PutNew(ctx, userID, receivedAt, converted)

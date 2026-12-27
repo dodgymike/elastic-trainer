@@ -98,7 +98,7 @@ func everyOperation(t *testing.T, env *pgtest.Env, database db.DB) {
 
 	r := pgstore.Result{
 		ResultID: "r-" + newID(), SessionID: "s.1", ProgrammeID: "p:1", StartedAtEpochMs: 1, FinishedAtEpochMs: 1 << 53,
-		ActiveSeconds: 86400, Completed: true,
+		ActiveSeconds: 86400, Completed: true, Activity: "post_run",
 		Exercises: []pgstore.Exercise{{ExerciseID: "squat", SetsCompleted: 1000, RepsCompleted: 100000, WorkSeconds: 86400}},
 	}
 	env.Marker(r.ResultID)

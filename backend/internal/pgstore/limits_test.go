@@ -140,7 +140,25 @@ func TestBothLimits(t *testing.T) {
 	e.limits(12, 10)
 	e.late(u.ID, three, 24*time.Hour)
 	e.limits(12, 12)
-	e.late(u.ID, three, 24*time.Hour) // two would fit, but the whole batch counts for the day
+	e.full(u.ID, three, "c") // the two that fit are within the day, and "c" does not count for it
+	e.holds(u.ID, 12)
+	e.full(u.ID, three, "c") // the reply was lost
+
+	// Only the two that fit are waited for: when the oldest two results have left, not three.
+	v := e.user()
+	for i := range int64(10) {
+		e.fill(v.ID, fmt.Sprint("x", i, "-"), 1, testNow.Add(time.Duration(i-10)*time.Hour))
+	}
+	e.limits(12, 10)
+	e.late(v.ID, three, 15*time.Hour)
+	e.now = testNow.Add(15*time.Hour - time.Second)
+	e.late(v.ID, three, time.Second)
+	e.now = testNow.Add(15 * time.Hour)
+	e.full(v.ID, three, "c")
+	e.holds(v.ID, 12)
+
+	e.now, u = testNow, e.user()
+	e.fill(u.ID, "x", 10, testNow)
 	e.limits(10, 10)
 	e.full(u.ID, three, "a", "b", "c")
 	e.limits(9, 5) // as after a limit was lowered
@@ -276,7 +294,7 @@ func TestInactiveUserComesBackAfterTheList(t *testing.T) {
 		t.Fatalf("%d listed", len(ids))
 	}
 	want(t, e.s.TouchLastSeen(e.ctx, u), nil)
-	if deleted, err := e.s.DeleteInactive(e.ctx, u.ID, e.now); deleted || err != nil || e.held(u.ID).users != 1 {
+	if deleted, err := e.s.DeleteInactive(e.ctx, u.ID, e.now, e.now, 1000); deleted || err != nil || e.held(u.ID).users != 1 {
 		t.Fatalf("deleted = %v, %v", deleted, err)
 	}
 }

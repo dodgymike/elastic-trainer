@@ -52,7 +52,7 @@ func TestNothingLeaks(t *testing.T) {
 	}
 
 	// Rejections echo only a usable resultId.
-	for _, name := range []string{"resultId", "sessionId", "programmeId", "activeSeconds", "exercises"} {
+	for _, name := range []string{"resultId", "sessionId", "programmeId", "activeSeconds", "activity", "exercises"} {
 		batch := mustParse(t, body(goodResult("r1").with(name, `"`+marker+` x"`).json()))
 		if got := fmt.Sprintf("%+v", *batch[0].Rejection); strings.Contains(got, marker) {
 			t.Errorf("rejection for %s leaks: %s", name, got)

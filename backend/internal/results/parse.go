@@ -124,9 +124,10 @@ func (p *parser) result() (Entry, error) {
 		_, err := p.value()
 		return Entry{Rejection: &Rejection{Reason: ReasonInvalidResult}}, err
 	}
-	r := Result{Exercises: []Exercise{}}
+	r := Result{Activity: ActivityTraining, Exercises: []Exercise{}}
 	// Each flag is set only by a present and valid field.
 	var resultID, sessionID, programmeID, startedAt, finishedAt, activeSeconds, completed, exercises bool
+	activity := true // it may be absent
 	var tooMany, badExercise bool
 	err := p.object(func(name string) (err error) {
 		switch name {
@@ -144,6 +145,8 @@ func (p *parser) result() (Entry, error) {
 			r.ActiveSeconds, activeSeconds, err = p.integer(MaxActiveSeconds)
 		case "completed":
 			r.Completed, completed, err = p.boolean()
+		case "activity":
+			r.Activity, activity, err = p.activity()
 		case "exercises":
 			if p.d.PeekKind() != '[' {
 				_, err = p.value()
@@ -185,6 +188,8 @@ func (p *parser) result() (Entry, error) {
 		reason = ReasonInvalidActiveSeconds
 	case !completed:
 		reason = ReasonInvalidCompleted
+	case !activity:
+		reason = ReasonInvalidActivity
 	case !exercises:
 		reason = ReasonInvalidExercises
 	case tooMany:
@@ -250,6 +255,13 @@ func (p *parser) id() (string, bool, error) {
 		}
 	}
 	return string(s), true, nil
+}
+
+// activity reads a value that should be one of the activities; ok is false if it is not.
+func (p *parser) activity() (Activity, bool, error) {
+	s, ok, err := p.id() // each is a valid id
+	a := Activity(s)
+	return a, ok && (a == ActivityTraining || a == ActivityPostRun), err
 }
 
 // integer reads a value that should be a digits-only number from 0 to max.

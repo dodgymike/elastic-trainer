@@ -27,7 +27,7 @@ import (
 const (
 	usage = "usage: dbsetup migrate|verify -cluster-arn ARN -secret-arn ARN (owner login) -database NAME -app-login NAME\n" +
 		"DB_CLUSTER_ARN and DB_NAME are the defaults for -cluster-arn and -database."
-	busyMessage = "the database is starting or cannot be reached; wait 20 seconds and run it again"
+	busyMessage = "the database is starting, busy or cannot be reached; wait 20 seconds and run it again"
 	timeout     = 2 * time.Minute
 )
 

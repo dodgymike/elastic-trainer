@@ -102,7 +102,7 @@ func TestSignInBehindDeletion(t *testing.T) {
 	for name, remove := range map[string]func(*env, *pgstore.Store, *subject) error{
 		"DeleteUser": func(e *env, s *pgstore.Store, x *subject) error { return s.DeleteUser(e.ctx, x.u.ID) },
 		"DeleteInactive": func(e *env, s *pgstore.Store, x *subject) error {
-			deleted, err := s.DeleteInactive(e.ctx, x.u.ID, e.now)
+			deleted, err := s.DeleteInactive(e.ctx, x.u.ID, e.now, e.now, 1000)
 			if err == nil && !deleted {
 				err = errors.New("did not delete")
 			}
@@ -164,7 +164,7 @@ func TestDeleteInactiveSkipsBusyUsers(t *testing.T) {
 	}
 }
 
-// A second clean-up does not wait for the rows the first has taken.
+// A second clean-up does not wait for the rows the first has taken, only for the day's count.
 func TestCleanUpsDoNotWaitForEachOther(t *testing.T) {
 	e := newEnv(t)
 	e.subject()
@@ -195,7 +195,7 @@ func TestCleanUpsDoNotWaitForEachOther(t *testing.T) {
 		func(tx *pgstore.Store) error { _, err := deleteInactive(e.ctx, tx, e.now, 1); return err },
 		func() (err error) { n, err = deleteInactive(e.ctx, e.s, e.now, 10); return err })
 	want(t, err, nil)
-	if blocked || n != 1 {
+	if !blocked || n != 1 { // it skips the first one's user, and takes its turn on the day's count
 		t.Fatalf("blocked = %v, second deleted %d, want the other user", blocked, n)
 	}
 }

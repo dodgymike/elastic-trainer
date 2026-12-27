@@ -39,14 +39,15 @@ var rows = map[string][]column{
 	"users": {{"id", "'" + strings.Repeat("a", 32) + "'"}, {"google_key", "'1." + strings.Repeat("A", 43) + "'"},
 		{"created_at", "now()"}, {"last_seen_on", "current_date"}},
 	"families": {{"user_id", "'" + markerUser + "'"}, {"id", "'" + strings.Repeat("e", 32) + "'"}, {"generation", "1"},
-		{"used", "false"}, {"created_at", "to_timestamp(10)"}, {"expires_at", "to_timestamp(11)"}, {"revoked", "false"}},
+		{"used", "false"}, {"created_at", "to_timestamp(10)"}, {"expires_at", "to_timestamp(11)"}, {"revoked", "false"}, {"advanced_at", "now()"}},
 	"results": {{"user_id", "'" + markerUser + "'"}, {"id", "'r2'"}, {"session_id", "'s'"}, {"programme_id", "'p'"},
-		{"started_at_epoch_ms", "0"}, {"finished_at_epoch_ms", "0"}, {"active_seconds", "0"}, {"completed", "true"},
+		{"started_at_epoch_ms", "0"}, {"finished_at_epoch_ms", "0"}, {"active_seconds", "0"}, {"completed", "true"}, {"activity", "'post_run'"},
 		{"exercises", "jsonb_build_array()"}, {"received_at", "now()"}},
-	"nonces":            {{"hash", "'" + strings.Repeat("a", 64) + "'"}, {"expires_at", "now()"}},
-	"deletion_records":  {{"user_id", "'" + strings.Repeat("a", 32) + "'"}, {"deleted_at", "to_timestamp(10)"}, {"expires_at", "to_timestamp(11)"}},
-	"rate_counters":     {{"user_id", "'" + markerUser + "'"}, {"minute", "1"}, {"count", "1"}},
-	"schema_migrations": {{"version", "2"}, {"checksum", "'x'"}, {"applied_at", "now()"}},
+	"nonces":             {{"hash", "'" + strings.Repeat("a", 64) + "'"}, {"expires_at", "now()"}},
+	"deletion_records":   {{"user_id", "'" + strings.Repeat("a", 32) + "'"}, {"deleted_at", "to_timestamp(10)"}, {"expires_at", "to_timestamp(11)"}},
+	"rate_counters":      {{"user_id", "'" + markerUser + "'"}, {"minute", "1"}, {"count", "1"}},
+	"inactive_deletions": {{"day", "current_date"}, {"count", "1"}},
+	"schema_migrations":  {{"version", "3"}, {"checksum", "'x'"}, {"applied_at", "now()"}},
 }
 
 func insert(table string, change map[string]string) string {
@@ -123,6 +124,8 @@ func TestEveryConstraintRefuses(t *testing.T) {
 		{"results", "results_finished_at_epoch_ms_check", map[string]string{"finished_at_epoch_ms": over(results.MaxInteger)}},
 		{"results", "results_active_seconds_check", map[string]string{"active_seconds": "-1"}},
 		{"results", "results_active_seconds_check", map[string]string{"active_seconds": over(results.MaxActiveSeconds)}},
+		{"results", "results_activity_check", map[string]string{"activity": "'Training'"}},
+		{"results", "results_activity_check", map[string]string{"activity": "''"}},
 		{"results", "results_exercises_check", map[string]string{"exercises": "jsonb_build_object()"}},
 		{"results", "results_exercises_check", map[string]string{"exercises": "'null'::jsonb"}},
 		{"results", "results_exercises_check", map[string]string{"exercises": elements(results.MaxExercises + 1)}},
@@ -132,6 +135,7 @@ func TestEveryConstraintRefuses(t *testing.T) {
 		{"deletion_records", "deletion_records_user_id_check", map[string]string{"user_id": "'x'"}},
 		{"deletion_records", "deletion_records_check", map[string]string{"expires_at": "to_timestamp(10)"}},
 		{"rate_counters", "rate_counters_count_check", map[string]string{"count": "0"}},
+		{"inactive_deletions", "inactive_deletions_count_check", map[string]string{"count": "0"}},
 		{"rate_counters", "rate_counters_user_id_fkey", map[string]string{"user_id": quote(strings.Repeat("9", 32))}},
 	} {
 		e := exec(insert(c.table, c.change))
@@ -141,7 +145,7 @@ func TestEveryConstraintRefuses(t *testing.T) {
 		covered[c.constraint] = true
 	}
 	// The primary keys not tried above.
-	for _, table := range []string{"families", "results", "nonces", "deletion_records", "rate_counters", "schema_migrations"} {
+	for _, table := range []string{"families", "results", "nonces", "deletion_records", "rate_counters", "inactive_deletions", "schema_migrations"} {
 		change := map[string]string(nil)
 		if table == "schema_migrations" {
 			change = map[string]string{"version": "1"}
@@ -214,7 +218,7 @@ func TestLimitsMatchPackageResults(t *testing.T) {
 	u := e.user()
 	a := throughResults{e.s}
 	base := func() results.Result {
-		return results.Result{ResultID: "r", SessionID: "s", ProgrammeID: "p",
+		return results.Result{ResultID: "r", SessionID: "s", ProgrammeID: "p", Activity: "training",
 			Exercises: []results.Exercise{{ExerciseID: "e"}}}
 	}
 	now := time.UnixMilli(results.MaxInteger) // so that nothing is "in the future"
@@ -275,6 +279,9 @@ func TestLimitsMatchPackageResults(t *testing.T) {
 	number("sets", results.MaxSetsCompleted, func(r *results.Result, v int64) { r.Exercises[0].SetsCompleted = v })
 	number("reps", results.MaxRepsCompleted, func(r *results.Result, v int64) { r.Exercises[0].RepsCompleted = v })
 	number("work", results.MaxWorkSeconds, func(r *results.Result, v int64) { r.Exercises[0].WorkSeconds = v })
+	for v, ok := range map[results.Activity]bool{"training": true, "post_run": true, "": false, "Training": false, "post-run": false, "other": false} {
+		check(fmt.Sprintf("activity %q", v), ok, func(r *results.Result) { r.ResultID, r.Activity = "n%n", v })
+	}
 	check("finished before started", false, func(r *results.Result) { r.ResultID, r.StartedAtEpochMs = "n%n", 1 })
 	many := func(count int) func(*results.Result) {
 		return func(r *results.Result) {

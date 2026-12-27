@@ -39,10 +39,11 @@ Refresh tokens are opaque and never stored; the server keeps only the family's c
 
 - a. A bad MAC, an unknown family or an expired family: 401, nothing changes.
 - b. The current generation: move to the next generation and return the new pair.
-- c. The immediately previous generation, while the new pair is still unused: return the same new
-  refresh token again, with a freshly signed access token.
-- d. The immediately previous generation after the new pair was used, or anything older: revoke the
-  family, 401. A generation ahead of the record, or one at the generation cap, also revokes it.
+- c. The immediately previous generation, while the new pair is still unused and no more than 48 hours after the
+  family moved to it: return the same new refresh token again, with a freshly signed access token. This does not
+  start the 48 hours again.
+- d. The immediately previous generation after the new pair was used or after those 48 hours, or anything older:
+  revoke the family, 401. A generation ahead of the record, or one at the generation cap, also revokes it.
 - e. The new pair counts as used at the first API call with its access token, or when its refresh
   token is refreshed.
 - A family ends after 60 days without a refresh, or 365 days after sign-in.
@@ -74,7 +75,9 @@ means "signed out".
 - Nothing else: no name, email, photo, locale, device identifier or stored IP address. Google's ID token
   also carries the email, name and picture; the backend and the app drop them at once (D28).
 - Logs never contain tokens or request bodies.
-- Accounts unused for 24 months are deleted. Deleted data can remain in backups for up to 7 days.
+- Accounts unused for 24 months are deleted, at most 50 a day, those unused longest first. When many are due at once,
+  some are deleted later, by days or weeks. Expired records are normally removed within a day. Deleted data can remain
+  in backups for up to 7 days.
 
 ## 4. Uploading results: `POST /v1/results`
 
@@ -93,6 +96,7 @@ and `EXERCISE_UPLOAD_FIELDS` leave the phone.
       "finishedAtEpochMs": 1767001800000,
       "activeSeconds": 1650,
       "completed": true,
+      "activity": "training",
       "exercises": [
         { "exerciseId": "e1", "setsCompleted": 3, "repsCompleted": 30, "workSeconds": 240, "skipped": false }
       ]
@@ -101,6 +105,7 @@ and `EXERCISE_UPLOAD_FIELDS` leave the phone.
 }
 ```
 
+- The server accepts `activity`; the app doesn't send it yet.
 - One result per single-exercise timer run, and one per "Run whole day" run (one exercise entry per
   timed item, `skipped: true` for skipped ones). Ticks without a timer, pain scores, notes, test
   scores, weights and achievements are never uploaded.
@@ -118,16 +123,19 @@ and `EXERCISE_UPLOAD_FIELDS` leave the phone.
 - Values: ids ≤ 64 chars `[A-Za-z0-9._:-]`; plain whole numbers (no `1.0` or `1e3`), non-negative;
   `setsCompleted` ≤ 1,000; `repsCompleted` ≤ 100,000; `workSeconds` and `activeSeconds` ≤ 86,400;
   started ≤ finished, finished at most 24 h ahead of the server; ≤ 100 exercises per result.
+- `activity` is exactly `training` or `post_run`. It is the only optional field: a result without it is `training`.
+  Any other value, `null` included, rejects that result with `invalid_activity`. It is not checked against
+  `programmeId`.
 - Rejection reasons: `invalid_result`, `invalid_result_id`, `invalid_session_id`, `invalid_programme_id`,
   `invalid_started_at`, `invalid_finished_at`, `invalid_active_seconds`, `invalid_completed`,
-  `invalid_exercises`, `too_many_exercises`, `invalid_exercise`, `finished_before_started`, `in_future`,
-  `storage_full`.
+  `invalid_activity`, `invalid_exercises`, `too_many_exercises`, `invalid_exercise`, `finished_before_started`,
+  `in_future`, `storage_full`.
 - An account holds at most 5,000 results. When a batch goes past that, the new results that fit are accepted in
   the order sent, and each of the others is rejected with `storage_full`. If the account is already full and
   nothing in the batch is accepted or a duplicate, the whole request is a 403 (`error`: `storage_full`).
 - An account can store at most 500 results in any 24 hours. A batch that would go past that is a 429
-  (`error`: `rate_limited`) with `Retry-After` in seconds, at most 86,400, and nothing in it is stored. An
-  account that is already full gets `storage_full` instead.
+  (`error`: `rate_limited`) with `Retry-After` in seconds, at most 86,400, and nothing in it is stored. Only the new
+  results that fit in the account count towards this. An account that is already full gets `storage_full` instead.
 - Results that are already stored count towards neither limit, and are reported as before. Both limits are
   approximate when several uploads arrive at once.
 - The app keeps `storage_full` results on the phone, apart from other held ones, and sends nothing more for that

@@ -132,7 +132,7 @@ func TestDefaultsAndTargets(t *testing.T) {
 	} {
 		f := &fake{reply: emptyDatabase}
 		o := start(f, nil, env, c.args...)
-		if o.status != 0 || o.stderr != "" || o.stdout != "migrated: 1 schema files applied, rights set\n" || f.begun != 1 || f.commits != 1 || f.rolled != 0 {
+		if o.status != 0 || o.stderr != "" || o.stdout != "migrated: 2 schema files applied, rights set\n" || f.begun != 1 || f.commits != 1 || f.rolled != 0 {
 			t.Fatalf("%+v, %d %d %d", o, f.begun, f.commits, f.rolled)
 		}
 		clean(t, o)
@@ -181,7 +181,7 @@ func TestVerifyOutput(t *testing.T) {
 }
 
 func TestFailures(t *testing.T) {
-	const starting = "dbsetup: the database is starting or cannot be reached; wait 20 seconds and run it again"
+	const starting = "dbsetup: the database is starting, busy or cannot be reached; wait 20 seconds and run it again"
 	text := func(s string) *string { return &s }
 	for name, c := range map[string]struct {
 		err    error
@@ -229,7 +229,7 @@ func TestUnreachableAndForeign(t *testing.T) {
 				Credentials: aws.AnonymousCredentials{},
 			}), nil
 		})
-	const want = "dbsetup: the database is starting or cannot be reached; wait 20 seconds and run it again (ConnectionFailed)\n"
+	const want = "dbsetup: the database is starting, busy or cannot be reached; wait 20 seconds and run it again (ConnectionFailed)\n"
 	if status != 1 || out.String() != "" || errs.String() != want {
 		t.Errorf("%d %q %q", status, out.String(), errs.String())
 	}

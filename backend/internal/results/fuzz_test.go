@@ -14,6 +14,7 @@ func FuzzParse(f *testing.F) {
 	for _, seed := range []string{
 		"", "{}", "[]", `{"results":[]}`, string(export), body(good.json()), body(good.json(), "null", "{}"),
 		body(good.with("activeSeconds", "1e3").with("resultId", `"a b"`).json()),
+		body(good.with("activity", `"Training"`).json()), body(good.with("activity", "").json()),
 		body(good.with("exercises", `[{},1]`).json()), body(good.with("exercises", "[]").json()),
 		`{"results":[{"resultId":"a","result\u0049d":"a"}]}`,
 		body(repeat("1", 51)...), "\ufeff{}", "{\"\xff\":1}",
@@ -23,7 +24,7 @@ func FuzzParse(f *testing.F) {
 	codes := []Code{CodeMalformedJSON, CodeUnknownField, CodeRepeatedField, CodeTooManyResults, CodeInvalidRequest}
 	reasons := []Reason{ReasonInvalidResult, ReasonInvalidResultID, ReasonInvalidSessionID, ReasonInvalidProgrammeID,
 		ReasonInvalidStartedAt, ReasonInvalidFinishedAt, ReasonInvalidActiveSeconds, ReasonInvalidCompleted,
-		ReasonInvalidExercises, ReasonTooManyExercises, ReasonInvalidExercise, ReasonFinishedBeforeStarted, ReasonInFuture}
+		ReasonInvalidActivity, ReasonInvalidExercises, ReasonTooManyExercises, ReasonInvalidExercise, ReasonFinishedBeforeStarted, ReasonInFuture}
 	wellFormed := func(id string) bool {
 		return len(id) >= 1 && len(id) <= 64 && strings.Trim(id,
 			"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._:-") == ""

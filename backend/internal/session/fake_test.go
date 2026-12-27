@@ -38,7 +38,7 @@ func (m *mem) AdvanceFamily(ctx context.Context, _, _ string, g int64, exp time.
 	if exp.Unix() <= m.now().Unix() { // as the real store does
 		return pgstore.ErrInvalid
 	}
-	m.family.Generation, m.family.Used, m.family.ExpiresAt = g+1, false, exp
+	m.family.Generation, m.family.Used, m.family.ExpiresAt, m.family.AdvancedAt = g+1, false, exp, m.now()
 	return nil
 }
 
@@ -76,7 +76,7 @@ func memCase(t *testing.T, p path) (r *rig, m *mem, h *hooked, svc *Service, use
 	r = newRig(t)
 	user, family = newID(), newID()
 	m = &mem{now: r.clock,
-		family: &pgstore.Family{UserID: user, ID: family, Generation: 3, CreatedAt: r.now, ExpiresAt: r.now.Add(idle)}}
+		family: &pgstore.Family{UserID: user, ID: family, Generation: 3, CreatedAt: r.now, ExpiresAt: r.now.Add(idle), AdvancedAt: r.now}}
 	if p.noFamily {
 		m.family = nil
 	}
