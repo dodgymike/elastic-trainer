@@ -31,6 +31,7 @@ CAUGHT = {
     "quoted password": 'passw' + 'ord = "hunter2hunter2"',
     "unquoted client secret": "client_sec" + "ret: abcd1234efgh5678",
     "prefixed keyword": "MY_TOK" + "EN_VALUE=abcd1234efgh5678",
+    "password in a url": 'api_tok' + 'en = "https://user:hunter2hunter2@example.com"',
     "bearer": "Bearer " + "a" * 24,
     "api gateway address": "abcde12345." + "execute-api.eu-west-1.amazonaws.com",
     "private address": "192." + "168.1.5",
@@ -43,6 +44,7 @@ CAUGHT = {
 CLEAN = [
     "http://10.0.2.2:8080", "app/ui/ho" + "me/HomeNav.kt", "00000000-0000-4000-8000-" + "0" * 11 + "1",
     "1767000000000", "me@example.com", "Co-Authored-By: C <noreply@anthropic.com>",
+    'TOKEN_ISSUER = "https://api.example.com"',
     "the refresh token rotates", "accessToken := newToken(claims)", "secret := base64.RawURLEncoding.EncodeToString(b)",
     "token, err := parse(input)", 'name = "elastic-trainer-dev-api"', "h1:" + "aB3/" * 10 + "abc=",
     "commit d6d8fec" + ACCOUNT + "abcdef", "github.com/aws/aws-sdk-go-v2 v1.30.0",
