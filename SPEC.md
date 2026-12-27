@@ -64,8 +64,9 @@
   POST /v1/results, idempotent on (user, resultId), keep-list fields only, with the limits and error rules in docs/backend-api.md. Uses the app's real export JSON as a fixture. Server side of ET-20. Depends on BE-4.
 - [~] BE-4 · Backend: refresh and logout — P1, in progress
   POST /v1/auth/refresh and /v1/auth/logout with the rotation rule in docs/backend-api.md, one table test per rule plus concurrent refreshes. Depends on BE-3.
-- [~] ET-57 · Repo: move the Android project into android/ for a monorepo with backend/ — build, P1, in progress
+- [x] ET-57 · Repo: move the Android project into android/ for a monorepo with backend/ — build, P1
   Owner request 2026-12-26: the backend is built by the elastic-trainer-melk session in backend/. Move the Gradle project (app/, gradle/, gradlew*, settings/build.gradle.kts, gradle.properties, keystore.properties.example) into android/ in one atomic commit; update scripts/, CLAUDE.md, README, docs and the handover path logic; tests, release build and the content guard still pass.
+  _Proof: (cd android && ./gradlew testDebugUnitTest lintVitalRelease)_
 - [ ] BE-6 · Backend: account deletion and the daily clean-up — P1
   DELETE /v1/me, finishing interrupted deletions, and deleting accounts unused for 24 months. Depends on BE-5.
 - [ ] BE-9 · Backend: certificate, custom domain and DNS for dev — P2
