@@ -33,9 +33,11 @@ data class TimerStartRequest(
     val tag: String = UUID.randomUUID().toString(),
     /** False keeps the run and its pace/rest edits out of storage (the debug preview). */
     val record: Boolean = true,
+    /** The day item's exercise key, so a timed (StepClock) run reports its result under it. */
+    val exerciseKey: String? = null,
 ) {
     val groupId: String get() = "day$dayIndex.item$position"
-    fun core(): TimerCore = TimerCore.of(plan, exercise, overrides, programmeId, groupId)
+    fun core(): TimerCore = TimerCore.of(plan, exercise, overrides, programmeId, groupId, exerciseKey)
 }
 
 object TimerStarts {
@@ -54,6 +56,7 @@ object TimerStarts {
             resultKey = item.resultKey.takeIf { plan is TimerPlan.CountUp },
             exercise = if (reps) TimerExercise(id = item.exerciseKey, name = name, howTo = "", kind = ExerciseKind.REPS) else null,
             overrides = if (reps) overrides else emptyMap(),
+            exerciseKey = item.exerciseKey,
         )
     }
 }

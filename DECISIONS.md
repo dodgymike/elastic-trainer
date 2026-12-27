@@ -887,3 +887,11 @@ Numbered, dated, append-only.
   - When after-run sessions start uploading (ET-71), anyone who switched uploads on under the old text gets a one-time
     notice ("Uploads now include your after-run sessions", Keep on / Turn off); after-run sessions do not upload
     until they answer.
+- **D43 (2026-12-27) A timed card's run saves its result (bug fix).** StepClock never gave a RunResult, so a timed
+  card run to the end (alone or inside Run whole day) saved and uploaded nothing. Now a Steps plan with an exercise
+  id gives one result when the whole plan ends (never at an intermediate beep or step), shaped like EngineCore's:
+  the card's groupId and exercise key, activeSeconds = the plan's length, one log via ExerciseLogs.foldSteps with
+  sets = work steps (both sides of an "each" set count as one set), reps 0, workSeconds = work steps only.
+  Early ends mirror EngineCore: Close or Reset before the end saves nothing; StepClock has no Skip, and Skip
+  exercise in a day run abandons the exercise (no result). Count-up tests stay saved by hand; cores without an
+  exercise id (demo, post-run timed cards) give none, and record = false runs are still kept out by RecordGate.

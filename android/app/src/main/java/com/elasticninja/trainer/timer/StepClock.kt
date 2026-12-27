@@ -1,8 +1,14 @@
 package com.elasticninja.trainer.timer
 
+import com.elasticninja.trainer.engine.ExerciseLogs
+import com.elasticninja.trainer.engine.PlanItem
 import com.elasticninja.trainer.engine.Step
+import com.elasticninja.trainer.engine.StepCompiler
 import com.elasticninja.trainer.engine.StepKind
 import com.elasticninja.trainer.engine.TimerPlan
+import com.elasticninja.trainer.model.Exercise
+import com.elasticninja.trainer.model.ExerciseKind
+import com.elasticninja.trainer.model.ExerciseLog
 
 /** Sound/vibration cues. Each fires at most once per run, however late or sparse the ticks are. */
 sealed interface TimerCue {
@@ -59,9 +65,14 @@ data class TimerSnapshot(
 
 /**
  * Pure timer over a [TimerPlan]. Time left is derived from injected clock readings
- * (accumulated run time + now - startedAt), never from counting ticks.
+ * (accumulated run time + now - startedAt), never from counting ticks. A Steps plan with an [exerciseId]
+ * gives one [RunResult] when it runs to its end (D43); without one (demo, post-run) it gives none.
  */
-class StepClock(val plan: TimerPlan) : TimerCore {
+class StepClock(
+    val plan: TimerPlan,
+    private val groupId: String? = null,
+    private val exerciseId: String? = null,
+) : TimerCore {
     private val steps: List<Step> = (plan as? TimerPlan.Steps)?.steps ?: emptyList()
     private val workOrdinals: IntArray = run {
         var n = 0
@@ -85,6 +96,7 @@ class StepClock(val plan: TimerPlan) : TimerCore {
         private set
     override var isFinished = false
         private set
+    private var reported = false
 
     // Cue cursor: the last step and whole second already announced; -1 = not yet primed.
     private var cueStep = 0
@@ -137,6 +149,7 @@ class StepClock(val plan: TimerPlan) : TimerCore {
         startedAtMs = 0
         isRunning = false
         isFinished = false
+        reported = false
         cueStep = 0
         cueSec = -1
         seenMs = Long.MIN_VALUE
@@ -199,6 +212,34 @@ class StepClock(val plan: TimerPlan) : TimerCore {
             totalSets = workOrdinals.lastOrNull() ?: 0,
             stepMs = if (step?.isWork == true && !done) step.seconds.coerceAtLeast(0) * 1000L else 0L,
         )
+    }
+
+    /** Once per run that reached its end; Close before the end gives nothing, as EngineCore (StepClock has no skip). */
+    override fun takeResult(): RunResult? {
+        val id = exerciseId
+        if (!isFinished || reported || plan !is TimerPlan.Steps || id == null) return null
+        reported = true
+        val items = sidedItems(plan, id)
+        val logs = ExerciseLogs.foldSteps(items, items.map { ExerciseLog(id, 1, 0, it.holdSeconds, skipped = false) })
+        return RunResult(
+            groupId = groupId,
+            exerciseId = id,
+            activeSeconds = (totalMs / 1000).toInt(),
+            completed = logs.isNotEmpty() && logs.none { it.skipped },
+            exercises = logs,
+        )
+    }
+
+    /** The plan as EngineCore would compile it, with the two sides of a set (work, Switch sides, work) marked as a pair. */
+    private fun sidedItems(plan: TimerPlan.Steps, id: String): List<PlanItem> {
+        val items = StepCompiler.compile(Exercise(id = id, name = "", howTo = "", kind = ExerciseKind.HOLD), plan, groupId).toMutableList()
+        for (i in 0 until items.lastIndex) {
+            if (items[i].restKind == StepKind.SWITCH && items[i].side == null && items[i + 1].stepKind?.isWork == true) {
+                items[i] = items[i].copy(side = "left")
+                items[i + 1] = items[i + 1].copy(side = "right")
+            }
+        }
+        return items
     }
 
     override fun saveValue(nowMs: Long): Int? =
