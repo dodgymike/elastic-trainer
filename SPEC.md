@@ -105,6 +105,17 @@
   Go module in backend/ with cmd/api (Lambda entry point), cmd/local (plain HTTP server for development) and internal/httpapi. GET /v1/health returns 200. Strict JSON reading, the contract's error format and request logging without bodies or tokens. No AWS resources. Done when the server runs locally, the tests pass and backend/scripts/check-no-secrets.py is clean. See backend/DESIGN.md.
   _Proof: cd backend && go test -race ./..._
 
+### EPIC POSTRUN — Post-run routine
+
+- [~] ET-69 · UI: ask what the user wants to do when the app opens — in progress
+  Owner decision 2026-12-27. A start screen shown on every fresh app open (not when returning to a running timer) with four choices: todays training, post-run full, post-run short, just look at progress. A way back to the choices from the home screen.
+- [~] ET-68 · Content: post-run routine data and figures — in progress
+  Owner decision 2026-12-27. Built-in programme post-run-v1 with sessions full (12 moves, about 14 min) and short (about 5 min): fixed exercise codes, doses, cues, easier options, safety text and a wrist-guard tip (wrist guards cut snowboarding wrist injuries by about three-quarters; one line in the safety notes). Figure poses for the new moves. Research summary with sources in docs/research/post-run.md. DECISIONS entry.
+- [ ] ET-70 · UI: run the post-run routine
+  Owner decision 2026-12-27. Depends on ET-68 and ET-69. Reuse the exercise cards, timers, spoken reps and Run whole day for post-run-v1. Finished post-run sessions are logged separately in How it went and never tick programme days or count toward N of 28. Wrist-guard tip in the safety notes.
+- [ ] ET-71 · Upload: send the activity type
+  Owner decision 2026-12-27. BLOCKED on the backend. Optional result field activity (training | post_run); the app sends it only after the backend dev deploy accepts it. Add to the upload allow-list (ResultExport.UPLOAD_FIELDS), DECISIONS entry, contract section 4, privacy text.
+
 ### EPIC REDESIGN — Redesign from the designer handover
 
 - [x] ET-56 · Build: release build with R8 and a local signing config — build, P2
