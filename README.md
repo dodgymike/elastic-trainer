@@ -75,11 +75,24 @@ Settings, then **Load a plan from a file**. The format and limits are in
 ## Backend (in progress)
 
 A results backend is being specified in [docs/backend-api.md](docs/backend-api.md): sign in with Google,
-and upload only the fields on the keep-list. **Nothing is uploaded yet**, and the app has no INTERNET
-permission today. The repo is planned to become `android/` plus `backend/` (ET-57).
+and upload only the fields on the keep-list. **Nothing is uploaded yet.** The repo is planned to become
+`android/` plus `backend/` (ET-57).
+
+Signing in is optional. The app now has the INTERNET permission for it, but the Settings "Account" section
+only appears in a build given both `backend.url` and `google.webClientId` (as `-P` options or in a gitignored
+`backend.properties`; D30); without them the app never connects. Release builds refuse
+a backend URL that is not https.
 
 ## Privacy
 
+- Signing in with Google sends only Google's sign-in token and a one-time code from our server. Google also puts
+  your email, name and photo in that token; the app never reads or keeps them, and the server drops them. The phone
+  keeps only the server's account number and a sign-in token, encrypted with a key that stays on the phone, and
+  they are never backed up (D30).
+- What the server will keep (the planned design, D28): a scrambled code for your Google account (a keyed hash, never
+  the account id itself) and when the account was created and last used, plus any results you choose to upload. It
+  runs on AWS in Ireland. Accounts unused for 24 months are deleted; deleted data can remain in backups for up to
+  7 days. It does not store your IP address.
 - Your progress, pain scores and notes stay on the phone, in the app's private storage.
 - Android cloud backup and device transfer include that data (a choice recorded in D11), so it can
   follow you to a new phone through your Google account. Details are in [docs/architecture.md](docs/architecture.md).

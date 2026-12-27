@@ -7,7 +7,16 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.initializer
+import com.elasticninja.trainer.account.AccountController
+import com.elasticninja.trainer.account.AccountSession
+import com.elasticninja.trainer.account.AuthApi
+import com.elasticninja.trainer.account.HttpTransport
+import com.elasticninja.trainer.account.NoAccountEvents
+import com.elasticninja.trainer.account.StoredAccount
+import com.elasticninja.trainer.account.TokenStore
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.elasticninja.trainer.R
 import com.elasticninja.trainer.data.ImportResult
@@ -36,7 +45,7 @@ import kotlinx.coroutines.flow.first
 /**
  * Debug builds only: the home screen on an INVENTED demo plan held in memory, for committed screenshots
  * (D9: no real programme text in git). `adb shell am start -n com.elasticninja.trainer/.ui.home.HomePreviewActivity
- * [--es tab progress|exercises|went|settings] [--ez done true] [--ei timer N] [--ez dayrun true] [--ez notice true] [--ei page N]`; `page` opens that Exercises page (0 first, 6 the summary); `tab` opens that tab first; `dayrun` starts "Run whole day" on today; `notice` offers the lock-screen notice again (in memory); `done` shows weeks 1 and 2 done, with today on week 2's rest day; `timer` starts the
+ * [--es tab progress|exercises|went|settings] [--ez done true] [--ei timer N] [--ez dayrun true] [--ez notice true] [--ei page N] [--es account signedin|signedout|slow]`; `page` opens that Exercises page (0 first, 6 the summary); `tab` opens that tab first; `dayrun` starts "Run whole day" on today; `notice` offers the lock-screen notice again (in memory); `done` shows weeks 1 and 2 done, with today on week 2's rest day; `timer` starts the
  * timer for today's item N (0 timed, 1 reps, 3 sets, 5 a count-up test). Its runs and pace/rest edits are never stored.
  */
 class HomePreviewActivity : ComponentActivity() {
@@ -54,8 +63,13 @@ class HomePreviewActivity : ComponentActivity() {
         val dayRun = intent.getBooleanExtra("dayrun", false)
         val tab = HomeTab.from(intent.getStringExtra("tab"))
         val page = intent.getIntExtra("page", -1)
+        val demoAccount = intent.getStringExtra("account")?.let { demoAccountController(it != "signedout", slow = it == "slow") }
         setContent {
-            TrainerTheme { HomeScreen(vm, onSelectionChanged = {}, initialTab = tab, initialPage = page) }
+            TrainerTheme {
+                CompositionLocalProvider(LocalAccountController provides demoAccount) {
+                    HomeScreen(vm, onSelectionChanged = {}, initialTab = tab, initialPage = page)
+                }
+            }
             if (timerItem >= 0 && savedInstanceState == null) LaunchedEffect(Unit) {
                 vm.state.first { it is HomeState.Ready }
                 vm.startTimer(timerItem) { r -> TimerService.start(this@HomePreviewActivity, r.title, r.core(), r.programmeId, r.tag, r.record) }
@@ -66,6 +80,23 @@ class HomePreviewActivity : ComponentActivity() {
             }
         }
     }
+}
+
+/**
+ * `--es account signedin|signedout|slow`: the Settings Account section over an invented account held in memory. Nothing
+ * reaches a network (every call fails as offline) and nothing is stored.
+ */
+private fun ComponentActivity.demoAccountController(signedIn: Boolean, slow: Boolean): AccountController {
+    val store = object : TokenStore {
+        var saved: StoredAccount? = if (signedIn) StoredAccount("demo-user", "demo-refresh-token") else null
+        override fun load() = saved
+        override fun save(account: StoredAccount) { saved = account }
+        override fun clear() { saved = null }
+    }
+    // `slow` (signed in) waits a minute before failing, to show a button mid-action.
+    val offline = HttpTransport { if (slow) kotlinx.coroutines.delay(60_000); throw java.io.IOException("demo: no network") }
+    val session = AccountSession(AuthApi(offline, System::currentTimeMillis), store, NoAccountEvents, System::currentTimeMillis)
+    return AccountController(session, lifecycleScope)
 }
 
 /** Today is day 3 of week 1 with days 1 and 2 done; with [weeksDone], today is day 14 and days 1 to 14 are done. */

@@ -4,6 +4,8 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.border
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -96,7 +98,7 @@ private const val DAY_MS = 86_400_000L
 
 /**
  * The settings panel (the Settings screen), in order: programme (caution-gated) and file import, start date,
- * keep screen on, name, then "Clear all" (confirmed, through [HomeViewModel.clearAll]). The name saves as it is typed, so there is no Done (D24).
+ * keep screen on, name, the account section (only with a backend), then "Clear all" (confirmed, through [HomeViewModel.clearAll]). The name saves as it is typed, so there is no Done (D24).
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -220,6 +222,9 @@ fun SettingsPanel(
             modifier = Modifier.fillMaxWidth(),
         )
 
+        // Optional Google sign-in (D30); nothing unless the build has a backend.
+        AccountSection(host)
+
         // The destructive action sits apart, after a gap and a line.
         Spacer(Modifier.height(12.dp))
         HorizontalDivider(color = TrainerColors.Outline)
@@ -257,7 +262,8 @@ fun SettingsPanel(
         AlertDialog(
             onDismissRequest = { confirmClear = false },
             title = { Text(stringResource(R.string.settings_clear_title)) },
-            text = { Text(stringResource(R.string.settings_clear_body)) },
+            // Scrolls, so the buttons stay reachable at large font sizes.
+            text = { Column(Modifier.verticalScroll(rememberScrollState())) { Text(stringResource(R.string.settings_clear_body)) } },
             confirmButton = {
                 TextButton(onClick = {
                     confirmClear = false

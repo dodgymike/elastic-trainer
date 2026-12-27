@@ -3,6 +3,15 @@ package com.elasticninja.trainer
 import android.app.Application
 import android.content.Context
 import android.util.Log
+import com.elasticninja.trainer.account.AccountController
+import com.elasticninja.trainer.account.AccountEvents
+import com.elasticninja.trainer.account.AccountSession
+import com.elasticninja.trainer.account.AuthApi
+import com.elasticninja.trainer.account.BackendConfig
+import com.elasticninja.trainer.account.FileTokenStore
+import com.elasticninja.trainer.account.KeystoreCipher
+import com.elasticninja.trainer.account.NoAccountEvents
+import com.elasticninja.trainer.account.UrlConnectionTransport
 import com.elasticninja.trainer.data.AppJson
 import com.elasticninja.trainer.data.FileTrainerRepository
 import com.elasticninja.trainer.data.ProgrammeCatalog
@@ -123,12 +132,36 @@ class AppContainer(context: Context) {
     )
     private val collecting = AtomicBoolean(false)
 
+    /** Backend settings from the build (D30); without both values there is no account section. */
+    val backendConfig: BackendConfig = BackendConfig.from(BuildConfig.BACKEND_URL, BuildConfig.GOOGLE_WEB_CLIENT_ID, BuildConfig.DEBUG)
+
+    /** Told about sign-in, sign-out and account deletion; the results outbox replaces the no-op. */
+    val accountEvents: AccountEvents = NoAccountEvents
+
+    /** The Google sign-in session, or null when the backend is not configured. Tokens live in noBackupFilesDir. */
+    val account: AccountSession? by lazy {
+        if (!backendConfig.enabled) null else AccountSession(
+            api = AuthApi(UrlConnectionTransport(backendConfig.baseUrl, UrlConnectionTransport.userAgent(versionName())), System::currentTimeMillis),
+            store = FileTokenStore(app.noBackupFilesDir, KeystoreCipher()),
+            events = accountEvents,
+            nowMs = System::currentTimeMillis,
+            log = { Log.w("Account", it) },
+        )
+    }
+
+    /** Settings account actions, on the application scope so rotation or leaving Settings never cancels one. */
+    val accountController: AccountController? by lazy { account?.let { AccountController(it, scope) { m -> Log.w("Account", m) } } }
+
+    @Suppress("DEPRECATION") // getPackageInfo(String, PackageInfoFlags) needs API 33
+    private fun versionName(): String? = runCatching { app.packageManager.getPackageInfo(app.packageName, 0).versionName }.getOrNull()
+
     fun ensureLoaded() {
         if (collecting.compareAndSet(false, true)) {
             timerResults.collect(scope, TimerHub.pendingResults, TimerHub::acknowledge, TimerHub.pendingRestOverrides, TimerHub::acknowledgeRest,
                 TimerHub.pendingPaceOverrides, TimerHub::acknowledgePace)
         }
         if (!loadStarted.compareAndSet(false, true)) return
+        account?.let { a -> scope.launch { a.load() } }
         scope.launch {
             try {
                 repository.load()

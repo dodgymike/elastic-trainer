@@ -60,6 +60,23 @@ val versionProblem: String? = when {
     releaseVersionCode == null -> "release versionCode: git is missing or the clone is shallow; pass -PversionCode=N"
     else -> null
 }
+// Backend (ET-59, D30): -Pbackend.url / -Pgoogle.webClientId, else a gitignored backend.properties (this checkout,
+// then the main checkout). Blank means the account features are hidden. Never commit real values.
+val backendFile: File? = listOf(rootProject.file("backend.properties"), File(handoverRoot, "backend.properties"))
+    .firstOrNull { it.isFile }
+val backendProps: Properties = Properties().apply {
+    backendFile?.let { f -> load(providers.fileContents(objects.fileProperty().fileValue(f)).asText.get().reader()) }
+}
+fun backendValue(key: String): String =
+    (providers.gradleProperty(key).orNull ?: backendProps.getProperty(key) ?: "").trim()
+val backendUrl: String = backendValue("backend.url").trimEnd('/')
+val googleWebClientId: String = backendValue("google.webClientId")
+// Both go into generated Java strings, so only plain URL and client-id characters are allowed (any build fails).
+if (!Regex("[A-Za-z0-9.:/\\[\\]_-]*").matches(backendUrl)) throw GradleException("backend.url has characters that are not allowed")
+if (!Regex("[A-Za-z0-9._-]*").matches(googleWebClientId)) throw GradleException("google.webClientId has characters that are not allowed")
+// Release builds refuse a non-https backend (checked before any release task runs, like signing).
+val backendProblem: String? = if (backendUrl.isNotEmpty() && !backendUrl.startsWith("https://"))
+    "backend.url must start with https:// in a release build" else null
 val releaseVersionName: String = providers.gradleProperty("versionName").orNull ?: "0.2.${releaseVersionCode ?: 0}"
 
 android {
@@ -72,6 +89,8 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.2-debug"
+        buildConfigField("String", "BACKEND_URL", "\"$backendUrl\"")
+        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleWebClientId\"")
     }
     signingConfigs {
         if (keystoreProps != null && signingProblem == null) create("release") {
@@ -98,7 +117,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
     testOptions { unitTests.isReturnDefaultValues = true }
 }
 
@@ -175,7 +194,7 @@ androidComponents {
     }
 }
 // Signing or version problems fail release builds only (checked before any release task runs).
-val releaseProblems: List<String> = listOfNotNull(signingProblem, versionProblem)
+val releaseProblems: List<String> = listOfNotNull(signingProblem, versionProblem, backendProblem)
 tasks.matching { it.name == "preReleaseBuild" }.configureEach {
     doFirst { if (releaseProblems.isNotEmpty()) throw GradleException(releaseProblems.joinToString("; ")) }
 }
@@ -203,6 +222,9 @@ dependencies {
     implementation(libs.compose.material.icons)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.play)
+    implementation(libs.googleid)
     debugImplementation(libs.compose.ui.tooling)
 
     testImplementation(libs.junit)
