@@ -172,11 +172,10 @@ class UploadCoordinator(
         refreshStatus()
     }
 
-    /** At app start: purge accounts signed out for 30 days, let storage-full results try once more, then schedule. */
+    /** At process start (UI or upload job): purge accounts signed out for 30 days, then schedule if something is due. */
     suspend fun start() {
         if (!backendOn) return
         outbox.purgeExpired()
-        outbox.releaseStorageFull()
         decide(UploadEvent.AppStart)
         refreshStatus()
     }
@@ -240,6 +239,17 @@ class UploadCoordinator(
     }
 
     override fun refresh() = post { refreshStatus() }
+
+    /**
+     * The user opened the app (MainActivity only, not the upload job's cold start): storage-full results may try once
+     * more (D36). Skipped while a run is in flight, so it never clears a mark that run just set.
+     */
+    fun appOpened() = post {
+        if (!backendOn) return@post
+        lock.withLock { if (!running) outbox.releaseStorageFull() }
+        decide(UploadEvent.AppStart)
+        refreshStatus()
+    }
 
     override fun signedIn(userId: String) = post {
         outbox.signIn(userId)

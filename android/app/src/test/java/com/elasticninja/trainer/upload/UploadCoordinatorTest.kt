@@ -257,13 +257,31 @@ class UploadCoordinatorTest {
         c.onResultSaved(saved("r3").id) // waits behind the full storage; no job is scheduled
         assertEquals(UploadStatus(enabled = true, waiting = 1, held = 0, storageFull = 2), c.status.value)
         assertEquals(emptyList<String>(), jobs.seen)
-        reply = { body -> accept(body) }
-        coordinator().start() // the next app start tries them once more
+        coordinator().start() // a process start (the upload job's cold start too) releases nothing
+        assertEquals(2, outbox.state().entries.count { it.storageFull })
+        c.appOpened(); c.flush() // the user opening the app tries them once more
         assertEquals(0, outbox.state().entries.count { it.storageFull })
         reply = { UploadHttpReply(403, "{\"error\":\"storage_full\"}") }
         c.runNow()
         assertEquals(3, outbox.state().entries.count { it.storageFull })
         c.signedIn("u1"); c.flush()
         assertEquals(0, outbox.state().entries.count { it.storageFull })
+    }
+
+    @Test fun appOpenedDuringARunNeverClearsTheMarkThatRunSets() = runBlocking {
+        val c = coordinator()
+        settings.enable("u1")
+        c.onResultSaved(saved("r1").id)
+        val sending = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val release = kotlinx.coroutines.CompletableDeferred<Unit>()
+        reply = { sending.complete(Unit); release.await(); UploadHttpReply(403, "{\"error\":\"storage_full\"}") }
+        val run = scope.launch { c.runNow() }
+        sending.await()
+        c.appOpened(); c.flush() // lands mid-run
+        release.complete(Unit)
+        run.join()
+        assertTrue(outbox.state().entries.single().storageFull)
+        c.flush()
+        assertEquals(UploadStatus(enabled = true, waiting = 0, held = 0, storageFull = 1), c.status.value)
     }
 }

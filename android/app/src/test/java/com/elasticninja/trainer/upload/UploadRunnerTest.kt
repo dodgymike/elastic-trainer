@@ -488,7 +488,7 @@ class UploadRunnerTest {
         assertEquals(UploadStop.StorageFull, r.stop)
         assertEquals(1, sent.size)
         assertNull(r.nextRunAtEpochMs)
-        assertEquals(50, r.state.entries.count { it.storageFull && !it.held })
+        assertEquals(50, r.state.entries.count { it.storageFull && !it.held && it.attempts == 0 }) // a cap, not a failed try
         assertEquals(10, r.state.entries.count { !it.storageFull && it.attempts == 0 })
         assertEquals(UploadStop.NothingDue, run(store) { error("no") }.stop)
     }

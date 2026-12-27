@@ -149,7 +149,7 @@ object Outbox {
             }
             is UploadOutcome.ClientError -> OutboxStep(hold(OutboxError.CLIENT), UploadSignal.Stop)
             UploadOutcome.StorageFull -> OutboxStep(
-                map { it.copy(attempts = it.attempts + 1, lastError = OutboxError.STORAGE_FULL, storageFull = true) }, UploadSignal.Stop,
+                map { it.copy(lastError = OutboxError.STORAGE_FULL, storageFull = true) }, UploadSignal.Stop,
             )
         }
     }
@@ -179,8 +179,8 @@ object Outbox {
     fun storageFullFor(state: OutboxState, userId: String): Boolean = state.entries.any { it.userId == userId && it.storageFull }
 
     /**
-     * Lets storage-full entries ([userId]'s, or every account's when null) be sent again, once, at app start or sign-in
-     * (D36): a still-full server marks them again, so there is never a tight retry.
+     * Lets storage-full entries ([userId]'s, or every account's when null) be sent again, once, when the app is opened
+     * or on sign-in (D36): a still-full server marks them again, so there is never a tight retry.
      */
     fun releaseStorageFull(state: OutboxState, userId: String? = null): OutboxState {
         if (state.entries.none { it.storageFull && (userId == null || it.userId == userId) }) return state

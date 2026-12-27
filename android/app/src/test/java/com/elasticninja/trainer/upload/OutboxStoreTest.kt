@@ -261,4 +261,17 @@ class OutboxStoreTest {
         assertTrue(a.signIn("u1"))
         assertFalse(store().pendingFor("u1").single().storageFull)
     }
+
+    @Test fun anOldFormatFileWithoutStorageFullLoadsAndIsStillDue() = runTest {
+        dir.mkdirs()
+        File(dir, OutboxStore.FILE).writeText(
+            """{"entries":[{"resultId":"r1","userId":"u1","queuedAtEpochMs":1000,"attempts":0,"nextAttemptAtEpochMs":1000,""" +
+                """"lastError":null,"held":false},{"resultId":"r2","userId":"u1","queuedAtEpochMs":1001,"attempts":1,""" +
+                """"nextAttemptAtEpochMs":1001,"lastError":"rejected","held":true}],"signedOutAtEpochMs":{}}""",
+        )
+        val s = store()
+        assertTrue(s.state().entries.none { it.storageFull })
+        assertEquals(listOf("r1"), s.dueFor("u1", UploadSettings("u1")).map { it.resultId })
+        assertTrue(s.pendingFor("u1").single { it.resultId == "r2" }.held)
+    }
 }

@@ -126,7 +126,7 @@ and `EXERCISE_UPLOAD_FIELDS` leave the phone.
   - A batch of only duplicates still gets its normal 200 at the cap.
   - Daily cap: 429 with `Retry-After` (at most 24 h) for the whole request.
   - The app keeps `storage_full` results on the phone, apart from other held ones, and sends nothing more for that
-    account until the next app start or sign-in. A 403 without that code is treated as any other 4xx.
+    account until the user next opens the app or signs in. A 403 without that code is treated as any other 4xx.
 - `GET /v1/results` is not in v1. When added it pages by server receive time.
 
 ## 5. The app's outbox
@@ -139,7 +139,7 @@ and `EXERCISE_UPLOAD_FIELDS` leave the phone.
 - A WorkManager job uploads when the network is available, batches of at most 50, exponential
   backoff; it stops on 4xx other than 401 and 429. On 429 it waits for `Retry-After`, or a backoff if
   that header is missing (capped at 24 h). On `storage_full` (section 4) it stops for that account until the
-  next app start or sign-in.
+  user next opens the app or signs in.
 
 ## 6. General
 
