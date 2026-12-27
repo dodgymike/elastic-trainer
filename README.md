@@ -95,9 +95,9 @@ a backend URL that is not https.
 - What the server will keep (the planned design, D28): a scrambled code for your Google account (a keyed hash, never
   the account id itself) and when the account was created and last used, plus any results you choose to upload and
   when the server received each one. It also keeps a record of each sign-in (a random id, dates and state) for at
-  most 60 days after its last use (removed within a day after that), a request count for the last active minute to
+  most 60 days after its last use and at most a year after sign-in (normally removed within a day after that), a request count for the last active minute to
   limit abuse, and, after a deletion, the random user id and dates for 14 days (up to 28 if a backup is restored).
-  It runs on AWS in Ireland. Accounts unused for 24 months are deleted; deleted data can remain in backups for up to
+  It runs on AWS in Ireland. Accounts unused for 24 months are deleted (normally within a day; a large backlog is cleared at 50 a day); deleted data can remain in backups for up to
   7 days. It does not store your IP address.
 - Your progress, pain scores and notes stay on the phone, in the app's private storage.
 - After-run sessions (the post-run stretches) are kept on the phone, included in backup like progress, removed by

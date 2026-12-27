@@ -879,3 +879,11 @@ Numbered, dated, append-only.
     stored; a result in at most one post; an unknown outcome is final, so at worst a post is missed, never doubled).
   - PARKED: the owner has no Strava subscription yet, which Strava requires to create an API application. Nothing is
     built until the owner says so.
+
+- **D42 (2026-12-27) Owner decisions on privacy wording and re-asking for after-run uploads.**
+  - Approved Account paragraph wording: sign-in records are kept "up to 60 days after it was last used (at most a
+    year)" and server clean-ups happen "normally within a day" (a backlog of inactive accounts clears at 50 a day).
+    README and the backend contract match.
+  - When after-run sessions start uploading (ET-71), anyone who switched uploads on under the old text gets a one-time
+    notice ("Uploads now include your after-run sessions", Keep on / Turn off); after-run sessions do not upload
+    until they answer.

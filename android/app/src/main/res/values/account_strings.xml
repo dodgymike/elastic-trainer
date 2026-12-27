@@ -3,7 +3,7 @@
 <resources>
     <string name="account_title">Account</string>
     <string name="account_help">Optional. Signing in uses your Google account. It doesn\'t upload anything by itself; you can switch uploads on later.</string>
-    <string name="account_help_server">Your account on our server is just a scrambled code and the dates you created and last used it, not your email, name or photo. The server also keeps a short record of each sign-in for up to 60 days, a count of your requests in the last minute to stop abuse, and, after you delete your account, a random code and dates for up to 28 days, each removed within a day after that. Results are stored there only if you switch on uploads. Servers are in Ireland. Accounts unused for 24 months are deleted.</string>
+    <string name="account_help_server">Your account on our server is just a scrambled code and the dates you created and last used it, not your email, name or photo. The server also keeps a short record of each sign-in for up to 60 days after it was last used (at most a year), a count of your requests in the last minute to stop abuse, and, after you delete your account, a random code and dates for up to 28 days, each normally removed within a day after that. Results are stored there only if you switch on uploads. Servers are in Ireland. Accounts unused for 24 months are deleted.</string>
     <string name="account_sign_in">Sign in</string>
     <string name="account_signing_in">Signing in…</string>
     <string name="account_signed_in">Signed in with Google.</string>
