@@ -52,6 +52,7 @@ sealed interface TokenResult {
  * token and user id go through [store]. One refresh at a time ([mutex]); a rotated refresh token is saved
  * durably before its access token is used. Once the server has replied, the local commit runs NonCancellable so a
  * cancelled caller cannot leave the phone and the server disagreeing. Time is injected; no Android imports.
+ * A logout the server could not confirm goes to [pendingLogouts] to retry in the background; signing in forgets it.
  */
 class AccountSession(
     private val api: AuthApi,
@@ -60,6 +61,7 @@ class AccountSession(
     private val nowMs: () -> Long,
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val log: (String) -> Unit = {},
+    private val pendingLogouts: PendingLogouts = NoPendingLogouts,
 ) {
     private val _state = MutableStateFlow<AccountState>(AccountState.Loading)
     val state: StateFlow<AccountState> = _state
@@ -112,6 +114,7 @@ class AccountSession(
                 account = saved
                 access = Access(pair.accessToken, expiry(pair))
                 _state.value = AccountState.SignedIn(saved.userId)
+                guarded { pendingLogouts.forget() }
                 events.signedIn(saved.userId)
                 AccountOutcome.Done
             }
@@ -123,6 +126,15 @@ class AccountSession(
         load()
         access?.takeIf { fresh(it) }?.let { return TokenResult.Token(it.token) }
         return refresh(stale = access?.token, deleting = false)
+    }
+
+    /**
+     * The upload job got a 401 with [rejected]: refreshes once, unless another caller already replaced that token
+     * (single-flight). `account_gone` and a refused refresh end the session as in [accessToken].
+     */
+    suspend fun refreshAfter401(rejected: String?): TokenResult {
+        load()
+        return refresh(stale = rejected ?: access?.token, deleting = false)
     }
 
     /**
@@ -151,11 +163,32 @@ class AccountSession(
         return retry
     }
 
-    /** Ends the session on the backend (best effort) and here. */
+    /**
+     * Ends the session here at once and on the backend. A 503, 429, other 5xx or no reply leaves the old refresh token
+     * with [pendingLogouts] to retry; any other answer needs nothing more.
+     */
     suspend fun signOut(): AccountOutcome = mutex.withLock {
         val a = account ?: return@withLock AccountOutcome.Done
-        api.logout(a.refreshToken)
-        withContext(NonCancellable) { endLocally(a, events::signedOut) }
+        val r = api.logout(a.refreshToken)
+        withContext(NonCancellable) {
+            val done = endLocally(a, events::signedOut)
+            val retryAfter = when {
+                r is ApiResult.NoReply -> null
+                r is ApiResult.RateLimited -> r.retryAfterMs
+                r is ApiResult.Failed && r.status in 500..599 -> r.retryAfterMs
+                else -> return@withContext done
+            }
+            guarded { pendingLogouts.pend(a.refreshToken, retryAfter) }
+            done
+        }
+    }
+
+    private suspend fun guarded(block: suspend () -> Unit) = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        log("account: logout retry failed (${e.javaClass.simpleName})")
     }
 
     /**

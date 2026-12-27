@@ -675,3 +675,41 @@ Numbered, dated, append-only.
   (`../design/handover/index.html`). The gitignored `local.properties`, `keystore.properties` and `backend.properties`
   now live in `android/` (a worktree build still falls back to the main checkout's `android/` copy). The move was a
   pure `git mv` commit, separate from the path fixes, so rename detection follows the files in later merges.
+
+- **D34 (2026-12-27) "Upload my results" switch, queueing and the background upload job (ET-64).**
+  - Switch: in Settings, Account, only while signed in. Off by default, stored per account in noBackupFilesDir
+    (`UploadSettingsStore`), so it is off for any other account and off again on a new phone. Its help says what goes
+    (the date and time of each timed workout, how long it took, and per exercise its code, sets, reps and time; never
+    names, notes, pain scores, test scores or weights) and that switching off stops uploads and keeps waiting results
+    on the phone. A line shows "N results waiting to upload" or "All uploaded" (nothing while off and empty).
+  - Queueing: `FileTrainerRepository` offers each durably saved result (timer runs and v1 sessions) to
+    `UploadCoordinator.onResultSaved`, which queues it only for the signed-in account with the switch on. Default:
+    results saved before the switch went on are not backfilled. The owner can change this default.
+  - Account events (`UploadCoordinator` implements `AccountEvents`, run in order on the app scope): signed in →
+    `Outbox.signIn`; signed out → `Outbox.signOut` (30-day clock); account gone or deleted → that account's entries
+    purged and its switch off (`onAccountRemoved`). The runner's `AccountGone` stop also turns the switch off.
+    `Outbox.purgeExpired` runs at app start and before each run.
+  - Adapters: `StoreOutboxSaver` (`OutboxStore.apply`: read, change, write in one step under the store's lock, returns
+    the saved state); `SessionUploadTokens` (a token with the account signed in before and after fetching it; every
+    refresh failure except signed out or account gone is `Unavailable`; `AccountSession.refreshAfter401` forces one
+    single-flight refresh); `HttpUploadSender` (`POST /v1/results`, bearer, the fixed User-Agent, a transport capped at
+    about 1 MB where more counts as no reply, Retry-After as seconds or a date rounded up). Nothing logs replies,
+    bodies, tokens or exception messages.
+  - Job: WorkManager unique work `upload`, network CONNECTED, scheduled after a queued result, sign-in, switch-on and
+    app start when something is due, delayed to the runner's hint and never sooner: after a 429, 5xx, no reply,
+    another 4xx or a failed save, the hint is a floor that new results do not pull forward (in memory; a new process
+    keeps an already scheduled job with KEEP). The worker runs `UploadRunner.runOnce` for the signed-in account, always
+    returns success and schedules its next run from the hint (APPEND_OR_REPLACE from inside the job), so WorkManager's
+    own retry is unused. No usable token waits 5 min. Switching off, signing out and account removal cancel it. With
+    no `backend.url` there is no coordinator: nothing is queued and no job runs. The rules are the pure
+    `UploadSchedule`.
+  - New dependency: `androidx.work:work-runtime-ktx` 2.10.0. Reason: uploads and logout retries must run when the app
+    is closed, wait for a network and survive reboots; WorkManager is the platform's supported way and the contract
+    names it (section 5). It brings its own R8 rules and starts through androidx.startup.
+  - Logout retry (contract section 2 after 960b361): tokens are cleared on the phone at once. On a 503, 429, other 5xx
+    or no reply, the old refresh token goes to `noBackupFilesDir/logout-pending.v1`, sealed with its own Keystore key
+    (`KeystoreCipher("et_logout_v1")`, never backed up or logged), and WorkManager unique work `logout` (network
+    CONNECTED) retries `POST /v1/auth/logout` at most 5 times, waiting for Retry-After or 30 s doubling. The token is
+    deleted on success, on a 401 or any other answer, after the last attempt, on Clear all progress and when someone
+    signs in again.
+  - "Clear all progress" still empties the outbox (D29) and now also drops a pending logout.

@@ -1,0 +1,282 @@
+package com.elasticninja.trainer.upload
+
+import com.elasticninja.trainer.account.AccountEvents
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/** How a new run replaces one already scheduled. */
+enum class ScheduleMode {
+    /** Leave a scheduled or running job alone (its wait came from the server). */
+    Keep,
+    /** Replace whatever is scheduled. */
+    Replace,
+    /** From inside the running job: start after it ends. */
+    AfterCurrent,
+}
+
+/** The background job (WorkManager in the app): one at a time, only with a network connection. */
+interface UploadScheduler {
+    fun schedule(delayMs: Long, mode: ScheduleMode)
+    fun cancel()
+}
+
+/** What changed, for [UploadSchedule.forEvent]. */
+enum class UploadEvent { AppStart, ResultQueued, SignedIn, SwitchedOn, SwitchedOff, SignedOut, AccountRemoved }
+
+/** What this process knows is scheduled: nothing yet known (just started), nothing, or a run at a time. */
+sealed interface Scheduled {
+    data object Unknown : Scheduled
+    data object Nothing : Scheduled
+    data class At(val epochMs: Long) : Scheduled
+}
+
+sealed interface ScheduleAction {
+    /** Leave the job as it is. */
+    data object None : ScheduleAction
+    data object Cancel : ScheduleAction
+    data class Run(val atEpochMs: Long, val mode: ScheduleMode) : ScheduleAction
+}
+
+/** Pure scheduling rules for the upload job (D34). Time is passed in. */
+object UploadSchedule {
+    /** After a run that found no usable token (offline, server waking): try again no sooner than this. */
+    const val NO_TOKEN_WAIT_MS = 5L * 60 * 1000
+
+    /**
+     * When [userId]'s next entry is due: null when the backend is off, nobody is signed in, uploads are off for them or
+     * nothing is waiting except held entries. Never before [nowMs]; a wait longer than any rule sets is due now.
+     */
+    fun nextRunAt(state: OutboxState, userId: String?, consent: UploadSettings, backendOn: Boolean, nowMs: Long): Long? {
+        if (!backendOn || userId.isNullOrBlank() || !consent.uploadEnabledFor(userId)) return null
+        return Outbox.pendingFor(state, userId).filter { !it.held }.minOfOrNull {
+            if (it.nextAttemptAtEpochMs - nowMs > Outbox.MAX_RETRY_AFTER_MS) nowMs else maxOf(it.nextAttemptAtEpochMs, nowMs)
+        }
+    }
+
+    fun delayMs(atEpochMs: Long, nowMs: Long): Long = maxOf(0L, atEpochMs - nowMs)
+
+    /**
+     * Switching off, signing out and removing the account cancel the job. Otherwise, with something due at [due]: a
+     * running job will look again when it ends; the run goes no sooner than [floor] (the last run's wait); a job
+     * already scheduled at or before that time stays; with nothing known (a new process) a scheduled job is kept.
+     */
+    fun forEvent(event: UploadEvent, due: Long?, floor: Long?, scheduled: Scheduled, running: Boolean): ScheduleAction {
+        if (event == UploadEvent.SwitchedOff || event == UploadEvent.SignedOut || event == UploadEvent.AccountRemoved) {
+            return ScheduleAction.Cancel
+        }
+        if (due == null || running) return ScheduleAction.None
+        val at = maxOf(due, floor ?: due)
+        return when (scheduled) {
+            Scheduled.Unknown -> ScheduleAction.Run(at, ScheduleMode.Keep)
+            Scheduled.Nothing -> ScheduleAction.Run(at, ScheduleMode.Replace)
+            is Scheduled.At -> if (scheduled.epochMs <= at) ScheduleAction.None else ScheduleAction.Run(at, ScheduleMode.Replace)
+        }
+    }
+
+    /** The next run and the new floor after a run. */
+    data class AfterRun(val atEpochMs: Long?, val floorEpochMs: Long?)
+
+    /**
+     * After a run that stopped with [stop] (null: nobody was signed in) and hinted [hint]: the next run is when
+     * something is due ([due], read after the run, so results queued meanwhile count), never sooner than the wait the
+     * stop implies. An answered run clears the floor.
+     */
+    fun afterRun(stop: UploadStop?, hint: Long?, due: Long?, nowMs: Long): AfterRun {
+        val floor = when (stop) {
+            null, UploadStop.Drained, UploadStop.NothingDue, UploadStop.NotAllowed, UploadStop.SignedOut, UploadStop.AccountGone -> null
+            UploadStop.NoToken -> nowMs + NO_TOKEN_WAIT_MS
+            else -> hint ?: (nowMs + Outbox.BASE_BACKOFF_MS)
+        }
+        return AfterRun(due?.let { maxOf(it, floor ?: it) }, floor)
+    }
+}
+
+/** What the Settings switch shows: on for the signed-in account, and how many results wait for it. */
+data class UploadStatus(val enabled: Boolean = false, val waiting: Int = 0)
+
+/** The "Upload my results" switch as the screen sees it. */
+interface UploadSwitch {
+    val status: StateFlow<UploadStatus>
+    fun setUploads(on: Boolean)
+    fun refresh()
+}
+
+/**
+ * Ties the outbox, the upload switch, the account and the job together (D29, D31, D34). No Android imports: the
+ * job, the signed-in account and the clock are injected. Account events, switch changes and refreshes run one at a
+ * time, in order, on [scope]; [onResultSaved] and [runNow] are called directly.
+ */
+class UploadCoordinator(
+    private val outbox: OutboxStore,
+    private val settings: UploadSettingsStore,
+    private val signedInUser: suspend () -> String?,
+    private val runner: UploadRunner,
+    private val scheduler: UploadScheduler,
+    private val scope: CoroutineScope,
+    private val nowMs: () -> Long,
+    private val backendOn: Boolean = true,
+    private val log: (String) -> Unit = {},
+) : AccountEvents, UploadSwitch {
+    private val _status = MutableStateFlow(UploadStatus())
+    override val status: StateFlow<UploadStatus> = _status
+
+    private val lock = Mutex()
+    private var scheduled: Scheduled = Scheduled.Unknown
+    private var floor: Long? = null
+    @Volatile private var running = false
+    private val queue = Channel<suspend () -> Unit>(Channel.UNLIMITED)
+
+    init {
+        scope.launch {
+            for (task in queue) guarded("task") { task() }
+        }
+    }
+
+    /** Queues [resultId] when someone is signed in with uploads on (only results saved from then on, D34). */
+    suspend fun onResultSaved(resultId: String) {
+        if (!backendOn) return
+        val userId = signedInUser() ?: return
+        val consent = settings.get()
+        if (!consent.uploadEnabledFor(userId)) return
+        if (outbox.enqueue(resultId, userId, consent)) decide(UploadEvent.ResultQueued) else log("upload: could not queue a result")
+        refreshStatus()
+    }
+
+    /** At app start: purge accounts signed out for 30 days, then schedule if something is due. */
+    suspend fun start() {
+        if (!backendOn) return
+        outbox.purgeExpired()
+        decide(UploadEvent.AppStart)
+        refreshStatus()
+    }
+
+    /** The job: one [UploadRunner.runOnce] for the signed-in account, then it schedules itself from the hint. */
+    suspend fun runNow() {
+        if (!backendOn) return
+        lock.withLock { running = true }
+        try {
+            outbox.purgeExpired()
+            val userId = signedInUser()
+            var stop: UploadStop? = null
+            var hint: Long? = null
+            if (userId != null) {
+                try {
+                    val r = runner.runOnce(outbox.state(), userId) { settings.get() }
+                    stop = r.stop
+                    hint = r.nextRunAtEpochMs
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    log("upload: run failed (${e.javaClass.simpleName})")
+                    stop = UploadStop.SaveFailed
+                    hint = nowMs() + Outbox.BASE_BACKOFF_MS
+                }
+                // The server said the account is gone: the runner purged it; the switch goes off (D28).
+                if (stop == UploadStop.AccountGone) settings.onAccountRemoved(userId)
+            }
+            lock.withLock {
+                running = false
+                val now = nowMs()
+                val plan = UploadSchedule.afterRun(stop, hint, due(now), now)
+                floor = plan.floorEpochMs
+                val at = plan.atEpochMs
+                if (at != null) {
+                    scheduler.schedule(UploadSchedule.delayMs(at, now), ScheduleMode.AfterCurrent)
+                    scheduled = Scheduled.At(at)
+                } else {
+                    scheduled = Scheduled.Nothing
+                }
+            }
+        } finally {
+            running = false
+        }
+        refreshStatus()
+    }
+
+    override fun setUploads(on: Boolean) = post {
+        val userId = signedInUser()
+        if (userId != null) {
+            if (on) {
+                if (settings.enable(userId)) decide(UploadEvent.SwitchedOn)
+            } else if (settings.disable()) {
+                decide(UploadEvent.SwitchedOff)
+            }
+        }
+        refreshStatus()
+    }
+
+    override fun refresh() = post { refreshStatus() }
+
+    override fun signedIn(userId: String) = post {
+        outbox.signIn(userId)
+        decide(UploadEvent.SignedIn)
+        refreshStatus()
+    }
+
+    override fun signedOut(userId: String) = post {
+        outbox.signOut(userId)
+        decide(UploadEvent.SignedOut)
+        refreshStatus()
+    }
+
+    override fun accountDeleted(userId: String) = post { removed(userId) { outbox.accountDeleted(it) } }
+
+    override fun accountGone(userId: String) = post { removed(userId) { outbox.accountGone(it) } }
+
+    /** Waits until every event and switch change posted so far has run (tests, and after Clear all). */
+    suspend fun flush() {
+        val done = CompletableDeferred<Unit>()
+        post { done.complete(Unit) }
+        done.await()
+    }
+
+    private suspend fun removed(userId: String, purge: suspend (String) -> Boolean) {
+        if (!purge(userId)) log("upload: could not purge a removed account")
+        settings.onAccountRemoved(userId)
+        decide(UploadEvent.AccountRemoved)
+        refreshStatus()
+    }
+
+    private suspend fun decide(event: UploadEvent) = lock.withLock {
+        when (val a = UploadSchedule.forEvent(event, due(nowMs()), floor, scheduled, running)) {
+            ScheduleAction.None -> Unit
+            ScheduleAction.Cancel -> {
+                scheduler.cancel()
+                scheduled = Scheduled.Nothing
+            }
+            is ScheduleAction.Run -> {
+                scheduler.schedule(UploadSchedule.delayMs(a.atEpochMs, nowMs()), a.mode)
+                // Keep may leave an older job in place, so what is scheduled stays unknown.
+                scheduled = if (a.mode == ScheduleMode.Keep) Scheduled.Unknown else Scheduled.At(a.atEpochMs)
+            }
+        }
+    }
+
+    private suspend fun due(now: Long): Long? =
+        UploadSchedule.nextRunAt(outbox.state(), signedInUser(), settings.get(), backendOn, now)
+
+    private suspend fun refreshStatus() {
+        val userId = signedInUser()
+        val enabled = settings.get().uploadEnabledFor(userId)
+        _status.value = UploadStatus(enabled, userId?.let { outbox.pendingFor(it).size } ?: 0)
+    }
+
+    private fun post(task: suspend () -> Unit) {
+        queue.trySend(task)
+    }
+
+    private suspend fun guarded(what: String, block: suspend () -> Unit) = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        log("upload: $what failed (${e.javaClass.simpleName})")
+    }
+}

@@ -48,6 +48,16 @@ class OutboxStore(
             if (save(step.state)) step.signal else null
         }
 
+    /**
+     * Reads, applies [change] and saves in one step under the lock (the runner's OutboxSaver). The state saved (or
+     * unchanged), or null if the file cannot be read or the change could not be saved.
+     */
+    suspend fun apply(change: (OutboxState) -> OutboxState): OutboxState? = locked {
+        val old = current() ?: return@locked null
+        val next = change(old)
+        if (next == old || save(next)) next else null
+    }
+
     suspend fun signOut(userId: String): Boolean = update { Outbox.signOut(it, userId, nowMs()) }
     suspend fun signIn(userId: String): Boolean = update { Outbox.signIn(it, userId) }
     suspend fun accountGone(userId: String): Boolean = update { Outbox.accountGone(it, userId) }

@@ -22,7 +22,8 @@ import kotlinx.serialization.encodeToString
 /**
  * JSON-file repository (D2). [dir] is app storage, [seedJson] returns the bundled programme,
  * [todayEpochDay] and [fileOps] are injected for tests. [recordImport] gets an imported plan's programme id before
- * the import commits (D28: its ids must never upload raw); if it throws, the import is refused.
+ * the import commits (D28: its ids must never upload raw); if it throws, the import is refused. [onResultSaved] runs
+ * after a result is durably saved (the upload queue, D34); if it throws, the save still counts.
  */
 class FileTrainerRepository(
     private val dir: File,
@@ -30,6 +31,7 @@ class FileTrainerRepository(
     private val todayEpochDay: () -> Long,
     fileOps: FileOps = RealFileOps,
     private val recordImport: suspend (programmeId: String) -> Unit = {},
+    private val onResultSaved: suspend (SessionResult) -> Unit = {},
 ) : TrainerRepository {
     private val _data = MutableStateFlow<AppData?>(null)
     override val data: StateFlow<AppData?> = _data
@@ -127,9 +129,19 @@ class FileTrainerRepository(
         return ok
     }
 
-    override suspend fun recordResult(result: SessionResult): Boolean = update { d ->
-        val kept = d.user.results.filterNot { it.id == result.id }
-        d.copy(user = d.user.copy(results = kept + result))
+    override suspend fun recordResult(result: SessionResult): Boolean {
+        val saved = update { d ->
+            val kept = d.user.results.filterNot { it.id == result.id }
+            d.copy(user = d.user.copy(results = kept + result))
+        }
+        if (saved) try {
+            onResultSaved(result)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Not queued for upload; the result itself is saved.
+        }
+        return saved
     }
 
     /** Applies [transform], persists the user file, publishes, then runs [after] under the same lock. */

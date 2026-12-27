@@ -6,11 +6,16 @@ import android.util.Log
 import com.elasticninja.trainer.account.AccountController
 import com.elasticninja.trainer.account.AccountEvents
 import com.elasticninja.trainer.account.AccountSession
+import com.elasticninja.trainer.account.AccountState
+import com.elasticninja.trainer.account.FilePendingLogoutStore
+import com.elasticninja.trainer.account.LogoutRetry
+import com.elasticninja.trainer.account.WorkLogoutScheduler
 import com.elasticninja.trainer.account.AuthApi
 import com.elasticninja.trainer.account.BackendConfig
 import com.elasticninja.trainer.account.FileTokenStore
 import com.elasticninja.trainer.account.KeystoreCipher
 import com.elasticninja.trainer.account.NoAccountEvents
+import com.elasticninja.trainer.account.NoPendingLogouts
 import com.elasticninja.trainer.account.UrlConnectionTransport
 import com.elasticninja.trainer.data.AppJson
 import com.elasticninja.trainer.data.FileTrainerRepository
@@ -31,9 +36,19 @@ import com.elasticninja.trainer.upload.UploadSettingsStore
 import com.elasticninja.trainer.upload.BuiltInIds
 import com.elasticninja.trainer.upload.ProgrammeOrigin
 import com.elasticninja.trainer.upload.UploadIdStore
+import com.elasticninja.trainer.upload.HttpUploadSender
+import com.elasticninja.trainer.upload.ResultsReply
+import com.elasticninja.trainer.upload.SessionUploadTokens
+import com.elasticninja.trainer.upload.StoreOutboxSaver
+import com.elasticninja.trainer.upload.UploadCoordinator
+import com.elasticninja.trainer.upload.UploadResultSource
+import com.elasticninja.trainer.upload.UploadRunner
+import com.elasticninja.trainer.upload.WorkUploadScheduler
 import java.io.File
+import java.io.IOException
 import java.time.LocalDate
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -43,6 +58,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 class TrainerApplication : Application() {
     val container: AppContainer by lazy { AppContainer(this) }
@@ -50,6 +66,10 @@ class TrainerApplication : Application() {
 
 /** Manual DI: one repository for the whole app, loaded once. */
 class AppContainer(context: Context) {
+    private companion object {
+        const val RESULTS_WAIT_MS = 30_000L
+    }
+
     private val app = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val loadStarted = AtomicBoolean(false)
@@ -65,12 +85,16 @@ class AppContainer(context: Context) {
 
     private fun seedText(): String = app.assets.open(FileTrainerRepository.SEED_ASSET).bufferedReader().use { it.readText() }
 
-    /** Every import is recorded in [uploadIds] before it commits, so its ids never upload raw (D28). */
+    /**
+     * Every import is recorded in [uploadIds] before it commits, so its ids never upload raw (D28). Each saved result
+     * is offered to the upload queue, which takes it only while signed in with uploads on (D34).
+     */
     val repository: TrainerRepository = FileTrainerRepository(
         dir = app.filesDir,
         seedJson = ::seedText,
         todayEpochDay = todayEpochDay,
         recordImport = uploadIds::markImported,
+        onResultSaved = { r -> uploads?.onResultSaved(r.id) },
     )
 
     /** Selection and per-programme v2 progress (D14). */
@@ -121,7 +145,12 @@ class AppContainer(context: Context) {
      */
     suspend fun clearAllProgress(confirm: Boolean): Boolean {
         if (!confirm) return false
-        return timerResults.clearing(System.currentTimeMillis()) { clearAllProgress(programmeStore, repository, confirm = true, outbox = outbox, uploadIds = uploadIds) }
+        val cleared = timerResults.clearing(System.currentTimeMillis()) {
+            clearAllProgress(programmeStore, repository, confirm = true, outbox = outbox, uploadIds = uploadIds)
+        }
+        logoutRetry?.forget()
+        uploads?.refresh()
+        return cleared
     }
 
     private val timerResults = TimerResults(
@@ -135,17 +164,62 @@ class AppContainer(context: Context) {
     /** Backend settings from the build (D30); without both values there is no account section. */
     val backendConfig: BackendConfig = BackendConfig.from(BuildConfig.BACKEND_URL, BuildConfig.GOOGLE_WEB_CLIENT_ID, BuildConfig.DEBUG)
 
-    /** Told about sign-in, sign-out and account deletion; the results outbox replaces the no-op. */
-    val accountEvents: AccountEvents = NoAccountEvents
+    /** Told about sign-in, sign-out and account deletion: the upload queue reacts (D34). */
+    private val accountEvents: AccountEvents get() = uploads ?: NoAccountEvents
+
+    private val transport: UrlConnectionTransport by lazy {
+        UrlConnectionTransport(backendConfig.baseUrl, UrlConnectionTransport.userAgent(versionName()))
+    }
+
+    /** Retries a logout the server could not confirm; the old token is sealed in noBackupFilesDir (D34). */
+    val logoutRetry: LogoutRetry? by lazy {
+        if (!backendConfig.enabled) null else LogoutRetry(
+            store = FilePendingLogoutStore(app.noBackupFilesDir, KeystoreCipher(FilePendingLogoutStore.KEY_ALIAS)),
+            api = AuthApi(transport, System::currentTimeMillis),
+            scheduler = WorkLogoutScheduler(app),
+            log = { Log.w("Account", it) },
+        )
+    }
+
+    /**
+     * The upload queue, switch and job (D34), or null when the backend is not configured: then nothing is queued and
+     * no job runs. Replies are read up to about 1 MB; more counts as no reply.
+     */
+    val uploads: UploadCoordinator? by lazy {
+        if (!backendConfig.enabled) return@lazy null
+        val uploadTransport = UrlConnectionTransport(backendConfig.baseUrl, UrlConnectionTransport.userAgent(versionName()), ResultsReply.MAX_BODY_CHARS)
+        val runner = UploadRunner(
+            nowMs = System::currentTimeMillis,
+            random = Random.Default,
+            results = UploadResultSource { ids ->
+                val data = withTimeoutOrNull(RESULTS_WAIT_MS) { repository.data.filterNotNull().first() } ?: throw IOException("results not loaded")
+                val wanted = ids.toSet()
+                data.user.results.filter { it.id in wanted }
+            },
+            preparer = ::prepareUpload,
+            sender = HttpUploadSender(uploadTransport, System::currentTimeMillis),
+            tokens = SessionUploadTokens { account },
+            saver = StoreOutboxSaver(outbox),
+        )
+        UploadCoordinator(outbox, uploadSettings, ::signedInUser, runner, WorkUploadScheduler(app), scope, System::currentTimeMillis) { Log.w("Upload", it) }
+    }
+
+    /** The signed-in account id, reading the saved session first if it has not been read yet. */
+    private suspend fun signedInUser(): String? {
+        val a = account ?: return null
+        if (a.state.value is AccountState.Loading) a.load()
+        return (a.state.value as? AccountState.SignedIn)?.userId
+    }
 
     /** The Google sign-in session, or null when the backend is not configured. Tokens live in noBackupFilesDir. */
     val account: AccountSession? by lazy {
         if (!backendConfig.enabled) null else AccountSession(
-            api = AuthApi(UrlConnectionTransport(backendConfig.baseUrl, UrlConnectionTransport.userAgent(versionName())), System::currentTimeMillis),
+            api = AuthApi(transport, System::currentTimeMillis),
             store = FileTokenStore(app.noBackupFilesDir, KeystoreCipher()),
             events = accountEvents,
             nowMs = System::currentTimeMillis,
             log = { Log.w("Account", it) },
+            pendingLogouts = logoutRetry ?: NoPendingLogouts,
         )
     }
 
@@ -162,6 +236,7 @@ class AppContainer(context: Context) {
         }
         if (!loadStarted.compareAndSet(false, true)) return
         account?.let { a -> scope.launch { a.load() } }
+        uploads?.let { u -> scope.launch { u.start() } }
         scope.launch {
             try {
                 repository.load()

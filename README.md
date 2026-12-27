@@ -97,10 +97,14 @@ a backend URL that is not https.
 - Your progress, pain scores and notes stay on the phone, in the app's private storage.
 - Android cloud backup and device transfer include that data (a choice recorded in D11), so it can
   follow you to a new phone through your Google account. Details are in [docs/architecture.md](docs/architecture.md).
-- When the results backend arrives, only the fields in `ResultExport.UPLOAD_FIELDS` may leave the device,
-  and a test asserts that list: a random `resultId`, the session and programme ids, start and finish times,
+- Uploading results is possible but opt-in per account: signing in uploads nothing, and the "Upload my results"
+  switch in Settings is off by default, off for any other account and off again on a new phone. Only results saved
+  while it is on are uploaded, in the background when there is a network. Switching it off stops uploads; results
+  waiting to upload stay on the phone. Signed-out results are kept 30 days, then wiped; a deleted account's are
+  wiped at once (D28, D34).
+- Only the fields in `ResultExport.UPLOAD_FIELDS` may leave the device, and a test asserts that list: a random `resultId`, the session and programme ids, start and finish times,
   active seconds, whether it was completed, and per exercise its id, sets, reps, work seconds and whether it was
-  skipped. No names, emails, location, device identifiers, notes or pain data are uploaded.
+  skipped. No names, emails, location, device identifiers, notes, pain scores, test scores or weights are uploaded.
   For plans loaded from a file, the programme, session and exercise ids are replaced with random codes kept on the
   phone before any upload.
 
