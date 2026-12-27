@@ -24,6 +24,7 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !debuggable) setRecentsScreenshotEnabled(false)
         val container = (application as TrainerApplication).container
         container.ensureLoaded()
+        if (savedInstanceState == null) container.uploads?.appOpened()
         setContent {
             TrainerTheme { TrainerApp(container) }
         }
