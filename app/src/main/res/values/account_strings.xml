@@ -2,10 +2,12 @@
 <!-- Settings "Account" section (ET-59, D30). Shown only when the build has a backend. -->
 <resources>
     <string name="account_title">Account</string>
-    <string name="account_help">Optional. Signing in uses your Google account and lets this phone upload your results later, if you switch that on. It doesn\'t upload anything by itself. Our server keeps only a scrambled code for your Google account and when you last signed in, on servers in Ireland; unused accounts are deleted after 24 months. Not your email, name or photo.</string>
+    <string name="account_help">Optional. Signing in uses your Google account. It doesn\'t upload anything by itself; you can switch uploads on later.</string>
+    <string name="account_help_server">For your account, our server keeps only a scrambled code and when you created the account and last used it, not your email, name or photo. Servers are in Ireland. Accounts unused for 24 months are deleted.</string>
     <string name="account_sign_in">Sign in</string>
     <string name="account_signing_in">Signing in…</string>
-    <string name="account_signed_in">Signed in with Google. This app doesn\'t keep which account. To switch, sign out and sign in again.</string>
+    <string name="account_signed_in">Signed in with Google.</string>
+    <string name="account_signed_in_help">This app doesn\'t keep which account. To switch, sign out and sign in again.</string>
     <string name="account_loading">Checking…</string>
     <string name="account_sign_out">Sign out</string>
     <string name="account_signing_out">Signing out…</string>

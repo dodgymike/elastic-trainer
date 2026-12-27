@@ -1,5 +1,6 @@
 package com.elasticninja.trainer.ui.home
 
+import java.lang.ref.WeakReference
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -48,6 +49,7 @@ import com.elasticninja.trainer.account.AccountController
 import com.elasticninja.trainer.account.AccountOutcome
 import com.elasticninja.trainer.account.AccountState
 import com.elasticninja.trainer.account.GoogleIdTokens
+import com.elasticninja.trainer.account.IdTokenException
 import com.elasticninja.trainer.ui.theme.TrainerColors
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
@@ -101,6 +103,7 @@ private fun AccountSectionBody(host: SettingsHost, controller: AccountController
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(stringResource(R.string.account_title), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
         Text(stringResource(R.string.account_help), color = TrainerColors.TextMuted, style = MaterialTheme.typography.bodyMedium)
+        Text(stringResource(R.string.account_help_server), color = TrainerColors.TextMuted, style = MaterialTheme.typography.bodyMedium)
         when (state) {
             AccountState.Loading -> Status(stringResource(R.string.account_loading))
             AccountState.SignedOut -> ProgressButton(
@@ -108,10 +111,20 @@ private fun AccountSectionBody(host: SettingsHost, controller: AccountController
                 busyLabel = R.string.account_signing_in,
                 busy = working == AccountAction.SIGN_IN,
                 enabled = working == null,
-            ) { controller.run(AccountAction.SIGN_IN) { s -> s.signIn { nonce -> google.idToken(context, nonce) } } }
+            ) {
+                // Only a weak reference rides along; the Activity is used just for the account chooser step.
+                val activity = WeakReference(context)
+                controller.run(AccountAction.SIGN_IN) { s ->
+                    s.signIn { nonce ->
+                        val a = activity.get() ?: throw IdTokenException(IdTokenException.Kind.CANCELLED) // screen gone
+                        google.idToken(a, nonce)
+                    }
+                }
+            }
             is AccountState.SignedIn -> Column {
                 // No email or name: the app never keeps them (D28).
                 Status(stringResource(R.string.account_signed_in))
+                Text(stringResource(R.string.account_signed_in_help), color = TrainerColors.TextMuted, style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(8.dp))
                 ProgressButton(
                     label = R.string.account_sign_out,
@@ -168,7 +181,10 @@ private fun ProgressButton(label: Int, busyLabel: Int, busy: Boolean, enabled: B
     OutlinedButton(
         onClick = onClick,
         enabled = enabled,
-        colors = if (color == Color.Unspecified) ButtonDefaults.outlinedButtonColors() else ButtonDefaults.outlinedButtonColors(contentColor = color),
+        // The busy button is disabled but keeps its full colour, so its label and spinner stay readable.
+        colors = (if (color == Color.Unspecified) MaterialTheme.colorScheme.primary else color).let { c ->
+            ButtonDefaults.outlinedButtonColors(contentColor = c, disabledContentColor = if (busy) c else c.copy(alpha = 0.38f))
+        },
         modifier = Modifier.heightIn(min = 48.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

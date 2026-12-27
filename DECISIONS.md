@@ -623,9 +623,10 @@ Numbered, dated, append-only.
     again in a moment.", and a refresh 503 keeps the session. The 20 s read timeout leaves room for a slow first reply.
   - Cancellation: the Settings actions run on the application scope (`AccountController`), so rotating or leaving
     Settings does not cancel them, and their result is shown when the screen is back. Once the server has replied,
-    the local commit (save, state, event) runs `NonCancellable`. Sign-in may hold the Activity context for the
-    length of the account chooser. Connect and read timeouts are 20 s each; there is no overall coroutine timeout,
-    since it cannot interrupt a blocking `HttpURLConnection` read.
+    the local commit (save, state, event) runs `NonCancellable`. Sign-in keeps only a weak reference to the Activity
+    and uses it just for the account chooser step (if the screen is gone by then, sign-in ends as cancelled).
+    Connect and read timeouts are 20 s each; there is no overall coroutine timeout, since it cannot interrupt a
+    blocking `HttpURLConnection` read.
   - Account events: `AccountEvents { signedIn, signedOut, accountDeleted, accountGone }` with `NoAccountEvents` as
     the default in `AppContainer`; the outbox task wires it. Sign out calls `POST /v1/auth/logout` (best effort) and
     clears local state. "Delete my online account" (confirmed) calls `DELETE /v1/me`: 204 fires `accountDeleted`.
