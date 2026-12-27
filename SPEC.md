@@ -58,19 +58,22 @@
 - [x] BE-3 · Backend: Google sign-in and access tokens — P1
   POST /v1/auth/nonce and POST /v1/auth/google as in docs/backend-api.md, tested with generated keys and a fake key server, no real Google accounts. Depends on BE-2.
   _Proof: cd backend && go test -race ./..._
+- [ ] BE-14 · Backend: sign-in limit per internet address — P1
+  Done means: owner has seen the price and plan, limit active on dev, no client addresses logged.
 - [x] ET-58 · Docs: agree and commit the backend API contract (docs/backend-api.md) — docs, P1
   Contract drafted by the Android session and sent to the backend session over the agent bus 2026-12-26: Google sign-in ID token verified by the backend, backend-issued access and rotating refresh tokens, keep-list-only results upload idempotent on sessionId, account deletion, minimal personal data. Commit once both sides agree.
   _Proof: docs/backend-api.md_
 - [x] BE-5 · Backend: results upload — P1
   POST /v1/results, idempotent on (user, resultId), keep-list fields only, with the limits and error rules in docs/backend-api.md. Uses the app's real export JSON as a fixture. Server side of ET-20. Depends on BE-4.
   _Proof: cd backend && go test -race ./..._
-- [ ] BE-13 · Backend: 48-hour refresh window, activity field, clean-up of 50 a day — P1
+- [~] BE-13 · Backend: 48-hour refresh window, activity field, clean-up of 50 a day — P1, in progress
   Done means: schema version 2 on dev, code on dev, the laptop session given the commit.
 - [x] BE-4 · Backend: refresh and logout — P1
   POST /v1/auth/refresh and /v1/auth/logout with the rotation rule in docs/backend-api.md, one table test per rule plus concurrent refreshes. Depends on BE-3.
   _Proof: cd backend && go test -race ./..._
-- [ ] BE-12 · Backend: per-account limits for results and sign-ins — P1
+- [x] BE-12 · Backend: per-account limits for results and sign-ins — P1
   Done means: 5,000 stored results and 500 new a day per account, 20 newest sign-ins kept, reviewed, on dev.
+  _Proof: cd backend && go run ./cmd/smoke https://api.trainer-dev.elasticninja.com_
 - [x] ET-57 · Repo: move the Android project into android/ for a monorepo with backend/ — build, P1
   Owner request 2026-12-26: the backend is built by the elastic-trainer-melk session in backend/. Move the Gradle project (app/, gradle/, gradlew*, settings/build.gradle.kts, gradle.properties, keystore.properties.example) into android/ in one atomic commit; update scripts/, CLAUDE.md, README, docs and the handover path logic; tests, release build and the content guard still pass.
   _Proof: (cd android && ./gradlew testDebugUnitTest lintVitalRelease)_
@@ -121,7 +124,7 @@
 - [x] ET-70 · UI: run the post-run routine
   Owner decision 2026-12-27. Depends on ET-68 and ET-69. Reuse the exercise cards, timers, spoken reps and Run whole day for post-run-v1. Finished post-run sessions are logged separately in How it went and never tick programme days or count toward N of 28. Wrist-guard tip in the safety notes.
   _Proof: (cd android && ./gradlew testDebugUnitTest)_
-- [ ] ET-71 · Upload: send the activity type
+- [~] ET-71 · Upload: send the activity type — in progress
   Owner decision 2026-12-27. BLOCKED on the backend. Optional result field activity (training | post_run); the app sends it only after the backend dev deploy accepts it. Add to the upload allow-list (ResultExport.UPLOAD_FIELDS), DECISIONS entry, contract section 4, privacy text.
 
 ### EPIC REDESIGN — Redesign from the designer handover
