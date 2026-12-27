@@ -256,3 +256,10 @@
   Depends on: ET-38, ET-39, ET-40, ET-41, ET-42, ET-43, ET-44.
   _Proof: ./gradlew testDebugUnitTest lintVitalRelease_
 
+### EPIC STRAVA — Strava posting (parked)
+
+- [ ] ET-73 · Strava: post finished days and post-run sessions — P3
+  One post per day marked done and per post-run routine, POST /v1/strava/posts with postId, kind, resultIds (max 50, each in at most one post), title key, UTC offset minutes. Statuses posted/duplicate/unknown (unknown is final). Outbox retries on 429/503. Depends on ET-71. PARKED until the owner has a Strava subscription and says go; see DECISIONS.md D41.
+- [ ] ET-72 · Strava: connect and disconnect in the app — P3
+  Settings "Post to Strava" switch (off by default, only while Upload my results is on). Connect with Strava via POST /v1/strava/connect, Custom Tab, deep link with one-time code, POST /v1/strava/complete, GET /v1/strava/status, DELETE /v1/strava (note shown: activities already posted stay on Strava). Strava branding. PARKED until the owner has a Strava subscription and says go; see DECISIONS.md D41.
+
