@@ -873,4 +873,9 @@ Numbered, dated, append-only.
     "Post-run stretch and strength"); sport type Workout; no exercise names, pain, notes or description text.
   - Only available while "Upload my results" is on: the backend posts from results it already stores. Post-run
     results therefore upload first (ET-71). The Strava activity follows the user's Strava privacy default.
-  - Contract being agreed with the backend session; app tasks filed once agreed.
+  - The app sends the phone's UTC offset in minutes with each post so Strava shows the right local time; the backend
+    uses it for that call only and does not store it (owner's yes, 2026-12-27).
+  - Design agreed with the backend session (connect completes in the app with a one-time code; no Strava athlete id
+    stored; a result in at most one post; an unknown outcome is final, so at worst a post is missed, never doubled).
+  - PARKED: the owner has no Strava subscription yet, which Strava requires to create an API application. Nothing is
+    built until the owner says so.
