@@ -216,8 +216,9 @@
 - [x] ET-55 · UI: animate the exercise figure while exercising — ui, P2
   Owner request 2026-12-26: "I want the figures to be animated while I exercise". Show the current exercise's figure in the timer and whole-day panels and animate it from the timer state: in time with the rep pace for rep sets, a steady loop for timed movements, steady for holds, still during get-ready/rest, frozen when paused. Smooth joint interpolation between the two pose frames; respects Remove animations. Depends on: ET-53.
   _Proof: ./gradlew testDebugUnitTest lintVitalRelease -Phandover.page=<local page>_
-- [~] ET-66 · UI: paused chip keeps long exercise names to their own width in landscape — ui, P3, in progress
+- [x] ET-66 · UI: paused chip keeps long exercise names to their own width in landscape — ui, P3
   In the day-run panel in landscape, the PAUSED chip now sits in the header row and narrows the title column, so a long name can wrap one more line when paused and push the time left under the fade at font 2.0; put the chip beside the "Timed N of M" line only. Follow-up from the ET-60 review.
+  _Proof: (cd android && ./gradlew testDebugUnitTest lintVitalRelease)_
 - [x] ET-31 · Domain: day progress rules — domain, P1
   Ticks/done, mark day done, firstOpen, openStart, week tap, 28-day count, weekDone days 1-6, Ready to ride from, Last time. Depends on: ET-28.
   _Proof: ./gradlew testDebugUnitTest --tests '*DayProgressTest*'_
