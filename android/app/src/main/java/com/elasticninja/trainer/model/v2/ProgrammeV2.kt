@@ -47,7 +47,10 @@ data class Item(val exerciseKey: String, val dose: String, val resultKey: String
         DosePlanner.plan(exerciseKey, dose, testKeys = if (resultKey != null) setOf(exerciseKey) else emptySet())
 }
 
-/** Gym fields are null where the page has none; [how] resolves them. [diagramKey] is null without a diagram. */
+/**
+ * Gym fields are null where the page has none; [how] resolves them. [diagramKey] is null without a diagram.
+ * [equipment] and [why] ("why it helps riding") are set by the built-in post-run routine only.
+ */
 @Serializable
 data class Exercise(
     val key: String,
@@ -61,6 +64,8 @@ data class Exercise(
     val easier: String? = null,
     val logsWeight: Boolean = false,
     val diagramKey: String? = null,
+    val equipment: String? = null,
+    val why: String? = null,
 )
 
 /** The text shown for one mode. */
