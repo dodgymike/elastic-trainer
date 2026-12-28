@@ -283,8 +283,9 @@
 - [x] ET-81 · Web: scaffold, theme tokens, contrast test, D47 — P2
   web/ with Vite + TypeScript + Preact, tokens from the app theme, contrast test, gitignore, config example.
   _Proof: (cd web && npm ci && npm run typecheck && npm test)_
-- [~] ET-74 · Contract v0.3: web session, read API, days-done write — P2, in progress
+- [x] ET-74 · Contract v0.3: web session, read API, days-done write — P2
   Agree with the backend session the web cookie session, GET /v1/web/results and /v1/web/progress, PUT /v1/progress/{programmeId}, CSRF/Origin rules, CSP and caching; add invented example JSON under docs/examples.
+  _Proof: bash scripts/check-no-health-text.sh design/handover/denylist.txt_
 - [x] ET-75 · Decisions: D46, uploading which programme days are done — P2
   Field set programmeId, daysDone, updatedAtEpochMs as a snapshot; everything else in progress state stays on the phone; flag SEND_DAYS_DONE; notice wording pending owner approval. Depends on ET-74.
   _Proof: bash scripts/check-no-health-text.sh design/handover/denylist.txt_
@@ -293,8 +294,9 @@
 - [x] ET-86 · Web: trail map port — P2
   Port the trail map component to the website. Depends on ET-81.
   _Proof: (cd web && npm ci && npm test)_
-- [~] ET-83 · Web: API client and session state — P2, in progress
+- [x] ET-83 · Web: API client and session state — P2
   Strict parsing to the keep-list, paging, no browser storage. Depends on ET-74, ET-81.
+  _Proof: (cd web && npm ci && npm test && npm run e2e)_
 - [ ] ET-91 · Docs: website build, privacy and deploy handoff — P2
   Website build, privacy and deploy handoff docs. Depends on ET-89, ET-90, ET-80.
 - [x] ET-76 · Upload: keep-list for days done — P2
@@ -302,13 +304,15 @@
   _Proof: (cd android && ./gradlew testDebugUnitTest)_
 - [ ] ET-89 · Web: History view — P2
   History view. Depends on ET-88.
-- [ ] ET-92 · Account: say 'too many sign-in attempts' on an edge 403 — P2
+- [x] ET-92 · Account: say 'too many sign-in attempts' on an edge 403 — P2
   A 403 without the backend's JSON error body from /v1/auth/nonce or /v1/auth/google (the planned per-address sign-in limit at CloudFront) shows 'Too many sign-in attempts. Try again in a few minutes.' and keeps everything; the backend's own JSON 403s keep their meaning. Wording needs owner approval. Agreed with the backend session in bus 4414/4415.
-- [ ] ET-87 · Web: sign-in view with Google Identity Services — P2
+  _Proof: (cd android && ./gradlew testDebugUnitTest)_
+- [~] ET-87 · Web: sign-in view with Google Identity Services — P2, in progress
   Sign-in view using Google Identity Services. Depends on ET-82, ET-83.
-- [~] ET-79 · UI: days-done notice and switch text — P2, in progress
+- [x] ET-79 · UI: days-done notice and switch text — P2
   One-time notice and switch help text, wording pending owner approval. Depends on ET-77.
-- [ ] ET-88 · Web: app shell and Progress view — P2
+  _Proof: (cd android && ./gradlew testDebugUnitTest)_
+- [~] ET-88 · Web: app shell and Progress view — P2, in progress
   App shell and Progress view. Depends on ET-84, ET-85, ET-86, ET-87.
 - [x] ET-84 · Web: names generated from the local handover at build time — P2
   Gitignored output, generic fallback, dist check script. Depends on ET-81.
@@ -316,7 +320,7 @@
 - [x] ET-77 · Upload: days-done agreement in upload settings — P2
   Per-account agreement and SEND_DAYS_DONE flag (off). Depends on ET-75.
   _Proof: (cd android && ./gradlew testDebugUnitTest)_
-- [ ] ET-78 · Upload: days-done sync job — P2
+- [~] ET-78 · Upload: days-done sync job — P2, in progress
   Latest snapshot per account and programme, PUT on the upload worker, consent re-checked, account_gone purge. Depends on ET-74, ET-76, ET-77.
 - [ ] ET-80 · Upload: turn on days-done uploads — P2
   Flip the flag after owner wording approval and backend deploy. Depends on ET-78, ET-79.
