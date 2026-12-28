@@ -1064,3 +1064,16 @@ Numbered, dated, append-only.
   so shared Wi-Fi can trip it on a first try). Nothing is saved and no logout is sent. JSON 403s with a code, all other
   statuses, and refresh, logout, delete and upload keep their meaning. Cost: any other CDN rule returning a non-JSON
   403 on these two routes shows the same message. The website shows the same text (ET-83's `too_many_attempts`).
+
+- **D54 (2026-12-28) The website's API client: bounds and failure rules (ET-83).** Code in `web/src/api/`.
+  - A result's or progress's timestamp is accepted only from 2000-01-01 to 2100-01-01 UTC (the contract leaves the
+    bound to the server); this also keeps the stats' week filling bounded.
+  - Retry-After on a 503 is read as whole seconds and clamped to 1-120 s; absent, a date or garbage gives 5 s.
+  - A malformed page envelope fails the whole read as `bad_response`; the client never returns partial data from a
+    broken page. A single invalid result in a good page is dropped and counted.
+  - Caps: 500 results per page (more is an error), 5,000 results in total (reading stops, `truncated` set),
+    `ceil(5000/size)+1` pages, and 8 MiB per body.
+  - A 403 with no JSON `error` code reads as `too_many_attempts` (D53's sign-in limit); another 403 code is `generic`.
+  - Nothing is kept in browser storage; a test checks the source and a fresh build.
+  - Why: the site must stay responsive and honest against a wrong or hostile reply, and never show partly trusted
+    data as complete.
