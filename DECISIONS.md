@@ -1017,3 +1017,12 @@ Numbered, dated, append-only.
   because the snow colour equals the card surface; map colours are graphics pairs checked at 3:1 by the contrast test.
   Two Kotlin layout tests were not ported (a source grep, and one needing the local handover); hand-worked golden
   coordinates are tested instead.
+
+- **D50 (2026-12-28) The website's end-to-end harness (ET-82).** Playwright 1.61.1 and @axe-core/playwright 4.13.0
+  are pinned exactly (4.13.0 is the newest axe on the held Node 18 toolchain, D47; re-check both when Node is raised).
+  The Content-Security-Policy lives once, in `web/e2e/csp.ts`, checked against `docs/backend-api.md` 5b, and the test
+  server sends exactly that policy. Google sign-in is faked only when the Vite mode is exactly `e2e`, which builds to
+  `dist-e2e/` with a dummy client id and ignores local config, so it can never become a deployable `dist/`; the fake
+  script is served same-origin by the test server only. A guard fixture fails any test on a CSP violation, a page or
+  console error, or a request leaving localhost. The mock API fixes codes the contract leaves open (403 `bad_origin`,
+  401 `invalid_token`, 400 `invalid_cursor`); if the backend picks others, change the mock and the contract together.
