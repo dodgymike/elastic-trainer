@@ -1026,3 +1026,20 @@ Numbered, dated, append-only.
   script is served same-origin by the test server only. A guard fixture fails any test on a CSP violation, a page or
   console error, or a request leaving localhost. The mock API fixes codes the contract leaves open (403 `bad_origin`,
   401 `invalid_token`, 400 `invalid_cursor`); if the backend picks others, change the mock and the contract together.
+
+- **D51 (2026-12-28) Website names come from the local handover, with a keep-list and a dist check (ET-84).** Carries
+  out D45's "names come from the local handover at build time" and refines its wording.
+  - `web/generated/names.json` (gitignored) is a keep-list for the built site: `schema`, `source` (`handover` or
+    `fallback`), programme `programmeId`, days (`index`, `week`, `title`, `rest`, `exerciseIds`), items (`exerciseId`,
+    `name`), and after-run `programmeId`, sessions (`sessionId`, `title`) and items. It is built field by field; how-to,
+    cues, tests and copy are never read. Every text is 1-40 characters with no control characters; every week must
+    have exactly 7 days, so `index = week * 7 + day`. The app's item group ids are `day{index}.item{position}` and
+    `postrun.item{position}`; there is no day-level group id.
+  - Without the page (or a page off its pin) the build uses "Day n" / "Exercise n" with a warning, fine for dev and CI.
+    Deploy builds set `NAMES_STRICT=1`, which fails instead, so any machine can build a generic-label site but only a
+    machine with the handover can build the deployed one.
+  - After `vite build`, `postbuild` scans `dist/` with the handover denylist and prints counts only; a hit deletes
+    `dist/` and fails the build. With no denylist, a build carrying handover names, or a strict build, fails.
+    `npm run build` is the only supported build. `NAMES_GENERATOR` (a fake for tests) is honoured only under vitest.
+  - Why: the site's code is readable by anyone who loads it (D45), so a build must not carry more than the short
+    names, and a leak must stop the deploy.
