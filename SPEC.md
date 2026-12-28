@@ -66,8 +66,9 @@
 - [x] BE-5 · Backend: results upload — P1
   POST /v1/results, idempotent on (user, resultId), keep-list fields only, with the limits and error rules in docs/backend-api.md. Uses the app's real export JSON as a fixture. Server side of ET-20. Depends on BE-4.
   _Proof: cd backend && go test -race ./..._
-- [~] BE-13 · Backend: 48-hour refresh window, activity field, clean-up of 50 a day — P1, in progress
+- [x] BE-13 · Backend: 48-hour refresh window, activity field, clean-up of 50 a day — P1
   Done means: schema version 2 on dev, code on dev, the laptop session given the commit.
+  _Proof: cd backend && go run ./cmd/smoke https://api.trainer-dev.elasticninja.com_
 - [x] BE-4 · Backend: refresh and logout — P1
   POST /v1/auth/refresh and /v1/auth/logout with the rotation rule in docs/backend-api.md, one table test per rule plus concurrent refreshes. Depends on BE-3.
   _Proof: cd backend && go test -race ./..._
@@ -124,8 +125,9 @@
 - [x] ET-70 · UI: run the post-run routine
   Owner decision 2026-12-27. Depends on ET-68 and ET-69. Reuse the exercise cards, timers, spoken reps and Run whole day for post-run-v1. Finished post-run sessions are logged separately in How it went and never tick programme days or count toward N of 28. Wrist-guard tip in the safety notes.
   _Proof: (cd android && ./gradlew testDebugUnitTest)_
-- [~] ET-71 · Upload: send the activity type — in progress
+- [x] ET-71 · Upload: send the activity type
   Owner decision 2026-12-27. BLOCKED on the backend. Optional result field activity (training | post_run); the app sends it only after the backend dev deploy accepts it. Add to the upload allow-list (ResultExport.UPLOAD_FIELDS), DECISIONS entry, contract section 4, privacy text.
+  _Proof: (cd android && ./gradlew testDebugUnitTest)_
 
 ### EPIC REDESIGN — Redesign from the designer handover
 
