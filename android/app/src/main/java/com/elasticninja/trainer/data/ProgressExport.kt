@@ -34,6 +34,19 @@ object ProgressExport {
      */
     fun backfill(done: Set<Int>, agreedAtMs: Long): List<ChangesBatch> = changes(emptySet(), done, agreedAtMs)
 
+    /** A queued change with the phone time it was noticed (D46). */
+    data class Stamped(val day: Int, val done: Boolean, val changedAtMs: Long)
+
+    /** One `{"changes":[...]}` body of queued changes, each with its own stamp. */
+    data class StampedBatch(val body: String, val changes: List<Stamped>)
+
+    /** Bodies for queued [changes]: one per day (the last given wins), in day order, split past 400; days out of range dropped. */
+    fun stamped(changes: List<Stamped>): List<StampedBatch> =
+        changes.filter { inRange(it.day) }.associateBy { it.day }.values.sortedBy { it.day }
+            .chunked(ResultExport.MAX_PROGRESS_CHANGES).map { chunk ->
+                StampedBatch(JsonObject(mapOf("changes" to JsonArray(chunk.map { changeJson(it.day, it.done, it.changedAtMs) }))).toString(), chunk)
+            }
+
     /** The `POST /v1/progress/{programmeId}/clear` body for "Delete all progress". */
     fun clearBody(clearedAtMs: Long): String =
         JsonObject(mapOf("clearedAtEpochMs" to JsonPrimitive(clearedAtMs))).toString()
@@ -42,13 +55,13 @@ object ProgressExport {
 
     private fun batches(changes: List<Change>, nowMs: Long): List<ChangesBatch> =
         changes.chunked(ResultExport.MAX_PROGRESS_CHANGES).map { chunk ->
-            ChangesBatch(JsonObject(mapOf("changes" to JsonArray(chunk.map { changeJson(it, nowMs) }))).toString(), chunk)
+            ChangesBatch(JsonObject(mapOf("changes" to JsonArray(chunk.map { changeJson(it.day, it.done, nowMs) }))).toString(), chunk)
         }
 
     /** Built by hand, field by field, so only PROGRESS_CHANGE_FIELDS can appear. */
-    private fun changeJson(c: Change, nowMs: Long) = JsonObject(mapOf(
-        "day" to JsonPrimitive(c.day),
-        "done" to JsonPrimitive(c.done),
-        "changedAtEpochMs" to JsonPrimitive(nowMs),
+    private fun changeJson(day: Int, done: Boolean, atMs: Long) = JsonObject(mapOf(
+        "day" to JsonPrimitive(day),
+        "done" to JsonPrimitive(done),
+        "changedAtEpochMs" to JsonPrimitive(atMs),
     ))
 }

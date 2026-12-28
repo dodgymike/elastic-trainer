@@ -139,4 +139,14 @@ class UploadSettingsTest {
     @Test fun sendDaysDoneIsOffUntilTheOwnerApproves() {
         assertFalse(UploadFeatures.SEND_DAYS_DONE)
     }
+
+    @Test fun saveOverTheCapIsRefusedAndKeepsTheOldChoice() = runBlocking {
+        assertTrue(s.enable("u1"))
+        val before = File(dir, UploadSettingsStore.FILE).readText()
+        assertFalse(s.enable("u".repeat(UploadSettingsStore.MAX_FILE_BYTES.toInt() + 1)))
+        assertEquals(before, File(dir, UploadSettingsStore.FILE).readText())
+        assertTrue(s.get().uploadEnabledFor("u1"))
+        // A file this store wrote is never over the read cap.
+        assertTrue(File(dir, UploadSettingsStore.FILE).length() <= UploadSettingsStore.MAX_FILE_BYTES)
+    }
 }

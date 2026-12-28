@@ -458,4 +458,47 @@ class ProgrammeStoreTest {
         assertFalse(f.exists())
         assertTrue(s.writeError.value!!.message.contains("set aside"))
     }
+
+    // --- days done notices (D46) ---
+
+    private val notices = mutableListOf<Pair<String, Set<Int>>>()
+    private fun noticing(ops: FileOps = RealFileOps) = ProgrammeStore(dir, ops, base) { id, done ->
+        assertTrue("only after a durable save", File(dir, "progress-$id.json").readText().isNotEmpty())
+        notices += id to done
+    }
+
+    @Test fun doneChangedFiresOnlyAfterASaveThatChangesTheSet() = runTest {
+        val s = noticing()
+        assertTrue(s.save(programme(), ProgrammeProgress(full)))
+        assertTrue(s.save(programme(), ProgrammeProgress(full.copy(weights = emptyMap())))) // same days done
+        assertTrue(s.save(programme(), ProgrammeProgress(full.copy(done = setOf(0, 1)))))
+        assertEquals(listOf("d28" to setOf(0), "d28" to setOf(0, 1)), notices)
+        assertEquals(setOf(0, 1), store().load(programme()).state.done)
+    }
+
+    @Test fun doneChangedNeverFiresOnAFailedOrBlockedSave() = runTest {
+        var failMoves = true
+        var failReads = false
+        val ops = object : FileOps by RealFileOps {
+            override fun moveAtomic(from: File, to: File) = if (failMoves) throw java.io.IOException("disk full") else RealFileOps.moveAtomic(from, to)
+            override fun readText(file: File): String = if (failReads) throw java.io.IOException("busy") else RealFileOps.readText(file)
+        }
+        val s = noticing(ops)
+        assertFalse(s.save(programme(), ProgrammeProgress(full)))
+        assertEquals(emptyList<Pair<String, Set<Int>>>(), notices)
+        failMoves = false
+        assertTrue(s.save(programme(), ProgrammeProgress(full)))
+        failReads = true
+        s.load(programme()) // unreadable: saves are blocked
+        assertFalse(s.save(programme(), ProgrammeProgress(full.copy(done = setOf(2)))))
+        assertEquals(listOf("d28" to setOf(0)), notices)
+    }
+
+    @Test fun doneChangedFiresAgainAfterClearAll() = runTest {
+        val s = noticing()
+        assertTrue(s.save(programme(), ProgrammeProgress(full)))
+        assertTrue(s.clearAll(confirm = true))
+        assertTrue(s.save(programme(), ProgrammeProgress(full)))
+        assertEquals(listOf("d28" to setOf(0), "d28" to setOf(0)), notices)
+    }
 }

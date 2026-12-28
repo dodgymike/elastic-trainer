@@ -18,6 +18,7 @@ import com.elasticninja.trainer.account.NoAccountEvents
 import com.elasticninja.trainer.account.NoPendingLogouts
 import com.elasticninja.trainer.account.UrlConnectionTransport
 import com.elasticninja.trainer.data.AppJson
+import com.elasticninja.trainer.data.CatalogSource
 import com.elasticninja.trainer.data.FileTrainerRepository
 import com.elasticninja.trainer.data.ProgrammeCatalog
 import com.elasticninja.trainer.data.ProgrammeStore
@@ -38,6 +39,11 @@ import com.elasticninja.trainer.timer.TimerHub
 import com.elasticninja.trainer.upload.OutboxStore
 import com.elasticninja.trainer.upload.UploadSettingsStore
 import com.elasticninja.trainer.upload.BuiltInIds
+import com.elasticninja.trainer.upload.DaysDoneRunner
+import com.elasticninja.trainer.upload.DaysDoneStore
+import com.elasticninja.trainer.upload.DaysDoneSync
+import com.elasticninja.trainer.upload.HttpProgressSender
+import com.elasticninja.trainer.upload.UploadFeatures
 import com.elasticninja.trainer.upload.ProgrammeOrigin
 import com.elasticninja.trainer.upload.UploadIdStore
 import com.elasticninja.trainer.upload.HttpUploadSender
@@ -101,8 +107,11 @@ class AppContainer(context: Context) {
         onResultSaved = { r -> uploads?.onResultSaved(r.id) },
     )
 
-    /** Selection and per-programme v2 progress (D14). */
-    val programmeStore = ProgrammeStore(File(app.filesDir, StorageLayout.PROGRAMMES_DIR), root = app.filesDir)
+    /** Selection and per-programme v2 progress (D14); a change to days done is offered to the upload queue (D46). */
+    val programmeStore = ProgrammeStore(
+        File(app.filesDir, StorageLayout.PROGRAMMES_DIR), root = app.filesDir,
+        onDoneChanged = { id, done -> if (UploadFeatures.SEND_DAYS_DONE) uploads?.onDaysDoneChanged(id, done) },
+    )
 
     /** Post-run sessions, logged apart from programme progress (D40); a final one may upload (D44, [postRunFinal]). */
     val routineLog = RoutineLog(File(app.filesDir, StorageLayout.PROGRAMMES_DIR), root = app.filesDir)
@@ -132,12 +141,27 @@ class AppContainer(context: Context) {
     /** The "Upload my results" choice and the account it was given for, also under noBackupFilesDir (D29). */
     val uploadSettings = UploadSettingsStore(UploadSettingsStore.location(app.noBackupFilesDir, app.filesDir))
 
+    /** Days done last sent and waiting, per account and programme, also under noBackupFilesDir (D46). */
+    val daysDoneStore = DaysDoneStore(DaysDoneStore.location(app.noBackupFilesDir, app.filesDir))
+
     /**
      * Upload bodies for [results] with imported plans' ids swapped (D28). Built in: results of the 28-day and 5-week
      * plans whose ids are all those plans' own codes, unless an imported plan has used the programme id (recorded, or
      * the current v1 bundle when it came from an import).
      */
     suspend fun prepareUpload(results: List<SessionResult>, nowMs: Long): ResultExport.UploadPlan {
+        val (known, current) = builtIns()
+        return uploadIds.prepare(results, { ProgrammeOrigin.of(known, it, current) }, nowMs)
+    }
+
+    /** The days-done `{programmeId}` (D46), through the same swap as results; [save] false never makes a new swap. */
+    private suspend fun progressPathId(programmeId: String, save: Boolean): String? {
+        val (known, current) = builtIns()
+        return uploadIds.progressProgrammeId(programmeId, { ProgrammeOrigin.of(known, it, current) }, save)
+    }
+
+    /** Built-in programmes' ids, and the current v1 bundle's id when it came from an import. */
+    private suspend fun builtIns(): Pair<Map<String, Set<String>>, Set<String>> {
         val data = repository.data.filterNotNull().first()
         val current = setOfNotNull(data.bundle.programme.id.takeIf { data.user.importId.isNotEmpty() })
         val known = withContext(Dispatchers.IO) {
@@ -146,7 +170,18 @@ class AppContainer(context: Context) {
             val routine = postRun?.routine?.let { mapOf(it.id to BuiltInIds.routine(it)) }.orEmpty()
             (designer?.programme?.let { mapOf(it.id to BuiltInIds.designer(it)) + v1 } ?: v1) + routine
         }
-        return uploadIds.prepare(results, { ProgrammeOrigin.of(known, it, current) }, nowMs)
+        return known to current
+    }
+
+    /** The day-based programmes, whose days done may upload (D46). */
+    private suspend fun dayProgrammes() = catalog().entries.mapNotNull { (it.source as? CatalogSource.Designer)?.loaded?.programme }
+
+    /**
+     * The days-done notice was agreed (ET-80 calls this after UploadSettingsStore.acceptDaysDone): the days already
+     * done are sent once, stamped at the agreement (D46).
+     */
+    fun daysDoneAgreed() {
+        if (UploadFeatures.SEND_DAYS_DONE) uploads?.daysDoneAgreed()
     }
 
     /** The 28-day designer programme, or null in a build without the handover (then only the 5-week plan exists). */
@@ -174,6 +209,8 @@ class AppContainer(context: Context) {
     suspend fun clearAllProgress(confirm: Boolean): Boolean {
         if (!confirm) return false
         val cleared = timerResults.clearing(System.currentTimeMillis()) {
+            // Before the upload id table is wiped, so an imported plan's clear goes under the id it was sent with (D46).
+            if (UploadFeatures.SEND_DAYS_DONE) uploads?.clearingDaysDone(dayProgrammes().map { it.id })
             val programmes = clearAllProgress(programmeStore, repository, confirm = true, outbox = outbox, uploadIds = uploadIds)
             // Post-run sessions go too (D40), even if a part above failed.
             routineLog.clear() && programmes
@@ -218,6 +255,7 @@ class AppContainer(context: Context) {
     val uploads: UploadCoordinator? by lazy {
         if (!backendConfig.enabled) return@lazy null
         val uploadTransport = UrlConnectionTransport(backendConfig.baseUrl, UrlConnectionTransport.userAgent(versionName()), ResultsReply.MAX_BODY_CHARS)
+        val tokens = SessionUploadTokens { account }
         val runner = UploadRunner(
             nowMs = System::currentTimeMillis,
             random = Random.Default,
@@ -229,13 +267,23 @@ class AppContainer(context: Context) {
             },
             preparer = ::prepareUpload,
             sender = HttpUploadSender(uploadTransport, System::currentTimeMillis),
-            tokens = SessionUploadTokens { account },
+            tokens = tokens,
             saver = StoreOutboxSaver(outbox),
+        )
+        val daysDone = if (!UploadFeatures.SEND_DAYS_DONE) null else DaysDoneSync(
+            store = daysDoneStore,
+            runner = DaysDoneRunner(
+                System::currentTimeMillis, Random.Default, daysDoneStore, HttpProgressSender(uploadTransport, System::currentTimeMillis),
+                tokens, pathId = { progressPathId(it, save = true) }, log = { Log.w("Upload", it) },
+            ),
+            doneDays = { dayProgrammes().associate { it.id to programmeStore.load(it).state.done } },
+            existingPathId = { progressPathId(it, save = false) },
         )
         UploadCoordinator(
             outbox, uploadSettings, ::signedInUser, runner, WorkUploadScheduler(app), scope, System::currentTimeMillis,
             endSession = { u -> account?.accountGone(u) },
             log = { Log.w("Upload", it) },
+            daysDone = daysDone,
         )
     }
 
@@ -279,6 +327,10 @@ class AppContainer(context: Context) {
             }
         }
         logoutRetry?.let { r -> scope.launch { r.resume() } }
+        // With days done off (or no backend) nothing of theirs stays on the phone from a build that had them on (D46).
+        if (!UploadFeatures.SEND_DAYS_DONE || !backendConfig.enabled) scope.launch {
+            if (!daysDoneStore.deleteAll()) Log.w("Upload", "upload: could not delete days done")
+        }
         scope.launch {
             try {
                 repository.load()

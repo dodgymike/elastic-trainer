@@ -376,4 +376,36 @@ class UploadIdsTest {
         assertTrue(known.containsAll(setOf("full", "short", "pr-walk", "pr-bridge", "pr-balance")))
         assertEquals(loaded.routine.sessions.size + loaded.routine.exercises.size, known.size)
     }
+
+    // --- the days-done path id (D46) ---
+
+    private val anyOrigin = { _: UploadIdTable -> ProgrammeOrigin(builtIn, emptySet()) }
+
+    @Test fun progressIdReturnsAnExistingSwapWithoutSaving() = runTest {
+        val ids = UploadIdStore(tableFile)
+        ids.prepare(listOf(result("r1", "my-plan", "w1d1", "squat")), anyOrigin, now)
+        val swap = ids.table().programmes.getValue("my-plan")
+        val before = tableFile.readText()
+        assertEquals(swap, ids.progressProgrammeId("my-plan", anyOrigin, save = false))
+        assertEquals(swap, ids.progressProgrammeId("my-plan", anyOrigin, save = true))
+        assertEquals(before, tableFile.readText())
+        assertEquals("d28", ids.progressProgrammeId("d28", anyOrigin, save = false)) // built in: its own id
+    }
+
+    @Test fun progressIdWithoutSaveNeverMakesANewSwap() = runTest {
+        val ids = UploadIdStore(tableFile)
+        assertNull(ids.progressProgrammeId("new-plan", anyOrigin, save = false))
+        assertFalse(tableFile.exists())
+        ids.prepare(listOf(result("r1", "my-plan", "w1d1", "squat")), anyOrigin, now)
+        val before = tableFile.readText()
+        assertNull(ids.progressProgrammeId("new-plan", anyOrigin, save = false))
+        assertEquals(before, tableFile.readText()) // the table is untouched
+    }
+
+    @Test fun progressIdWithSaveSavesTheNewSwapBeforeReturningIt() = runTest {
+        val id = UploadIdStore(tableFile).progressProgrammeId("new-plan", anyOrigin, save = true)!!
+        assertTrue(format.matches(id))
+        assertEquals(id, UploadIdStore(tableFile).table().programmes["new-plan"]) // a fresh store reads it from disk
+        assertEquals(id, UploadIdStore(tableFile).progressProgrammeId("new-plan", anyOrigin, save = false))
+    }
 }

@@ -204,6 +204,20 @@ class UploadIdStore(
         plan
     }
 
+    /**
+     * [UploadPrep.progressProgrammeId] with the table loaded (D46). A new swap is saved first; with [save] false it
+     * gives null instead, since nothing was ever sent under it. A failed read or save throws.
+     */
+    suspend fun progressProgrammeId(programmeId: String, origin: (UploadIdTable) -> ProgrammeOrigin, save: Boolean = true): String? = io {
+        val ids = UploadIdMap(read())
+        val id = UploadPrep.progressProgrammeId(programmeId, ids, origin(ids.table))
+        when {
+            !ids.changed -> id
+            save -> id?.also { write(ids.table) }
+            else -> null
+        }
+    }
+
     /** "Clear all progress": the table and its temp and quarantined copies go with the results. True when all are gone. */
     suspend fun clear(): Boolean = io {
         val temps = tmpDir.listFiles { f -> f.isFile && f.name.startsWith(FILE) }.orEmpty().toList()

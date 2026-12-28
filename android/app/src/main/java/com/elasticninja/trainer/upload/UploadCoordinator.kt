@@ -147,6 +147,8 @@ class UploadCoordinator(
     private val endSession: suspend (userId: String) -> Unit = {},
     private val log: (String) -> Unit = {},
     private val sendActivity: Boolean = UploadFeatures.SEND_ACTIVITY,
+    /** Days-done sync (D46); null, or [sendDaysDone] false, means nothing about days done is queued or sent. */
+    private val daysDone: DaysDoneSync? = null,
     private val sendDaysDone: Boolean = UploadFeatures.SEND_DAYS_DONE,
 ) : AccountEvents, UploadSwitch {
     private val _status = MutableStateFlow(UploadStatus())
@@ -267,6 +269,87 @@ class UploadCoordinator(
         if (withTimeoutOrNull(QUEUE_WAIT_MS) { done.await() } == null) log("upload: recording a session timed out")
     }
 
+    /**
+     * A programme save changed its days done (ProgrammeStore): the phone's seen times are updated whoever is signed in,
+     * and the changed days are queued, stamped then, for the signed-in account when it has uploads on and has agreed
+     * (D46). Ordered with account events.
+     */
+    fun onDaysDoneChanged(programmeId: String, done: Set<Int>) {
+        val dd = daysDone ?: return
+        if (!backendOn || !sendDaysDone) return
+        val at = nowMs()
+        post {
+            val userId = signedInUser()?.takeIf { settings.get().daysDoneEnabledFor(it) }
+            val saved = dd.store.apply {
+                if (userId == null) DaysDone.see(it, programmeId, done, at) else DaysDone.noticed(it, userId, programmeId, done, at)
+            }
+            if (saved == null) log("upload: could not queue days done") else if (userId != null) decide(UploadEvent.ResultQueued)
+        }
+    }
+
+    /** The days-done notice was agreed (ET-80 calls this after acceptDaysDone): the days already done go, stamped then. */
+    fun daysDoneAgreed() {
+        if (!backendOn || !sendDaysDone || daysDone == null) return
+        post {
+            val userId = signedInUser() ?: return@post
+            val consent = settings.get()
+            if (consent.daysDoneEnabledFor(userId)) backfillDays(userId, consent.daysDoneAgreedAtEpochMs ?: nowMs())
+        }
+    }
+
+    /**
+     * "Delete all progress", before the upload id table is wiped: last-sent records, pending changes and seen times go,
+     * and while signed in a clear is queued for [programmeIds] and every programme sent before, whatever the switch or
+     * agreement says (deleting needs no consent). Waits, at most [QUEUE_WAIT_MS].
+     */
+    suspend fun clearingDaysDone(programmeIds: Collection<String>) {
+        // Local records go whenever the store exists; only the clears sent depend on the flag and the agreement.
+        val dd = daysDone ?: return
+        val at = nowMs()
+        val done = CompletableDeferred<Unit>()
+        post {
+            try {
+                val userId = signedInUser()?.takeIf { backendOn && sendDaysDone }
+                val paths = if (userId == null) emptyMap() else {
+                    val sentBefore = dd.store.state()?.records.orEmpty().filter { it.userId == userId }.map { it.programmeId }
+                    existingPaths(dd, programmeIds + sentBefore)
+                }
+                if (dd.store.apply { DaysDone.clearAll(it, userId, paths, at) } == null) log("upload: could not queue a days-done clear")
+                else if (paths.isNotEmpty()) decide(UploadEvent.ResultQueued)
+            } finally {
+                done.complete(Unit)
+            }
+        }
+        if (withTimeoutOrNull(QUEUE_WAIT_MS) { done.await() } == null) log("upload: queueing a days-done clear timed out")
+    }
+
+    private suspend fun backfillDays(userId: String, atMs: Long) {
+        val dd = daysDone ?: return
+        val days = try {
+            dd.doneDays()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return log("upload: could not read days done (${e.javaClass.simpleName})")
+        }
+        // Each day goes with the time this phone first saw it so, never one later stamp for all (D46).
+        if (dd.store.apply { DaysDone.backfill(it, userId, days, atMs) } == null) log("upload: could not queue days done")
+        else decide(UploadEvent.ResultQueued)
+    }
+
+    /** The usable path ids already in use for [programmeIds]; asking never makes a new swap. */
+    private suspend fun existingPaths(dd: DaysDoneSync, programmeIds: Collection<String>): Map<String, String> =
+        programmeIds.distinct().mapNotNull { p ->
+            val path = try { dd.existingPathId(p) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+            path?.takeIf(DaysDone::safePathId)?.let { p to it }
+        }.toMap()
+
+    /** Local deletion never depends on the flag: whenever the store exists, the account's records go. */
+    private suspend fun dropDays(userId: String) {
+        val dd = daysDone ?: return
+        if (dd.store.apply { DaysDone.dropAccount(it, userId) } == null) log("upload: could not drop days done")
+    }
+
     /** After Clear all: the start-up sweep takes nothing started before now (D44). */
     fun clearedAll() = post { settings.restartAfterRunWindow(); refreshStatus() }
 
@@ -281,14 +364,17 @@ class UploadCoordinator(
     /** The job: one [UploadRunner.runOnce] for the signed-in account, then it schedules itself from the hint. */
     suspend fun runNow() {
         if (!backendOn) return
-        lock.withLock { running = true }
+        val resultsFloor = lock.withLock { running = true; floor }
         try {
             outbox.purgeExpired()
             val userId = signedInUser()
             var stop: UploadStop? = null
             var hint: Long? = null
+            var daysNext: Long? = null
+            // An early wake-up for days done never sends results before their wait (D31).
+            val resultsWaiting = resultsFloor != null && nowMs() < resultsFloor
             if (userId != null) {
-                try {
+                if (!resultsWaiting) try {
                     val r = runner.runOnce(outbox.state(), userId) { settings.get() }
                     stop = r.stop
                     hint = r.nextRunAtEpochMs
@@ -301,16 +387,24 @@ class UploadCoordinator(
                 }
                 // The server said the account is gone: the runner purged it; the switch goes off and the session ends.
                 if (stop == UploadStop.AccountGone) {
+                    dropDays(userId)
                     settings.onAccountRemoved(userId)
                     endSession(userId)
+                } else if (stop != UploadStop.SignedOut) {
+                    // A results wait from the server or the token holds days done too: no second refresh, no known limit hit.
+                    val wait = if (stop in WAIT_STOPS) UploadSchedule.afterRun(stop, hint, null, nowMs()).floorEpochMs else null
+                    if (wait != null) holdDaysDone(userId, wait) else daysNext = runDaysDone(userId)
                 }
             }
             lock.withLock {
                 running = false
                 val now = nowMs()
-                val plan = UploadSchedule.afterRun(stop, hint, due(now), now)
+                val results = due(now, days = false)
+                val plan = if (resultsWaiting) UploadSchedule.AfterRun(results?.let { maxOf(it, resultsFloor!!) }, resultsFloor)
+                else UploadSchedule.afterRun(stop, hint, results, now)
                 floor = plan.floorEpochMs
-                val at = plan.atEpochMs
+                // Read from the store too, so a change saved while this run went is never left unscheduled.
+                val at = listOfNotNull(plan.atEpochMs, daysDue(now, daysNext)).minOrNull()
                 if (at != null) {
                     scheduler.schedule(UploadSchedule.delayMs(at, now), ScheduleMode.AfterCurrent)
                     scheduled = Scheduled.At(at)
@@ -322,6 +416,33 @@ class UploadCoordinator(
             running = false
         }
         refreshStatus()
+    }
+
+    /** Days done go after results (D46); the next time they are due, or null. A gone account ends the session. */
+    private suspend fun runDaysDone(userId: String): Long? {
+        val dd = daysDone ?: return null
+        if (!sendDaysDone) return null
+        val r = try {
+            dd.runner.runOnce(userId) { settings.get() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log("upload: days done run failed (${e.javaClass.simpleName})")
+            return nowMs() + Outbox.BASE_BACKOFF_MS
+        }
+        if (r.stop == DaysDoneStop.AccountGone) {
+            outbox.accountGone(userId)
+            settings.onAccountRemoved(userId)
+            endSession(userId)
+            return null
+        }
+        return r.nextRunAtEpochMs
+    }
+
+    private suspend fun holdDaysDone(userId: String, untilMs: Long) {
+        val dd = daysDone ?: return
+        if (!sendDaysDone) return
+        if (dd.store.apply { DaysDone.inheritWait(it, userId, untilMs) } == null) log("upload: could not hold days done")
     }
 
     override fun setUploads(on: Boolean) = post {
@@ -379,6 +500,8 @@ class UploadCoordinator(
     override fun signedIn(userId: String) = post {
         settings.restartAfterRunWindow() // sessions from before this sign-in are never swept (D44)
         outbox.signIn(userId)
+        // An agreed sign-in resends the current days done (sign-out dropped what was pending, D46).
+        if (backendOn && sendDaysDone && settings.get().daysDoneEnabledFor(userId)) backfillDays(userId, nowMs())
         decide(UploadEvent.SignedIn)
         refreshStatus()
     }
@@ -386,6 +509,7 @@ class UploadCoordinator(
     override fun signedOut(userId: String) = post {
         settings.restartAfterRunWindow()
         outbox.signOut(userId)
+        dropDays(userId)
         decide(UploadEvent.SignedOut)
         refreshStatus()
     }
@@ -403,13 +527,17 @@ class UploadCoordinator(
 
     private suspend fun removed(userId: String, purge: suspend (String) -> Boolean) {
         if (!purge(userId)) log("upload: could not purge a removed account")
+        dropDays(userId)
         settings.onAccountRemoved(userId)
         decide(UploadEvent.AccountRemoved)
         refreshStatus()
     }
 
     private suspend fun decide(event: UploadEvent) = lock.withLock {
-        when (val a = UploadSchedule.forEvent(event, due(nowMs()), floor, scheduled, running)) {
+        val due = due(nowMs())
+        // Switching off stops results, but a pending clear still goes (it needs no consent, D46).
+        val e = if (event == UploadEvent.SwitchedOff && due != null) UploadEvent.ResultQueued else event
+        when (val a = UploadSchedule.forEvent(e, due, floor, scheduled, running)) {
             ScheduleAction.None -> Unit
             ScheduleAction.Cancel -> {
                 scheduler.cancel()
@@ -423,8 +551,21 @@ class UploadCoordinator(
         }
     }
 
-    private suspend fun due(now: Long): Long? =
-        UploadSchedule.nextRunAt(outbox.state(), signedInUser(), settings.get(), backendOn, now)
+    /** The next run for results and, with [days], days done (D46). */
+    private suspend fun due(now: Long, days: Boolean = true): Long? {
+        val results = UploadSchedule.nextRunAt(outbox.state(), signedInUser(), settings.get(), backendOn, now)
+        return if (!days) results else listOfNotNull(results, daysDue(now, null)).minOrNull()
+    }
+
+    /** When days done are next due, from the store, never before the days run's [hint]; only clears count while not agreed. */
+    private suspend fun daysDue(now: Long, hint: Long?): Long? {
+        val dd = daysDone ?: return null
+        val userId = signedInUser()
+        if (!backendOn || !sendDaysDone || userId == null) return null
+        val agreed = settings.get().daysDoneEnabledFor(userId)
+        val stored = dd.store.state()?.let { DaysDone.nextRunAt(it, userId, now, changes = agreed) }
+        return listOfNotNull(stored, hint).maxOrNull()
+    }
 
     private suspend fun refreshStatus() {
         val userId = signedInUser()
@@ -440,6 +581,8 @@ class UploadCoordinator(
 
     companion object {
         const val QUEUE_WAIT_MS = 10_000L
+        /** Results stops whose wait days done share in the same job (D46). */
+        private val WAIT_STOPS = setOf(UploadStop.Unauthorized, UploadStop.NoToken, UploadStop.Waiting)
         /** An after-run session last saved this long ago, never left, counts as final at app start (D44). */
         const val STALE_POST_RUN_MS = 12L * 60 * 60 * 1000
     }

@@ -131,15 +131,20 @@ class UploadSettingsStore(
         return read.also { cached = it }
     }
 
-    private fun save(next: UploadSettings): Boolean = try {
-        dir.mkdirs()
-        files.write(file, AppJson.encodeToString(UploadSettings.serializer(), next))
-        cached = next
-        true
-    } catch (e: java.io.IOException) {
-        false
-    } catch (e: SecurityException) {
-        false
+    private fun save(next: UploadSettings): Boolean {
+        val text = AppJson.encodeToString(UploadSettings.serializer(), next)
+        // Checked on write too, so a file this store wrote is never refused on read.
+        if (text.toByteArray(Charsets.UTF_8).size > MAX_FILE_BYTES) return false
+        return try {
+            dir.mkdirs()
+            files.write(file, text)
+            cached = next
+            true
+        } catch (e: java.io.IOException) {
+            false
+        } catch (e: SecurityException) {
+            false
+        }
     }
 
     private suspend fun <T> locked(block: () -> T): T = withContext(Dispatchers.IO) {
