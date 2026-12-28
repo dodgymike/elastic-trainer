@@ -993,3 +993,11 @@ Numbered, dated, append-only.
   - Toolchain is held at the last Node-18-compatible versions (vite 5.4.21, @preact/preset-vite 2.9.4, vitest 2.1.9,
     typescript 5.6.3, preact 10.25.4). Remaining `npm audit` advisories are in dev/build tools only; `npm audit --omit=dev`
     is clean and none are in the shipped bundle. Re-check when Node is raised.
+
+- **D48 (2026-12-28) Website stats rules (ET-85).** Weeks are ISO-8601 weeks starting Monday, worked out in the
+  browser's own time zone, which is passed in and never sent. The current streak stays alive while the current week is
+  still empty and counts back from last week; weeks after now count only towards the longest streak. Any training
+  session counts towards the streak, completed or ended early. Results are counted per resultId, never merged by
+  sessionId. Every function is told which activity to use (training or after-run; a missing activity means training),
+  so the two never mix. Per-exercise series leave out skipped entries; skips are counted separately. The API client
+  (ET-83) must validate results against contract section 4 before they reach these functions.
