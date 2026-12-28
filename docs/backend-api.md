@@ -210,6 +210,10 @@ stamped with the phone time it noticed the change.
   At most 50 programmes per account: the 51st gets 403 `{"error":"too_many_programmes"}` and nothing is stored. The
   app then drops only that programme's pending changes and clears, keeps its last-sent record, logs a code and carries
   on with results and its other programmes.
+- A clear is never refused with `too_many_programmes`. A clear for a programme with no stored days always gets 204 and
+  does not count towards the 50; the server keeps its clear time so an older change arriving later stays ignored, for
+  at most 50 such empty clears per account (past that it is still 204 and nothing new is kept). Agreed with the
+  backend session 2026-12-28.
 - An unknown field is a 400. Otherwise the same 401, `account_gone`, 429, 503 and `Retry-After` rules as uploads
   (sections 4 and 6).
 - Included in `DELETE /v1/me`, the inactive-account sweep and the re-delete after a backup restore.
