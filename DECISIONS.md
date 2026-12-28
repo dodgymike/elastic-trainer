@@ -991,6 +991,13 @@ Numbered, dated, append-only.
     The 51st programme gets 403 `too_many_programmes`; the app then holds only that programme's items and keeps
     uploading the rest. "Delete all progress" while signed in always sends the clear, whatever the upload switch says,
     queued and retried until it goes through or the user signs out or the account is gone (owner decision).
+  - Notice and agreement (ET-79, 2026-12-28): switching uploads on while they are already on for that account changes
+    nothing, so both the days-done and after-run agreements and the after-run start time are kept; only an off-to-on
+    change, another account, switching off or removing the account drops them. Only "Keep uploads on" on the one-time
+    notice grants the days-done agreement, and only while `SEND_DAYS_DONE` is on. The notice cannot be dismissed and
+    waits while the after-run notice is up. Declining means "Turn uploads off", which stops all uploads (bundled
+    consent, as in D42). The owner approved the notice title and body on 2026-12-28; the switch help text
+    (`upload_help_days_done`) still needs approval before ET-80.
 
 - **D47 (2026-12-28) The website scaffold (`web/`).**
   - Carries out D45's website: the scaffold only. The site is built to static files; hosting is owned by the backend session (D45).
