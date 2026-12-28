@@ -951,3 +951,8 @@ Numbered, dated, append-only.
     tokens in browser JavaScript storage.
   - The backend session (melk) owns the read API, the cookie session and the hosting; this session owns the site
     and the app's day-ticks upload. Tasks are filed once the contract is agreed.
+  - Owner's follow-up answers (2026-12-28): exercise and day names may sit in the site's built code, readable by
+    anyone who loads it (the built site is deployed, never committed; names.json keeps only short names, no how-to,
+    cues or pain copy). First agreement to upload days done sends the days already done. "Delete all progress"
+    also clears the server's days-done record (uploaded results stay until the online account is deleted).
+    "Streak" means weeks in a row with at least one session.
