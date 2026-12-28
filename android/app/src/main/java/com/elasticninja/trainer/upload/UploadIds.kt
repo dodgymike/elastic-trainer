@@ -96,7 +96,7 @@ class UploadIdMap(start: UploadIdTable = UploadIdTable(), private val newId: () 
         if (builtIn) return r
         val p = r.programmeId
         return r.copy(
-            programmeId = programmeId(p),
+            programmeId = swappedProgramme(p),
             sessionId = item(p, r.sessionId),
             exercises = r.exercises.map { it.copy(exerciseId = item(p, it.exerciseId)) },
         )
@@ -106,7 +106,10 @@ class UploadIdMap(start: UploadIdTable = UploadIdTable(), private val newId: () 
         while (true) { val id = newId(); if (used.add(id)) return id }
     }
 
-    private fun programmeId(p: String): String = table.programmes[p] ?: fresh().also {
+    /** [p] unchanged when [builtIn]; else the same random id its results get (days done path, D46). */
+    fun programmeId(p: String, builtIn: Boolean): String = if (builtIn) p else swappedProgramme(p)
+
+    private fun swappedProgramme(p: String): String = table.programmes[p] ?: fresh().also {
         table = table.copy(programmes = table.programmes + (p to it)); changed = true
     }
 
@@ -148,6 +151,14 @@ object UploadPrep {
         if (held.isEmpty()) return plan
         return plan.copy(rejected = held.map { it.id }.distinct().map { ResultExport.LocalReject(it, ACTIVITY_OFF) } + plan.rejected)
     }
+
+    /**
+     * The `{programmeId}` for the days-done paths (D46): built in stays, anything else gets its swapped id through
+     * [ids] (save [UploadIdMap.table] if changed, before sending). Null when the id fails the contract's pattern
+     * (it goes into a URL path): send nothing for that programme.
+     */
+    fun progressProgrammeId(programmeId: String, ids: UploadIdMap, origin: ProgrammeOrigin): String? =
+        ids.programmeId(programmeId, origin.isBuiltIn(programmeId)).takeIf { ResultExport.isValidId(it) }
 
     /** Local hold reason: an after-run result while [UploadFeatures.SEND_ACTIVITY] is off. */
     const val ACTIVITY_OFF = "activity_off"

@@ -19,6 +19,12 @@ object ResultExport {
         "exerciseId", "setsCompleted", "repsCompleted", "workSeconds", "skipped",
     )
 
+    /** Days done (D46, section 5a): one change's fields, and the clear body's. `programmeId` is in the path. */
+    val PROGRESS_CHANGE_FIELDS: Set<String> = setOf("day", "done", "changedAtEpochMs")
+    val PROGRESS_CLEAR_FIELDS: Set<String> = setOf("clearedAtEpochMs")
+    const val MAX_PROGRESS_CHANGES = 400
+    const val MAX_DAY = 999
+
     /** Model fields deliberately kept on the device. `id` is uploaded, renamed to `resultId` (D28). */
     internal val EXCLUDED: Set<String> = emptySet()
 
@@ -40,6 +46,9 @@ object ResultExport {
     const val MAX_REPS = 100_000
     const val MAX_WORK_SECONDS = 24 * 60 * 60
     private val ID_PATTERN = Regex("^[A-Za-z0-9._:-]{1,$MAX_ID_LENGTH}$")
+
+    /** True when [id] matches the contract's id pattern (`[A-Za-z0-9._:-]{1,64}`). */
+    internal fun isValidId(id: String): Boolean = ID_PATTERN.matches(id)
 
     /** A result left out locally; [reason] is a machine code, never the result's content. */
     data class LocalReject(val resultId: String, val reason: String)
