@@ -1124,3 +1124,11 @@ Numbered, dated, append-only.
   token goes from the callback to one POST and is never stored. Owner decisions 2026-12-28: the sign-in page wording
   is approved as written, and Google's script loads when the sign-in page opens (Google's normal button), accepting
   that Google learns the page was opened. Merging the two clients is a follow-up.
+
+- **D57 (2026-12-28) Website History view rules (ET-89).** Builds on D54 (caps) and D55 (names, preview page).
+  - The view is pure; data and Load more come from the wiring task, which must load with no activity filter (the cap
+    note says "training and after-run together").
+  - Sessions are grouped by local date in the given time zone, newest first; Training and After-run have separate tabs.
+  - The cap note "Showing your latest 5,000 sessions…" shows only at the cap; a read that stopped early says "Some older
+    sessions couldn't be loaded." Load more is hidden when reading stopped.
+  - Row buttons carry an accessible name equal to their visible text, so screen readers don't read stray separators.
