@@ -938,3 +938,16 @@ Numbered, dated, append-only.
     sessions", "Keep uploads on" / "Turn uploads off") over any screen, which back and outside taps do not close. Until
     it is answered, after-run sessions are not queued; training results still are. "Turn uploads off" is the switch
     going off; switching back on later agrees under the new text.
+
+- **D45 (2026-12-28) A website to view uploaded progress (owner's decisions, given directly in the Android session).**
+  - The site shows uploaded results (history, timing, stats) in the app's look. The owner chose to also upload which
+    programme days are done, so the site can show days done and the trail map. That is a new upload field: it needs
+    its own DECISIONS entry, keep-list test and a consent notice whose wording the owner approves before it ships.
+    Pain scores, notes, weights and test scores still never leave the phone.
+  - Exercise names come from the local handover at build time, as in the app; they never go in git, so only a
+    machine with the handover file can build the site.
+  - Hosted at trainer.elasticninja.com.
+  - Sign-in: Google with the existing Web client ID; the backend sets a short HttpOnly, Secure session cookie. No
+    tokens in browser JavaScript storage.
+  - The backend session (melk) owns the read API, the cookie session and the hosting; this session owns the site
+    and the app's day-ticks upload. Tasks are filed once the contract is agreed.
