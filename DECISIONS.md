@@ -978,3 +978,18 @@ Numbered, dated, append-only.
   - Server side (backend tasks): stored per account and programme; included in account deletion, the inactive-account
     sweep and the re-delete after a backup restore.
   - Keep-list: adding these fields to `ResultExport`'s upload keep-list and its tests is ET-76.
+- **D47 (2026-12-28) The website scaffold (`web/`).**
+  - Carries out D45's website: the scaffold only. The site is built to static files; hosting is owned by the backend session (D45).
+  - Stack: Vite + TypeScript + Preact, with no router, chart, CSS or state library. Why: a small bundle, familiar JSX,
+    and nothing else to keep patched. Dev tools are vite, typescript, @preact/preset-vite and vitest only.
+  - Hash routing (`#/progress`, `#/history`, `#/stats`): the site is static hosting, so there are no server rewrites.
+  - System fonts only (a condensed stack, tabular figures for numbers): no font download, for privacy and speed.
+  - Colours and the type scale are copied from the app theme (`TrainerColors`, `WeekStyle`) into `tokens.css`. A
+    contrast test ports `Contrast.kt` and checks each pair the site uses (4.5:1 text, 3:1 large text and graphics, as
+    the app's own test) against the values parsed from `tokens.css`.
+  - CSP intent: no inline scripts, handlers or styles (no module-preload polyfill), so a strict
+    Content-Security-Policy can be served. A test builds the site and checks `index.html`.
+  - The Google client id lives in `web/config.local.json` (gitignored); any build fails while it is empty.
+  - Toolchain is held at the last Node-18-compatible versions (vite 5.4.21, @preact/preset-vite 2.9.4, vitest 2.1.9,
+    typescript 5.6.3, preact 10.25.4). Remaining `npm audit` advisories are in dev/build tools only; `npm audit --omit=dev`
+    is clean and none are in the shipped bundle. Re-check when Node is raised.

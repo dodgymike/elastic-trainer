@@ -31,3 +31,11 @@ scratch/
 
 # Designer handover: holds the owner's health details, so it stays local (D9)
 design/handover/
+
+# Website (web/)
+web/node_modules/
+web/dist/
+web/generated/
+web/config.local.json
+web/test-results/
+web/playwright-report/

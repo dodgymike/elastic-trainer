@@ -1,0 +1,56 @@
+*, *::before, *::after { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--color-background);
+  color: var(--color-text);
+  font-family: var(--font-body);
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+}
+h1, h2 { font-family: var(--font-condensed); font-weight: 700; margin: 0; }
+h1 { font-size: var(--fs-headline); line-height: 1.2; }
+h2 { font-size: var(--fs-title); margin-bottom: 8px; }
+p { margin: 0; color: var(--color-text-muted); }
+
+.shell { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; }
+.top { padding: 16px 16px 0; }
+.content { flex: 1; padding: 16px; max-width: 960px; width: 100%; margin: 0 auto; }
+.card {
+  background: var(--color-surface);
+  border-radius: var(--radius-card);
+  padding: 20px;
+}
+
+.tabs { display: flex; }
+.tab {
+  display: flex; align-items: center; justify-content: center;
+  min-height: var(--tap); min-width: var(--tap); padding: 0 8px;
+  color: var(--color-text-muted);
+  font-family: var(--font-condensed); font-weight: 700; font-size: var(--fs-label);
+  text-decoration: none;
+}
+.pill { display: block; padding: 8px 16px; border-radius: 16px; }
+/* Active tab as in the app's nav bar: Text colour, bold, on a SurfaceHigh pill. */
+.tab[aria-current="page"] { color: var(--color-text); }
+.tab[aria-current="page"] .pill { background: var(--color-surface-high); }
+.tab:not([aria-current="page"]) { font-weight: 500; }
+a:focus-visible { outline: 3px solid var(--color-rest); outline-offset: 2px; }
+.tab:focus-visible { outline-offset: -3px; }
+
+/* Narrow screens: brand, content, then a sticky tab bar at the bottom of the shell. */
+@media (max-width: 719px) {
+  .top { display: contents; }
+  .brand { padding: 16px 16px 0; font-size: 1.5rem; }
+  .content { order: 2; padding-bottom: 16px; }
+  .tabs {
+    order: 3; position: sticky; bottom: 0; flex-wrap: wrap;
+    background: var(--color-surface);
+    border-top: 1px solid var(--color-track);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .tab { flex: 1 1 0; min-width: min-content; min-height: var(--tap); padding: 4px 2px; text-align: center; }
+  .pill { padding: 8px; }
+}
+@media (min-width: 720px) {
+  .top { display: flex; align-items: center; gap: 32px; padding: 16px 16px 0; max-width: 960px; margin: 0 auto; width: 100%; }
+}
