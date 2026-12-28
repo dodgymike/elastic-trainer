@@ -1043,3 +1043,12 @@ Numbered, dated, append-only.
     `npm run build` is the only supported build. `NAMES_GENERATOR` (a fake for tests) is honoured only under vitest.
   - Why: the site's code is readable by anyone who loads it (D45), so a build must not carry more than the short
     names, and a leak must stop the deploy.
+
+- **D52 (2026-12-28) Requests may pass through Amazon's network outside Ireland (owner's decision, given directly in
+  the Android session).** With CloudFront in front of the API and the website (BE-14), requests reach an Amazon edge
+  site near the person first and are readable there briefly; storage stays in Ireland, and the edge uses the internet
+  address only for the per-address sign-in limit, without storing it. The owner accepts this and approved the wording
+  that replaces "Servers are in Ireland." in the app (`account_help_server`), the README and the website's sign-in page:
+  "Your data is stored in Ireland. Amazon's network passes your requests on and may handle them briefly in other
+  countries. It also uses your internet address briefly to limit repeated sign-in attempts. We don't store it."
+  The app wording ships before the dev API moves behind CloudFront (agreed with the backend session, bus 4447).
