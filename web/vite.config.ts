@@ -41,7 +41,13 @@ export default defineConfig(({ command, mode }) => {
     plugins: [preact()],
     define: { __TRAINER_CONFIG__: JSON.stringify(config) },
     // The e2e build goes to dist-e2e/, so it can never be mistaken for a deployable dist/.
-    build: { modulePreload: { polyfill: false }, target: "es2020", outDir: mode === "e2e" ? "dist-e2e" : "dist" },
+    build: {
+      modulePreload: { polyfill: false },
+      target: "es2020",
+      outDir: mode === "e2e" ? "dist-e2e" : "dist",
+      // Only the e2e build adds the fixture preview page (e2e/preview.html); dist/ never has it.
+      ...(mode === "e2e" && { rollupOptions: { input: { main: resolve(here, "index.html"), preview: resolve(here, "e2e/preview.html") } } }),
+    },
     test: { include: ["tests/**/*.test.ts"] },
   };
 });

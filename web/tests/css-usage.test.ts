@@ -20,10 +20,10 @@ describe("styles.css colour usage", () => {
     for (const m of styles.matchAll(/var\(--color-([a-z0-9-]+)\)/g)) expect(() => hex(m[1])).not.toThrow();
   });
 
-  // Text pairs the stylesheet really produces (body, h2, p, inactive tabs on page or bar, active tab on its pill).
+  // Text pairs the stylesheet really produces (body, h2, p, inactive tabs on page or bar, active tab on its pill, tiles, status).
   const text: [string, string][] = [
     ["text", "background"], ["text", "surface"], ["text", "surface-high"],
-    ["text-muted", "background"], ["text-muted", "surface"],
+    ["text-muted", "background"], ["text-muted", "surface"], ["done", "surface"],
   ];
   for (const [fg, bg] of text) {
     it(`text ${fg} on ${bg} is covered at 4.5:1 and passes`, () => {

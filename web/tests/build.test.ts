@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, readdirSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -43,6 +43,30 @@ describe("production build", () => {
       expect(text, f).not.toContain("e2e-dummy-client-id");
     }
   });
+
+  it("has no e2e preview page or fixtures", () => {
+    expect(existsSync(join(out, "e2e"))).toBe(false);
+    const files = (readdirSync(out, { recursive: true }) as string[]).map((f) => join(out, f));
+    expect(files.some((f) => /preview/i.test(f))).toBe(false);
+    for (const f of files) {
+      let text: string;
+      try { text = readFileSync(f, "utf8"); } catch { continue; }
+      expect(text, f).not.toContain("e2e-fixture-");
+    }
+  });
+
+  it("the e2e build has the preview page with its fixtures", async () => {
+    const e2e = mkdtempSync(join(tmpdir(), "trainer-web-e2e-"));
+    try {
+      await buildTo(e2e, "e2e");
+      const html = readFileSync(join(e2e, "e2e", "preview.html"), "utf8");
+      expect(html).not.toMatch(/\sstyle\s*=/i);
+      const src = /<script\b[^>]*src="([^"]+)"/.exec(html)![1];
+      expect(readFileSync(join(e2e, src), "utf8")).toContain("e2e-fixture-");
+    } finally {
+      rmSync(e2e, { recursive: true, force: true });
+    }
+  }, 120_000);
 
   it("emits no module-preload polyfill", () => {
     const js = readdirSync(join(out, "assets")).filter((f) => f.endsWith(".js"));

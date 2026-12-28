@@ -2,7 +2,11 @@
 
 Site for viewing uploaded progress (Vite + TypeScript + Preact). This is the scaffold: theme, shell, hash routes.
 
-- `src/components/` holds the trail map: `trailLayout.ts` (port of the app's `TrailLayout.kt`) and `TrailMap.tsx` (read-only SVG). Progress shows it with temporary synthetic demo data (12 of 28 days) until the reads are wired.
+- `src/components/` holds the trail map: `trailLayout.ts` (port of the app's `TrailLayout.kt`) and `TrailMap.tsx` (read-only SVG),
+  plus `Card`, `StatTile` and `Tabs` (the section nav).
+- `src/views/Progress.tsx` is pure (results, progress, names, `now`, time zone in). The app shell passes no data yet. Without
+  names it shows the most recently updated programme's days done as a count, with no map. A day run's `sessionId` is
+  the app's per-item group id `day{index}.item{n}`, from which the site takes the day; after-run sessions get one line of their own.
 - Needs Node 18.20 or newer. Run: `npm ci`, then `npm run dev`.
 - Keep the dev server on localhost (do not run `vite --host`): the held Node-18 toolchain has dev-server advisories.
 - Config: copy `config.example.json` to `config.local.json` (gitignored) and set `googleWebClientId` and `apiBase`.
@@ -53,6 +57,12 @@ Site for viewing uploaded progress (Vite + TypeScript + Preact). This is the sca
   a `dist`. Being same-origin, it is allowed by the CSP's `script-src 'self'`, so the served CSP is identical to
   production's. Its button returns the credential `fake-<account>.<nonce>`; set
   `sessionStorage["fakeGis.account"] = "no-account"` for the 403 `no_account` case.
+- Never deploy `dist-e2e/` (it holds the e2e preview page and is not deny-list checked).
+- `e2e/preview.html` (built only by `--mode e2e`, to `dist-e2e/e2e/preview.html`; a unit test checks `dist/` never has it)
+  renders the Progress view with invented data from `e2e/progress-fixtures.ts`: `?fixture=empty`, `two-weeks`, `six-weeks`
+  (an 8-week programme) or `no-names`, at a fixed `now` (Wed 23 Dec 2026, 12:00) in `Europe/London`.
+- `e2e/progress.spec.ts` checks the preview page at both widths. `SCREENSHOTS=1 HANDOVER_PAGE= npm run e2e` also writes
+  `docs/screenshots/web-02-progress-*.png`; build with `HANDOVER_PAGE=` so the shots show generic labels, never handover names.
 - `e2e/fixtures.ts`: every test fails on a `securitypolicyviolation`, a page error, a console error (a test can allow
   an expected one, such as Chrome's line for a 401) or any request leaving localhost.
 - `e2e/shell.spec.ts` runs at 360 and 1280 px (projects `phone-360`, `desktop-1280`): headers, the three tab routes,

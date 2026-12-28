@@ -12,8 +12,8 @@ export default defineConfig({
   reporter: [["list"], ["html", { outputFolder: "playwright-report", open: "never" }]],
   use: { baseURL: `http://localhost:${PORT}`, trace: "retain-on-failure" },
   projects: [
-    { name: "phone-360", testMatch: "shell.spec.ts", use: { ...devices["Desktop Chrome"], viewport: { width: 360, height: 800 } } },
-    { name: "desktop-1280", testMatch: "shell.spec.ts", use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 800 } } },
+    { name: "phone-360", testMatch: ["shell.spec.ts", "progress.spec.ts"], use: { ...devices["Desktop Chrome"], viewport: { width: 360, height: 800 } } },
+    { name: "desktop-1280", testMatch: ["shell.spec.ts", "progress.spec.ts"], use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 800 } } },
     { name: "harness", testMatch: "harness.spec.ts", use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 800 } } },
     { name: "api-client", testMatch: "api-client.spec.ts", use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 800 } } },
   ],

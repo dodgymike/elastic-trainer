@@ -67,6 +67,7 @@ function Rider({ p, radius }: { p: DayPos; radius: number }) {
 /**
  * The app's trail map in SVG: one traverse per week, one marker per day. Done days are filled with the week colour
  * and a tick; the rider stands on the first day not done. Read-only. Scales to its width through the viewBox.
+ * The caller shows "N of M days done"; the svg is just "Trail map" so screen readers hear the count once.
  */
 export function TrailMap({ programme, done }: { programme: TrailProgramme; done: ReadonlySet<number> }) {
   const pos = positions(programme);
@@ -75,8 +76,6 @@ export function TrailMap({ programme, done }: { programme: TrailProgramme; done:
   const rest = new Set(days.filter((d) => d.restDay).map((d) => d.index));
   const rider = firstOpen(programme, done);
   const riderPos = rider === null ? undefined : pos.find((p) => p.index === rider);
-  const doneCount = days.filter((d) => done.has(d.index)).length;
-  const label = `Trail map, ${doneCount} of ${days.length} days done`;
 
   const byWeek = new Map<number, DayPos[]>();
   for (const p of pos) byWeek.set(p.week, [...(byWeek.get(p.week) ?? []), p]);
@@ -85,7 +84,7 @@ export function TrailMap({ programme, done }: { programme: TrailProgramme; done:
 
   return (
     <div class="trail">
-      <svg class="trail-map" viewBox={`0 0 ${PAGE_W} ${PAGE_H}`} role="img" aria-label={label} focusable="false">
+      <svg class="trail-map" viewBox={`0 0 ${PAGE_W} ${PAGE_H}`} role="img" aria-label="Trail map" focusable="false">
         <polygon class="trail-ice" points={ICE} />
         <polygon class="trail-snow" points={SNOW} />
         <polygon class="trail-shade" points={SHADE} />
@@ -141,7 +140,7 @@ export function TrailMap({ programme, done }: { programme: TrailProgramme; done:
                   const text = p.index === rider && state !== "Done" ? NEXT_TEXT[state] : STATE_TEXT[state];
                   return (
                     <li key={p.index}>
-                      Week {w + 1}, day {p.dayInWeek + 1}: {text}
+                      Day {p.dayInWeek + 1}: {text}
                     </li>
                   );
                 })}
