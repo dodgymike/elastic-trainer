@@ -5,6 +5,7 @@ import importlib.util
 import io
 import json
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -39,13 +40,50 @@ def secret_arn(name):
     return arn("secretsmanager", f"secret:{name}-AbCdEf")
 
 
+CACHING_DISABLED = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad"
+FLAGS = ("block_public_acls", "block_public_policy", "ignore_public_acls", "restrict_public_buckets")
+UNSAMPLED = [{"cloudwatch_metrics_enabled": True, "metric_name": OURS + "edge", "sampled_requests_enabled": False}]
+
+
+def match(text, field, constraint="EXACTLY", steps=None):
+    steps = steps or (["NONE"] if field == "method" else ["URL_DECODE", "NORMALIZE_PATH"])
+    return {"byte_match_statement": [{"search_string": text, "positional_constraint": constraint,
+                                      "text_transformation": [{"priority": i, "type": t} for i, t in enumerate(steps)],
+                                      "field_to_match": [{"method": [], "uri_path": []} | {field: [{}]}]}]}
+
+
+def rate_rule(paths=("/v1/auth/google", "/v1/auth/nonce", "/v1/web/session"), method="POST", action="block",
+              sampled=False, constraint="EXACTLY", method_steps=None, path_steps=None, **rate):
+    terms = [match(method, "method", steps=method_steps),
+             {"or_statement": [{"statement": [match(p, "uri_path", constraint, path_steps) for p in paths]}]}]
+    rate = {"aggregate_key_type": "IP", "evaluation_window_sec": 300, "limit": 60,
+            "scope_down_statement": [{"and_statement": [{"statement": terms}], "or_statement": []}]} | rate
+    return {"name": "sign-in-rate", "priority": 1, "action": [{"allow": [], "block": [], "count": []} | {action: [{}]}],
+            "statement": [{"rate_based_statement": [rate]}],
+            "visibility_config": [UNSAMPLED[0] | {"sampled_requests_enabled": sampled}]}
+
+
+def web_acl_values(*rules, **values):
+    return {"name": OURS + "edge", "scope": "CLOUDFRONT", "rule": list(rules or [rate_rule()]), "visibility_config": UNSAMPLED} | values
+
+
+THROTTLED = [f"POST /v1/auth/{name}" for name in ("google", "logout", "nonce", "refresh")]
+OLD_ROUTE = "ANY /v1/auth/{proxy+}"
+
+
+def throttles(rate=5, burst=10, keys=THROTTLED):
+    return [{"route_key": k, "throttling_rate_limit": rate, "throttling_burst_limit": burst} for k in keys]
+
+
 # Every type in the table, as the Terraform module would name it.
 VALUES = {
     "aws_apigatewayv2_api": {"name": OURS + "api"},
     "aws_apigatewayv2_integration": {"integration_type": "AWS_PROXY"},
     "aws_apigatewayv2_route": {"route_key": "$default"},
-    "aws_apigatewayv2_stage": {"name": "$default", "tags": TAGS},
+    "aws_apigatewayv2_stage": {"name": "$default", "tags": TAGS, "route_settings": throttles()},
     "aws_budgets_budget": {"name": OURS + "monthly"},
+    "aws_cloudfront_function": {"name": OURS + "site-request"},
+    "aws_cloudfront_origin_access_control": {"name": OURS + "site"},
     "aws_cloudwatch_event_rule": {"name": OURS + "sweep"},
     "aws_cloudwatch_event_target": {"target_id": OURS + "sweep", "rule": OURS + "sweep"},
     "aws_cloudwatch_log_group": {"name": OURS + "api"},
@@ -59,15 +97,22 @@ VALUES = {
     "aws_lambda_function": {"function_name": OURS + "api"},
     "aws_lambda_function_event_invoke_config": {"function_name": OURS + "sweep"},
     "aws_lambda_permission": {"statement_id": OURS + "api", "function_name": OURS + "api"},
+    "aws_s3_bucket": {"bucket_prefix": OURS + "site-", "tags": TAGS},
+    "aws_s3_bucket_policy": {"bucket": OURS + "site-1", "policy": '{"Statement": []}'},
+    "aws_s3_bucket_public_access_block": {"bucket": OURS + "site-1"} | dict.fromkeys(FLAGS, True),
+    "aws_s3_bucket_server_side_encryption_configuration": {"bucket": OURS + "site-1"},
     "aws_secretsmanager_secret": {"name": OURS + "db"},
     "aws_secretsmanager_secret_version": {"secret_id": secret_arn(OURS + "db")},
     "aws_sns_topic": {"name": OURS + "alarms"},
     "aws_sns_topic_policy": {"arn": arn("sns", OURS + "alarms")},
     "aws_sns_topic_subscription": {"topic_arn": arn("sns", OURS + "alarms")},
+    "aws_wafv2_web_acl": web_acl_values(),
 }
 PARENTS = {"aws_cloudwatch_event_target": "rule", "aws_iam_role_policy": "role",
            "aws_lambda_permission": "function_name", "aws_sns_topic_policy": "arn",
-           "aws_sns_topic_subscription": "topic_arn", METRIC_FILTER: "log_group_name",
+           "aws_sns_topic_subscription": "topic_arn", "aws_s3_bucket_policy": "bucket",
+           "aws_s3_bucket_public_access_block": "bucket",
+           "aws_s3_bucket_server_side_encryption_configuration": "bucket", METRIC_FILTER: "log_group_name",
            VERSION_TYPE: "secret_id"}
 ACTIONS = {"create": ["create"], "update": ["update"], "delete": ["delete"], "replace": ["delete", "create"],
            "replace2": ["create", "delete"], "forget": ["forget"], "no-op": ["no-op"], "swap": ["create", "forget"]}
@@ -162,7 +207,7 @@ class Case(Runner):
             self.assertIn(f"{rtype}.it: {link} is not checkable until applied", unchecked)
         for rtype in ("aws_apigatewayv2_integration", "aws_apigatewayv2_route"):
             self.assertIn(f"{rtype}.it: {rtype} has no name or tags to check", unchecked)
-        self.assertEqual(unchecked.count("\n  "), len(PARENTS) + 2 - 1)
+        self.assertEqual(unchecked.count("\n  "), len(PARENTS) + 2 + 3 - 1)
 
     def test_empty_plans(self):
         # The second is what `terraform show -json` prints for a plan of an empty configuration.
@@ -348,7 +393,8 @@ class Case(Runner):
         for rtype, values in VALUES.items():
             for attr in values:
                 if rtype in ("aws_apigatewayv2_integration", "aws_apigatewayv2_route") or (
-                        attr == "name" and rtype == "aws_apigatewayv2_stage"):
+                        attr == "name" and rtype == "aws_apigatewayv2_stage") or attr in (
+                        *FLAGS, "policy", "route_settings", "rule", "scope", "visibility_config"):  # settings, see Edge
                     continue
                 with self.subTest(rtype=rtype, attr=attr):
                     foreign = {"project": "elastic-trainer", "environment": "prod"}
@@ -400,12 +446,12 @@ class Case(Runner):
 
     def test_unknown_type(self):
         for kind in ("create", "update", "delete"):
-            change = rc("aws_s3_bucket", kind, values={"bucket": MARK})
+            change = rc("aws_sqs_queue", kind, values={"name": MARK})
             args = ("--allow-delete", change["address"]) if kind == "delete" else ()
-            self.refused(plan(change), "type aws_s3_bucket is not in the table", *args)
+            self.refused(plan(change), "type aws_sqs_queue is not in the table", *args)
         self.refused(plan(rc(MARK, address="x.y")), "type (unprintable) is not in the table")
         # An untouched resource of another type is left alone.
-        self.passes(plan(rc("aws_s3_bucket", "no-op", values={"bucket": MARK})))
+        self.passes(plan(rc("aws_sqs_queue", "no-op", values={"name": MARK})))
 
     def test_imports(self):
         for kind in ("no-op", "update", "create"):
@@ -946,7 +992,7 @@ class Domain(Runner):
                 self.listed([not_yet_known(make("create"), "value"), *in_place()],
                             f"{address}: value is known only after apply")
         self.one_problem([cname(value=OTHER_TARGET), *in_place()], CNAME,
-                         "value is not a known target of the hostname's API domain in this plan")
+                         "value is not a known target of the hostname in this plan")
         # With content unknown, an unknown value is not listed a second time.
         out = self.passes(domain_plan(*step4()), *ALLOW)
         self.assertNotIn("value is known only after apply", out)
@@ -963,7 +1009,7 @@ class Domain(Runner):
                 self.passes(domain_plan(change, *in_place()), *ALLOW)
 
     def test_a_known_cname_target_is_the_api_domains(self):
-        reasons = [f"{CNAME}: {attr} is not a known target of the hostname's API domain in this plan"
+        reasons = [f"{CNAME}: {attr} is not a known target of the hostname in this plan"
                    for attr in ("content", "value")]
         stray = cname(content=OTHER_TARGET)
         self.assertEqual(self.problems(domain_plan(stray, *in_place()), *ALLOW), reasons)
@@ -1138,6 +1184,579 @@ class Domain(Runner):
         pending = waiter("replace", unknown={"certificate_arn": True})
         pending["change"]["after"] = {}
         self.passes(domain_plan(new, pending), *ALLOW, "--allow-delete", CERT, "--allow-delete", WAITER)
+
+
+# CloudFront in front of the API, in the four steps of infra/README.md.
+SITE = "trainer." + ZONE
+EDGE = (*ALLOW, "--allow-site", SITE)
+CDN = "dfixture.cloudfront.net"
+EDGE_CERT_ARN = arn("acm", "certificate/edge-fixture")
+EDGE_CERT = "module.edge[0].aws_acm_certificate.edge"
+SITE_CNAME = "module.edge[0].cloudflare_record.site"
+SITE_PROOF = "module.edge[0].cloudflare_record.site_validation"
+CDN_ADDRESS = "module.edge[0].aws_cloudfront_distribution.main"
+
+
+def edge_cert(kind="no-op", **values):
+    base = {"domain_name": HOST, "subject_alternative_names": [SITE], "tags": TAGS, "arn": EDGE_CERT_ARN}
+    return rc("aws_acm_certificate", kind, values=base | values, address=EDGE_CERT)
+
+
+CDN_ARN = arn("cloudfront", "distribution/fixture")
+ACL_ARN = arn("wafv2", "global/webacl/fixture")
+SITE_HOST = OURS + "site-1.s3.eu-west-1.amazonaws.com"
+API_HOST = API_ID + ".execute-api.eu-west-1.amazonaws.com"
+FUNCTION_ADDRESS = "module.service.aws_lambda_function.api"
+
+
+def origins(api_host=API_HOST, site_host=SITE_HOST):
+    header = [{"name": "X-Origin-Verify", "value": MARK}]
+    secure = [{"origin_protocol_policy": "https-only", "origin_ssl_protocols": ["TLSv1.2"]}]
+    return [{"origin_id": "api", "domain_name": api_host, "custom_header": header, "custom_origin_config": secure},
+            {"origin_id": "site", "domain_name": site_host, "custom_header": []}]
+
+
+def api_behaviour(**values):
+    return {"path_pattern": "/v1/*", "target_origin_id": "api", "cache_policy_id": CACHING_DISABLED,
+            "realtime_log_config_arn": None, "viewer_protocol_policy": "https-only"} | values
+
+
+def site_behaviour(**values):
+    return {"target_origin_id": "site", "cache_policy_id": "another", "realtime_log_config_arn": None,
+            "viewer_protocol_policy": "redirect-to-https", "lambda_function_association": []} | values
+
+
+def no_caching(*codes, ttl=0):
+    return [{"error_code": code, "error_caching_min_ttl": ttl} for code in codes or (404, 414, 500, 501, 502, 503, 504)]
+
+
+def distribution(kind="no-op", **values):
+    base = {"aliases": [SITE, HOST], "tags": TAGS, "domain_name": CDN, "arn": CDN_ARN, "web_acl_id": ACL_ARN,
+            "logging_config": [], "origin": origins(), "ordered_cache_behavior": [api_behaviour()],
+            "default_cache_behavior": [site_behaviour()], "is_ipv6_enabled": False, "origin_group": [],
+            "custom_error_response": no_caching()}
+    return rc("aws_cloudfront_distribution", kind, values=base | values, address=CDN_ADDRESS)
+
+
+def web_acl(kind="no-op", *rules, **values):
+    return rc("aws_wafv2_web_acl", kind, values=web_acl_values(*rules, arn=ACL_ARN, **values),
+              address="module.edge[0].aws_wafv2_web_acl.edge")
+
+
+def bucket(kind="no-op", **values):
+    base = {"bucket_prefix": OURS + "site-", "tags": TAGS, "bucket_regional_domain_name": SITE_HOST}
+    return rc("aws_s3_bucket", kind, values=base | values, address="module.edge[0].aws_s3_bucket.site")
+
+
+def allow(principal=None, condition=None, **statement):
+    return {"Effect": "Allow", "Principal": principal or {"Service": "cloudfront.amazonaws.com"},
+            "Action": "s3:GetObject", "Resource": "*",
+            "Condition": condition or {"StringEquals": {"AWS:SourceArn": CDN_ARN}}} | statement
+
+
+DENY = {"Effect": "Deny", "Principal": "*", "Action": "s3:*", "Condition": {"Bool": {"aws:SecureTransport": "false"}}}
+
+
+def bucket_policy(*statements, kind="update"):
+    return rc("aws_s3_bucket_policy", kind, address="module.edge[0].aws_s3_bucket_policy.site",
+              values={"bucket": OURS + "site-1", "policy": json.dumps({"Statement": list(statements)})})
+
+
+def bucket_policy_of(kind, *statements):
+    return bucket_policy(*statements, kind=kind)
+
+
+def stage(kind="update", **values):
+    return rc("aws_apigatewayv2_stage", kind, values=VALUES["aws_apigatewayv2_stage"] | values)
+
+
+def everywhere(make, *args, **values):
+    """The same new settings in a create, an update and an import."""
+    imported = make("no-op", *args, **values)
+    imported["change"]["importing"] = {"id": MARK}
+    return [make("create", *args, **values), make("update", *args, **values), imported]
+
+
+def edge_in_place():
+    """What the checks of the edge's settings compare with, once step 1 has been applied."""
+    return [web_acl(), bucket(), distribution(), edge_cert(), *in_place()]
+
+
+def function(before, after, kind="update", **change):
+    """An update of the API function between two sets of environment variables."""
+    result = rc("aws_lambda_function", kind, address=FUNCTION_ADDRESS)
+    for side, names in (("before", before), ("after", after)):
+        if result["change"][side] is not None:
+            result["change"][side] = {"function_name": OURS + "api", "environment": [{"variables": names}]}
+    result["change"].update(change)
+    return result
+
+
+def locked(mode="enforce", **names):
+    return {"DB_NAME": MARK, "ORIGIN_LOCK_MODE": mode, "ORIGIN_SECRET": MARK + "1"} | names
+
+
+def subscription(kind="create", **values):
+    return rc("aws_pricingplanmanager_subscription", kind, address="module.edge[0].aws_pricingplanmanager_subscription.free",
+              values={"plan_family": "CloudFront", "plan_tier": "FREE"} | values)
+
+
+def site_cname(kind="create", unknown=None, **values):
+    return record(SITE_CNAME, kind, {"name": "trainer", "content": CDN} | values, unknown)
+
+
+def edge_step1():
+    def in_bucket(name, *attrs, **values):
+        change = rc("aws_s3_bucket" + name, values=values, address=f"module.edge[0].aws_s3_bucket{name}.site")
+        return not_yet_known(change, "bucket", *attrs)
+
+    # What the plan can't know about the distribution: its own names, the web ACL's ARN and the bucket's address.
+    cdn = not_yet_known(distribution("create", origin=[origins()[0], {"origin_id": "site"}]),
+                        "domain_name", "arn", "web_acl_id")
+    cdn["change"]["after_unknown"]["origin"] = [{"custom_header": [{"value": True}]}, {"domain_name": True}]
+
+    proof = record(SITE_PROOF, "create", {"name": "_fixture.trainer", "content": PROOF}, None)
+    return [
+        not_yet_known(edge_cert("create"), "arn"), cdn, subscription(),
+        not_yet_known(rc("aws_acm_certificate_validation", values={}, address="module.edge[0].aws_acm_certificate_validation.edge"),
+                      "certificate_arn"),
+        not_yet_known(proof, "name", "type", "content", "value"), not_yet_known(site_cname(), "content", "value"),
+        not_yet_known(bucket("create"), "bucket_regional_domain_name"),
+        in_bucket("_policy", "policy"), in_bucket("_public_access_block", **dict.fromkeys(FLAGS, True)),
+        in_bucket("_server_side_encryption_configuration"),
+        rc("aws_cloudfront_function", values={"name": OURS + "site-request"}, address="module.edge[0].aws_cloudfront_function.request"),
+        rc("aws_cloudfront_function", values={"name": OURS + "site-response"}, address="module.edge[0].aws_cloudfront_function.response"),
+        rc("aws_cloudfront_origin_access_control", values={"name": OURS + "site"}),
+        not_yet_known(web_acl("create"), "arn"),
+        rc("random_password", values={}, address='module.edge[0].random_password.origin["1"]'),
+        *in_place(), waiter(), validation(), cname("no-op")]
+
+
+def switched(kind="update"):
+    """The API's CNAME, moved from its API domain to CloudFront."""
+    change = cname(kind, content=CDN)
+    change["change"]["before"] = change["change"]["before"] | {"content": TARGET, "value": TARGET}
+    return change
+
+
+class Edge(Runner):
+    def run_check(self, data, *args, **kwargs):
+        code, out, err = super().run_check(data, *args, **kwargs)
+        for value in (ZONE, ZONE_ID, "arn:", CDN, API_ID):
+            self.assertNotIn(value, out + err)
+        return code, out, err
+
+    def test_step_0_replaces_the_sign_in_route(self):
+        route = "module.service.aws_apigatewayv2_route.auth"
+        new = [rc("aws_apigatewayv2_route", values={"route_key": f"POST /v1/auth/{name}"}, address=f'{route}["{name}"]')
+               for name in ("google", "logout", "nonce", "refresh")]
+        old = rc("aws_apigatewayv2_route", "delete", values={"route_key": "ANY /v1/auth/{proxy+}"}, address=route)
+        stage, code = rc("aws_apigatewayv2_stage", "update"), rc("aws_lambda_function", "update")
+        data = domain_plan(*new, old, stage, code, *in_place())
+        self.assertIn("create: 4, update: 2, delete: 1", self.passes(data, "--allow-delete", route))
+        self.refused(data, "delete needs --allow-delete")
+
+    def test_step_1_creates_everything(self):
+        out = self.passes(domain_plan(*edge_step1()), *EDGE)
+        self.assertIn("create: 15, update: 0, delete: 0, replace: 0", out)
+        self.assertIn(f"{SITE_CNAME}: content is known only after apply", out)
+        self.assertIn("aws_s3_bucket_policy.site: policy is known only after apply", out)
+        self.refused(domain_plan(*edge_step1()), "can only change with --allow-domain")
+        out = self.refused(domain_plan(*edge_step1()), "a distribution can only change with --allow-site", *ALLOW)
+        self.assertIn(f"{EDGE_CERT}: subject_alternative_names holds another name", out)
+        self.assertIn(f"{SITE_CNAME}: not the hostname's CNAME or validation record", out)
+
+    def test_step_2_updates_one_record(self):
+        rest = [distribution(), edge_cert(), *in_place(), validation()]
+        self.assertIn("create: 0, update: 1, delete: 0", self.passes(domain_plan(switched(), *rest), *ALLOW))
+        back = cname("update")
+        back["change"]["before"] = back["change"]["before"] | {"content": CDN, "value": CDN}
+        self.passes(domain_plan(back, *rest), *ALLOW)
+
+    def test_the_cname_points_only_at_our_distribution(self):
+        message = f"{CNAME}: content is not a known target of the hostname in this plan"
+        self.refused(domain_plan(switched(), *in_place()), message, *ALLOW)
+        for wrong in ({"aliases": [SITE]}, {"aliases": None}, {"domain_name": "dother.cloudfront.net"}):
+            with self.subTest(wrong=wrong):
+                self.refused(domain_plan(switched(), distribution(**wrong), *in_place()), message, *ALLOW)
+        gone = distribution("delete")
+        self.refused(domain_plan(switched(), gone, *in_place()), message, *EDGE, "--allow-delete", CDN_ADDRESS)
+
+    def test_the_site_never_points_at_the_api_domain(self):
+        self.passes(domain_plan(site_cname(), distribution(), *in_place()), *EDGE)
+        self.refused(domain_plan(site_cname(content=TARGET), distribution(), *in_place()),
+                     f"{SITE_CNAME}: content is not an expected target", *EDGE)
+        self.refused(domain_plan(site_cname(proxied=True), distribution(), *in_place()),
+                     "proxied must be known and false", *EDGE)
+
+    def test_step_3_changes_only_the_function(self):
+        self.passes(domain_plan(rc("aws_lambda_function", "update"), distribution(), edge_cert(), *in_place()))
+
+    def test_step_4_removes_the_old_domain(self):
+        alarm = "module.domain.aws_cloudwatch_metric_alarm.certificate_expiry[0]"
+        gone = [cert("delete"), waiter("delete"), domain_name("delete"), mapping("delete"),
+                rc("aws_cloudwatch_metric_alarm", "delete", values={"alarm_name": OURS + "certificate-expiry"}, address=alarm)]
+        rest = [distribution(), edge_cert(), api(), cname("no-op", content=CDN), validation()]
+        allowed = [a for c in gone for a in ("--allow-delete", c["address"])]
+        self.assertIn("create: 0, update: 0, delete: 5", self.passes(domain_plan(*gone, *rest), *ALLOW, *allowed))
+        self.refused(domain_plan(*gone, *rest), "delete needs --allow-delete", *ALLOW)
+        # The edge certificate renews through this record.
+        self.refused(domain_plan(*gone, *rest[:-1], validation("delete")), "only the hostname's CNAME record may be deleted",
+                     *ALLOW, *allowed, "--allow-delete", VALIDATION)
+
+    def test_aliases_are_exactly_the_two_names(self):
+        for aliases in ([HOST], [SITE], [HOST, SITE, OTHER], [HOST, OTHER], [HOST, HOST], [], None, HOST, [None, HOST]):
+            with self.subTest(aliases=aliases):
+                self.refused(domain_plan(distribution("update", aliases=aliases)), "aliases are not exactly", *EDGE)
+        self.passes(domain_plan(distribution("update", aliases=[HOST, SITE]), web_acl(), bucket(), api()), *EDGE)
+        self.refused(domain_plan(not_yet_known(distribution("create"), "aliases")), "aliases are not exactly", *EDGE)
+
+    def test_a_record_does_not_move_between_the_hostnames(self):
+        change = cname("update", content=CDN)
+        for old, new in ((SHORT, "trainer"), ("trainer", SHORT)):
+            with self.subTest(old=old):
+                change["change"]["before"] = change["change"]["before"] | {"name": old}
+                change["change"]["after"] = change["change"]["after"] | {"name": new}
+                self.refused(domain_plan(change, distribution()), "the record changes into another record", *EDGE)
+
+    def test_other_names_are_still_refused(self):
+        self.refused(domain_plan(edge_cert("update", subject_alternative_names=[SITE, OTHER])), "holds another name", *EDGE)
+        self.refused(domain_plan(site_cname(name="www"), distribution()), "not the hostname's CNAME", *EDGE)
+
+    def edge_refused(self, change, message, *others):
+        same = {c["address"] for c in (change, *others)}
+        rest = [c for c in edge_in_place() if c["address"] not in same]
+        self.refused(domain_plan(change, *others, *rest), message, *EDGE)
+
+    def edge_passes(self, change):
+        rest = [c for c in edge_in_place() if c["address"] != change["address"]]
+        args = EDGE if change["type"] == "aws_cloudfront_distribution" else ()
+        return self.passes(domain_plan(change, *rest), *args)
+
+    def test_undoing_step_1_removes_everything(self):
+        gone, rest = edge_step1()[:15], edge_step1()[15:]
+        for change in gone:
+            body = change["change"]
+            before = body["after"] | {
+                EDGE_CERT: {"arn": EDGE_CERT_ARN},
+                "module.edge[0].aws_acm_certificate_validation.edge": {"certificate_arn": EDGE_CERT_ARN},
+            }.get(change["address"], {})
+            if change["address"] in (SITE_CNAME, SITE_PROOF):
+                before = (site_cname() if change["address"] == SITE_CNAME else
+                          record(SITE_PROOF, "create", {"name": "_fixture.trainer", "content": PROOF}, None))["change"]["after"]
+            if change["address"].startswith("module.edge[0].aws_s3_bucket_"):
+                before = before | {"bucket": OURS + "site-1"}
+            body.update(actions=["delete"], before=before, after=None, after_unknown={})
+        allowed = [a for c in gone for a in ("--allow-delete", c["address"])]
+        self.assertIn("create: 0, update: 0, delete: 15", self.passes(domain_plan(*gone, *rest), *EDGE, *allowed))
+        message = f"{SITE_PROOF}: only the hostname's CNAME record may be deleted"
+        # Not without the flag for the site, and not while the certificate stays.
+        self.refused(domain_plan(*gone, *rest), "not the hostname's CNAME", *ALLOW, *allowed)
+        proof = next(c for c in gone if c["address"] == SITE_PROOF)
+        for others in ((), (edge_cert(),), (cert("delete"),)):
+            extra = [a for c in others if c["change"]["after"] is None for a in ("--allow-delete", c["address"])]
+            self.refused(domain_plan(proof, *others), message, *EDGE, "--allow-delete", SITE_PROOF, *extra)
+        self.refused(domain_plan(*gone, *rest), f"{SITE_PROOF}: delete needs --allow-delete", *EDGE)
+        # The API hostname's record stays, whatever goes with it.
+        kept = [c for c in rest if c["address"] != VALIDATION]
+        self.refused(domain_plan(*gone, *kept, validation("delete")),
+                     f"{VALIDATION}: only the hostname's CNAME record may be deleted", *EDGE, *allowed,
+                     "--allow-delete", VALIDATION)
+        for kind in ("replace", "forget"):
+            moved = record(SITE_PROOF, kind, {"name": "_fixture.trainer", "content": PROOF}, None)
+            others = [c for c in gone if c["address"] != SITE_PROOF]
+            self.refused(domain_plan(moved, *others, *rest), message, *EDGE, *allowed)
+
+    def test_a_distribution_keeps_no_logs(self):
+        self.edge_passes(distribution("update"))
+        for logs in ([{"bucket": MARK}], [{}], MARK):
+            self.edge_refused(distribution("update", logging_config=logs), "logging_config must be known and empty")
+        self.edge_refused(not_yet_known(distribution("update"), "logging_config"), "logging_config must be known")
+        message = "realtime_log_config_arn must be known and empty"
+        for behaviours in ({"ordered_cache_behavior": [api_behaviour(realtime_log_config_arn=MARK)]},
+                           {"default_cache_behavior": [site_behaviour(realtime_log_config_arn=MARK)]}):
+            self.edge_refused(distribution("update", **behaviours), message)
+        change = distribution("update")
+        change["change"]["after_unknown"] = {"default_cache_behavior": [{"realtime_log_config_arn": True}]}
+        self.edge_refused(change, message)
+
+    def test_a_distribution_has_our_web_acl(self):
+        for wrong in (None, "", MARK):
+            for kind in ("create", "update"):
+                self.edge_refused(distribution(kind, web_acl_id=wrong), "web_acl_id is not our web ACL")
+        self.edge_refused(not_yet_known(distribution("update"), "web_acl_id"), "web_acl_id is not known")
+        both = [not_yet_known(distribution("update"), "web_acl_id"), not_yet_known(web_acl("create"), "arn")]
+        self.passes(domain_plan(*both, bucket(), edge_cert(), *in_place()), *EDGE)
+
+    def test_a_distribution_has_only_our_origins(self):
+        message = "the origins are not exactly our API's default address and our site bucket"
+        third = origins()[0] | {"origin_id": "third", "domain_name": MARK}
+        for wrong in (origins(api_host=MARK), origins(site_host=MARK), origins(api_host=HOST), origins()[:1],
+                      origins() + [third], [origins()[0]] * 2, [], None):
+            with self.subTest(origins=wrong and len(wrong)):
+                self.edge_refused(distribution("update", origin=wrong), message)
+        change = distribution("update")
+        change["change"]["after_unknown"] = {"origin": [{}, {"domain_name": True}]}
+        self.edge_refused(change, message)
+
+    def test_replies_of_the_api_are_not_cached(self):
+        message = "a cache behaviour of the API does not use CachingDisabled"
+        for wrong in (api_behaviour(cache_policy_id=MARK), api_behaviour(cache_policy_id=None),
+                      api_behaviour(path_pattern="/v1/x", target_origin_id="site", cache_policy_id=MARK)):
+            self.edge_refused(distribution("update", ordered_cache_behavior=[wrong]), message)
+        change = distribution("update")
+        change["change"]["after_unknown"] = {"ordered_cache_behavior": [{"cache_policy_id": True}]}
+        self.edge_refused(change, message)
+        message = "the API must have exactly one cache behaviour, /v1/*"
+        for wrong in ([], [api_behaviour(target_origin_id="site")], [api_behaviour(path_pattern="/v1*")],
+                      [api_behaviour(path_pattern="/v1/x"), api_behaviour()]):
+            self.edge_refused(distribution("update", ordered_cache_behavior=wrong), message)
+        self.edge_refused(distribution("update", default_cache_behavior=[site_behaviour(target_origin_id="api")]), message)
+
+    def test_a_web_acl_keeps_no_samples(self):
+        self.edge_passes(web_acl("update"))
+        message = "sampled_requests_enabled must be false at every level"
+        sampled = [UNSAMPLED[0] | {"sampled_requests_enabled": True}]
+        for change in (web_acl("update", visibility_config=sampled), web_acl("update", visibility_config=[]),
+                       web_acl("update", rate_rule(sampled=True)), web_acl("update", rate_rule(sampled=None)),
+                       web_acl("update", rate_rule(), rate_rule(sampled=True))):
+            self.edge_refused(change, message)
+        for attr in ("rule", "visibility_config"):
+            self.edge_refused(not_yet_known(web_acl("update"), attr), "rule and visibility_config must be known")
+
+    def test_a_web_acl_limits_the_sign_in_calls(self):
+        message = "the only rule must be the blocking rate rule on exactly the sign-in calls"
+        paths = ["/v1/auth/google", "/v1/auth/nonce", "/v1/web/session"]
+        for rule in (rate_rule(paths[:2]), rate_rule([*paths, "/v1/results"]), rate_rule(method="GET"),
+                     rate_rule(action="count"), rate_rule(constraint="STARTS_WITH"), rate_rule(limit=None),
+                     rate_rule(aggregate_key_type="CONSTANT"), rate_rule(scope_down_statement=[]),
+                     rate_rule(evaluation_window_sec=60), rate_rule(limit=9), rate_rule(limit=10001),
+                     rate_rule(limit=True), rate_rule(limit=60.5), rate_rule(limit="60"),
+                     rate_rule(method_steps=["LOWERCASE"]), rate_rule(path_steps=["NONE"]),
+                     rate_rule(path_steps=["URL_DECODE"]), rate_rule(path_steps=["NORMALIZE_PATH", "URL_DECODE"]),
+                     rate_rule(path_steps=["URL_DECODE", "NORMALIZE_PATH", "LOWERCASE"])):
+            for change in everywhere(web_acl, rule):
+                self.edge_refused(change, message)
+        self.edge_refused(web_acl("update", rule=[]), message)
+        self.edge_refused(web_acl("update", rate_rule(), rate_rule()), message)
+        for limit in (10, 10000):
+            self.edge_passes(web_acl("update", rate_rule(limit=limit)))
+        for scope in ("REGIONAL", None):
+            for change in everywhere(web_acl, scope=scope):
+                self.edge_refused(change, "scope must be known and CLOUDFRONT")
+        self.edge_refused(not_yet_known(web_acl("update"), "scope"), "scope must be known and CLOUDFRONT")
+
+    def test_a_distribution_talks_only_over_https(self):
+        def refused(message, **values):
+            for change in everywhere(distribution, **values):
+                self.edge_refused(change, message)
+
+        def api_origin(**values):
+            return {"origin": [origins()[0] | values, origins()[1]]}
+
+        for wrong in (True, None):
+            refused("is_ipv6_enabled must be known and false", is_ipv6_enabled=wrong)
+        refused("there must be no origin group", origin_group=[{"origin_id": MARK}])
+        for settings in ([], [{"origin_protocol_policy": "match-viewer", "origin_ssl_protocols": ["TLSv1.2"]}],
+                         [{"origin_protocol_policy": "https-only", "origin_ssl_protocols": ["TLSv1.1", "TLSv1.2"]}],
+                         [{"origin_protocol_policy": "https-only"}]):
+            refused("the API's origin must be https-only with TLSv1.2", **api_origin(custom_origin_config=settings))
+        for header in ([], [{"name": MARK, "value": MARK}], [{"name": "X-Origin-Verify", "value": ""}]):
+            refused("the API's origin must have the origin check's header", **api_origin(custom_header=header))
+        for name, make in (("ordered_cache_behavior", api_behaviour), ("default_cache_behavior", site_behaviour)):
+            for policy in ("allow-all", None):
+                refused("viewer_protocol_policy must be", **{name: [make(viewer_protocol_policy=policy)]})
+            refused("a cache behaviour must have no Lambda function",
+                    **{name: [make(lambda_function_association=[{"lambda_arn": MARK}])]})
+        refused("there must be exactly one ordered cache behaviour",
+                ordered_cache_behavior=[api_behaviour(), site_behaviour(path_pattern="/x/*")])
+        for wrong in ([], no_caching(404, 500), no_caching(ttl=10), no_caching(ttl=None), no_caching(ttl=False)):
+            refused("error_caching_min_ttl must be 0", custom_error_response=wrong)
+        for attr, message in (("is_ipv6_enabled", "is_ipv6_enabled must be"), ("origin_group", "no origin group"),
+                              ("custom_error_response", "error_caching_min_ttl must be 0")):
+            self.edge_refused(not_yet_known(distribution("update"), attr), message)
+
+    def test_the_stage_throttles_each_sign_in_route(self):
+        message = "each sign-in route must have its own throttle"
+        for wrong in ([], throttles(keys=THROTTLED[:3]), throttles(keys=[OLD_ROUTE]), throttles(rate=101),
+                      throttles(burst=201), throttles(rate=0), throttles(rate=5.5), throttles(burst=True),
+                      throttles(rate=None), throttles() + throttles(keys=THROTTLED[:1])):
+            for change in everywhere(stage, route_settings=wrong):
+                self.refused(plan(change), message)
+        self.passes(plan(stage("update", route_settings=throttles(100, 200))))
+        self.refused(plan(not_yet_known(stage("update"), "route_settings")), message)
+        new = stage("create")
+        new["change"]["after_unknown"] = {"route_settings": [{"logging_level": True}] * 4}
+        self.passes(plan(new))
+
+    def test_the_access_log_holds_only_the_listed_fields(self):
+        source = (CHECK.parents[1] / "infra/modules/service/api.tf").read_text()
+        fields = dict(re.findall(r'^ +(\w+) += "(\$context[\w.]+)"$', source, re.M))
+        self.assertEqual(len(fields), 6)
+
+        def logs(text):
+            return {"access_log_settings": [{"destination_arn": MARK, "format": text}]}
+
+        for change in everywhere(stage, **logs(json.dumps(fields))):
+            self.passes(plan(change))
+        wrong = [fields | {"ip": "$context.identity.sourceIp"}, {k: v for k, v in fields.items() if k != "status"},
+                 fields | {"status": "$context.identity.sourceIp"}, [], None]
+        for text in [*map(json.dumps, wrong), MARK, "", None]:
+            for change in everywhere(stage, **logs(text)):
+                self.refused(plan(change), "the access log format is not exactly the field list")
+        self.refused(plan(not_yet_known(stage("update"), "access_log_settings")), "access_log_settings must be known")
+
+    def test_no_other_route_is_removed(self):
+        message = "only the old sign-in route may be removed"
+        new = [rc("aws_apigatewayv2_route", "no-op", values={"route_key": k}, address=f'r.new["{i}"]')
+               for i, k in enumerate(THROTTLED)]
+        address = "module.service.aws_apigatewayv2_route.auth"
+
+        def old(kind="delete", key=OLD_ROUTE):
+            return rc("aws_apigatewayv2_route", kind, values={"route_key": key}, address=address)
+
+        allowed = ("--allow-delete", address)
+        self.passes(plan(old(), *new), *allowed)  # a second try, once the new routes exist
+        self.refused(plan(old(), *new[:3]), message, *allowed)
+        for change in (old(key="$default"), old(key=THROTTLED[0]), old("replace"), old("forget")):
+            self.refused(plan(change, *new), message, *allowed)
+        moved = old("update", "$default")
+        self.passes(plan(moved, *new))
+        moved["change"]["after"] = {"route_key": MARK}
+        self.refused(plan(moved, *new), message)
+
+    def test_a_retry_with_only_the_pricing_plan_needs_no_flags(self):
+        data = domain_plan(subscription(), *edge_in_place())
+        self.assertIn("create: 1, update: 0, delete: 0", self.passes(data))
+        self.refused(data, "--allow-domain matches no change", *EDGE)
+
+    def test_the_bucket_stays_private(self):
+        def block(kind, **values):
+            return rc("aws_s3_bucket_public_access_block", kind, values=VALUES["aws_s3_bucket_public_access_block"] | values)
+
+        for flag in FLAGS:
+            for kind in ("create", "update"):
+                self.refused(plan(block(kind, **{flag: False})), f"{flag} must be known and true")
+            self.refused(plan(block("update", **{flag: None})), f"{flag} must be known and true")
+            self.refused(plan(not_yet_known(block("create"), flag)), f"{flag} must be known and true")
+            imported = block("no-op", **{flag: False})
+            imported["change"]["importing"] = {"id": MARK}
+            self.refused(plan(imported), f"{flag} must be known and true")
+
+    def test_the_bucket_policy_allows_only_our_distribution(self):
+        message = "the policy allows more than our CloudFront distribution, named by its ARN"
+        self.edge_passes(bucket_policy(allow(), DENY))
+        for wrong in (allow("*"), allow({"AWS": "*"}), allow({"Service": "s3.amazonaws.com"}),
+                      allow({"Service": "cloudfront.amazonaws.com", "AWS": MARK}),
+                      allow(condition={"StringLike": {"AWS:SourceArn": CDN_ARN}}),
+                      allow(condition={"StringEquals": {"AWS:SourceArn": "*"}}),
+                      allow(condition={"StringEquals": {"AWS:SourceArn": [CDN_ARN, MARK]}}),
+                      allow(condition={"StringEquals": {"AWS:SourceAccount": MARK}}), allow(Effect=MARK),
+                      allow(Action="s3:*"), allow(Action=["s3:GetObject", "s3:PutObject"]), allow(Action=[]),
+                      {"Effect": "Allow", "NotPrincipal": MARK, "Action": "*"}, MARK):
+            for kind in ("create", "update"):
+                self.edge_refused(bucket_policy(allow(), wrong, kind=kind), message)
+        for policy in ("", MARK, "[]", "{}", None):
+            change = bucket_policy()
+            change["change"]["after"]["policy"] = policy
+            self.edge_refused(change, message)
+        self.edge_refused(not_yet_known(bucket_policy(allow()), "policy"), "policy is not known")
+
+    def test_the_origin_check_is_lowered_only_with_the_flag(self):
+        flag, message = "--allow-lower-origin-lock", f"{FUNCTION_ADDRESS}: turning the origin check down or off needs"
+        plain = {"DB_NAME": MARK}
+        lowered = [(locked(), locked("log")), (locked(), locked("off")), (locked(), plain), (locked("log"), plain),
+                   (locked("log"), locked("off"))]
+        for before, after in lowered:
+            self.refused(plan(function(before, after)), message)
+            self.passes(plan(function(before, after)), flag)
+        # The flag allows one function, and only an update to a mode that works.
+        second = function(locked(), plain)
+        second["address"] = "module.service.aws_lambda_function.sweep"
+        self.refused(plan(function(locked(), plain), second), "of more than one function is turned down", flag)
+        never = f"{FUNCTION_ADDRESS}: the origin check may only be updated to a valid mode"
+        changes = [function(locked(), after) for after in (locked(MARK), locked(ORIGIN_SECRET=""),
+                                                           locked("log", ORIGIN_SECRET=""))]
+        changes += [function(locked(), {}, after_unknown=marks) for marks in (
+            {"environment": True}, {"environment": [{"variables": True}]},
+            {"environment": [{"variables": {"ORIGIN_LOCK_MODE": True}}]})]
+        changes += [function(locked(), None, "delete"), function(locked(), None, "forget"),
+                    function(locked(), plain, "replace")]
+        for change in changes:
+            removed = ("--allow-delete", FUNCTION_ADDRESS) if change["change"]["actions"] != ["update"] else ()
+            for args in ((), (flag,)):
+                self.refused(plan(change), never, *args, *removed)
+        # Raising it and changing the secrets need no flag, and a flag that nothing needs is refused.
+        raised = [(plain, locked("log")), (locked(MARK), locked()), (locked("log"), locked()), (locked("off"), plain), (locked(), locked()),
+                  (locked(), locked(ORIGIN_SECRET_ALSO_ACCEPTED=MARK + "2")),
+                  (locked(ORIGIN_SECRET_ALSO_ACCEPTED=MARK + "2"), locked(ORIGIN_SECRET=MARK + "2")),
+                  (locked(ORIGIN_SECRET_ALSO_ACCEPTED=MARK + "2"), locked())]
+        for before, after in raised:
+            self.passes(plan(function(before, after)))
+            self.refused(plan(function(before, after)), "--allow-lower-origin-lock matches no change", flag)
+        marks = {"environment": [{"variables": {"ORIGIN_SECRET": True}}]}
+        self.passes(plan(function(locked(), {"ORIGIN_LOCK_MODE": "enforce"}, after_unknown=marks)))
+
+    def test_other_updates_are_listed_by_name(self):
+        def listed(change, line):
+            self.assertIn(f"\n  {change['address']}: {line}\n", self.edge_passes(change).split("NOT CHECKED")[1])
+
+        names = {"NEW_NAME": MARK, "DB_NAME": MARK + "2", MARK + "@example.com": MARK}
+        listed(function(locked(), locked(**names)), "environment variables changed: DB_NAME, NEW_NAME, [*]")
+        listed(function(locked(), locked(), after_unknown={"environment": [{"variables": {"ORIGIN_SECRET": True}}]}),
+               "environment variables changed: ORIGIN_SECRET")
+        listed(function({}, {}, after_unknown={"environment": True}), "environment variables are known only after apply")
+        for change, attr in ((bucket_policy(allow()), "policy"), (web_acl("update"), "default_action"),
+                             (distribution("update"), "comment"),
+                             (rc("aws_cloudfront_function", "update"), "code")):
+            change["change"]["before"] = change["change"]["after"] | {attr: MARK}
+            listed(change, f"changed: {attr}")
+        self.assertNotIn("environment", self.edge_passes(function(locked(), locked())))
+
+    def test_new_and_imported_contents_are_listed_by_name(self):
+        def notes(change):
+            return self.edge_passes(change).split("NOT CHECKED")[1]
+
+        for change in everywhere(bucket_policy_of, allow())[::2]:
+            self.assertIn(": set: bucket, policy\n", notes(change))
+        for change in everywhere(web_acl)[::2]:
+            self.assertRegex(notes(change), r": set: .*\brule, scope, visibility_config\n")
+        for change in everywhere(distribution)[::2]:
+            self.assertRegex(notes(change), r": set: .*\borigin, ")
+        code = rc("aws_cloudfront_function", values={"name": OURS + "site-request", "code": MARK, "comment": ""})
+        self.assertIn(": set: code, name\n", notes(code))
+        made = function(None, locked(), "create")
+        made["change"]["after"]["source_code_hash"] = MARK
+        out = notes(made)
+        self.assertIn(": environment variables set: DB_NAME, ORIGIN_LOCK_MODE, ORIGIN_SECRET\n", out)
+        self.assertIn(": source_code_hash set\n", out)
+
+    def test_new_code_is_listed(self):
+        change = function(locked(), locked())
+        change["change"]["before"]["source_code_hash"] = MARK
+        change["change"]["after"]["source_code_hash"] = MARK + "2"
+        line = f"{FUNCTION_ADDRESS}: source_code_hash"
+        self.assertIn(f"{line} changed\n", self.passes(plan(change)))
+        change["change"]["after"]["source_code_hash"] = MARK
+        self.assertNotIn(line, self.passes(plan(change)))
+        self.assertIn(f"{line} is known only after apply\n", self.passes(plan(not_yet_known(change, "source_code_hash"))))
+
+    def test_the_plan_must_be_free(self):
+        self.passes(plan(subscription()))
+        for tier in ("PRO", "free", None, MARK):
+            with self.subTest(tier=tier):
+                self.refused(plan(subscription(plan_tier=tier)), "the pricing plan must be FREE")
+        self.refused(plan(not_yet_known(subscription(), "plan_tier")), "the pricing plan must be FREE")
+
+    def test_usage(self):
+        self.refused(domain_plan(switched(), distribution(), *in_place()), "--allow-site matches no change", *EDGE)
+        for args in (("--allow-site", SITE), (*ALLOW, "--allow-site", HOST), (*EDGE, "--allow-site", SITE)):
+            code, out, _ = self.run_check_usage(*args)
+            self.assertEqual((code, out), (2, ""))
+
+    @staticmethod
+    def run_check_usage(*args):
+        return in_process(["--project", "elastic-trainer", "--environment", "dev", *args], b"{}")
 
 
 if __name__ == "__main__":

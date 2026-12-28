@@ -64,6 +64,7 @@ variable "default_burst_limit" {
   }
 }
 
+# For each of the sign-in routes on its own.
 variable "auth_rate_limit" {
   type    = number
   default = 5
@@ -174,5 +175,30 @@ variable "db_name" {
   validation {
     condition     = var.db_name == null ? true : can(regex("^elastic_trainer_${var.environment}(_[a-z0-9_]+)?$", var.db_name))
     error_message = "db_name must be elastic_trainer_<env>, optionally followed by _ and lower-case letters, digits or _."
+  }
+}
+
+# Whether the API requires the secret header that CloudFront adds: "log" only reports requests without it.
+variable "origin_lock_mode" {
+  type     = string
+  default  = "off"
+  nullable = false
+
+  validation {
+    condition     = contains(["off", "log", "enforce"], var.origin_lock_mode)
+    error_message = "origin_lock_mode must be off, log or enforce."
+  }
+}
+
+# The secret that CloudFront sends, then during a rotation the other one to accept.
+variable "origin_secrets" {
+  type      = list(string)
+  default   = []
+  nullable  = false
+  sensitive = true
+
+  validation {
+    condition     = length(var.origin_secrets) <= 2 && (var.origin_lock_mode == "off" || length(var.origin_secrets) > 0)
+    error_message = "origin_secrets must hold 1 or 2 secrets unless origin_lock_mode is off."
   }
 }

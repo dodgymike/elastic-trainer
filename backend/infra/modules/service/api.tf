@@ -1,3 +1,12 @@
+locals {
+  auth_routes = {
+    google  = "POST /v1/auth/google"
+    logout  = "POST /v1/auth/logout"
+    nonce   = "POST /v1/auth/nonce"
+    refresh = "POST /v1/auth/refresh"
+  }
+}
+
 resource "aws_apigatewayv2_api" "main" {
   name                         = "${local.prefix}api"
   protocol_type                = "HTTP"
@@ -21,10 +30,13 @@ resource "aws_apigatewayv2_route" "default" {
   target    = "integrations/${aws_apigatewayv2_integration.api.id}"
 }
 
-# A separate route so that sign-in can be throttled on its own.
+# One exact route for each sign-in call, so that each has a throttle of its own. Anything else, such as another method
+# on these paths, takes the default route, and the function answers it with the contract's 404 or 405.
 resource "aws_apigatewayv2_route" "auth" {
+  for_each = local.auth_routes
+
   api_id    = aws_apigatewayv2_api.main.id
-  route_key = "ANY /v1/auth/{proxy+}"
+  route_key = each.value
   target    = "integrations/${aws_apigatewayv2_integration.api.id}"
 }
 
@@ -38,10 +50,14 @@ resource "aws_apigatewayv2_stage" "default" {
     throttling_burst_limit = var.default_burst_limit
   }
 
-  route_settings {
-    route_key              = aws_apigatewayv2_route.auth.route_key
-    throttling_rate_limit  = var.auth_rate_limit
-    throttling_burst_limit = var.auth_burst_limit
+  dynamic "route_settings" {
+    for_each = local.auth_routes
+
+    content {
+      route_key              = route_settings.value
+      throttling_rate_limit  = var.auth_rate_limit
+      throttling_burst_limit = var.auth_burst_limit
+    }
   }
 
   # No caller address, user agent, path, identity or error message text.
@@ -63,6 +79,7 @@ resource "aws_apigatewayv2_stage" "default" {
 
   tags = local.tags
 
+  # Settings may only name routes that exist.
   depends_on = [aws_apigatewayv2_route.auth]
 }
 

@@ -92,6 +92,9 @@ run "declared_blocks" {
         "variable \"alarm_topic_arn\" {",
         "variable \"api_id\" {",
         "variable \"custom_domain_enabled\" {",
+        "variable \"edge_dns_enabled\" {",
+        "variable \"edge_target\" {",
+        "variable \"edge_validation_option\" {",
         "variable \"environment\" {",
         "variable \"hostname\" {",
         "variable \"project\" {",
@@ -101,8 +104,11 @@ run "declared_blocks" {
       jsonencode(sort(regexall("(?m)^[ \t]*output\\b.*$", join("\n", [for f in fileset(".", "*.tf") : file(f)])))) == jsonencode(sort([
         "output \"api_mapping_id\" {",
         "output \"certificate_arn\" {",
+        "output \"cname_target\" {",
         "output \"hostname\" {",
         "output \"url\" {",
+        "output \"validation_fqdn\" {",
+        "output \"zone_id\" {",
       ]))
     )
     error_message = "A variable or output was added, removed or written unusually."
@@ -131,9 +137,9 @@ run "declared_blocks" {
   }
   assert {
     condition = var.environment == "dev" && (
-      length(regexall("(?m)^[ \t]*default[ \t]*=", join("\n", [for f in fileset(".", "*.tf") : file(f)]))) == 1
+      length(regexall("(?m)^[ \t]*default[ \t]*=", join("\n", [for f in fileset(".", "*.tf") : file(f)]))) == 4
     )
-    error_message = "Only custom_domain_enabled may have a default."
+    error_message = "Only custom_domain_enabled and the three edge variables may have a default."
   }
 }
 
@@ -167,7 +173,7 @@ run "source_safety" {
   # The waiter passes the certificate ARN through, so only the source shows which one the domain uses.
   assert {
     condition = var.environment == "dev" && (
-      length(regexall("(?m)^    certificate_arn[ \t]*=[ \t]*aws_acm_certificate_validation\\.api\\.certificate_arn[ \t]*$", regex("(?ms)^resource \"aws_apigatewayv2_domain_name\" \"api\" \\{.*?^\\}", file("main.tf")))) == 1
+      length(regexall("(?m)^    certificate_arn[ \t]*=[ \t]*aws_acm_certificate_validation\\.api\\[0\\]\\.certificate_arn[ \t]*$", regex("(?ms)^resource \"aws_apigatewayv2_domain_name\" \"api\" \\{.*?^\\}", file("main.tf")))) == 1
     )
     error_message = "The domain must take the certificate ARN from the waiter."
   }
@@ -199,7 +205,7 @@ run "source_safety" {
   assert {
     condition = var.environment == "dev" && (
       jsonencode(sort(flatten(regexall("(?m)^[ \t]*([A-Za-z0-9_-]+)", regex("(?ms)^resource \"aws_acm_certificate\" \"api\" \\{.*?^\\}", file("main.tf")))))) == jsonencode(sort([
-        "resource", "domain_name", "validation_method", "tags", "lifecycle", "create_before_destroy",
+        "resource", "count", "domain_name", "validation_method", "tags", "lifecycle", "create_before_destroy",
         "precondition", "condition", "error_message",
       ]))
     )
@@ -216,7 +222,7 @@ run "source_safety" {
   assert {
     condition = var.environment == "dev" && (
       jsonencode(sort(flatten(regexall("(?m)^[ \t]*([A-Za-z0-9_-]+)", regex("(?ms)^resource \"aws_cloudwatch_metric_alarm\" \"certificate_expiry\" \\{.*?^\\}", file("main.tf")))))) == jsonencode(sort([
-        "resource", "alarm_actions", "alarm_name", "comparison_operator", "dimensions", "evaluation_periods",
+        "resource", "count", "alarm_actions", "alarm_name", "comparison_operator", "dimensions", "evaluation_periods",
         "metric_name", "namespace", "period", "statistic", "tags", "threshold", "treat_missing_data",
       ]))
     )
@@ -225,7 +231,7 @@ run "source_safety" {
   assert {
     condition = var.environment == "dev" && (
       jsonencode(sort(flatten(regexall("(?m)^[ \t]*([A-Za-z0-9_-]+)", regex("(?ms)^resource \"aws_acm_certificate_validation\" \"api\" \\{.*?^\\}", file("main.tf")))))) == jsonencode(sort([
-        "resource", "certificate_arn", "validation_record_fqdns", "timeouts", "create",
+        "resource", "count", "certificate_arn", "validation_record_fqdns", "timeouts", "create",
       ]))
     )
     error_message = "The certificate waiter gained or lost an argument."
@@ -290,9 +296,9 @@ run "dev_certificate_without_domain" {
 
   assert {
     condition = (
-      aws_acm_certificate.api.domain_name == "api.trainer-dev.example.com" &&
-      aws_acm_certificate.api.validation_method == "DNS" &&
-      jsonencode(aws_acm_certificate.api.tags) == jsonencode({ environment = "dev", project = "elastic-trainer" })
+      aws_acm_certificate.api[0].domain_name == "api.trainer-dev.example.com" &&
+      aws_acm_certificate.api[0].validation_method == "DNS" &&
+      jsonencode(aws_acm_certificate.api[0].tags) == jsonencode({ environment = "dev", project = "elastic-trainer" })
     )
     error_message = "The certificate is wrong."
   }
@@ -312,9 +318,9 @@ run "dev_certificate_without_domain" {
 
   assert {
     condition = (
-      aws_acm_certificate_validation.api.certificate_arn == "arn:aws:acm:eu-west-1::certificate/test" &&
-      jsonencode(aws_acm_certificate_validation.api.validation_record_fqdns) == jsonencode(["validation-record.example.com"]) &&
-      aws_acm_certificate_validation.api.timeouts.create == "45m"
+      aws_acm_certificate_validation.api[0].certificate_arn == "arn:aws:acm:eu-west-1::certificate/test" &&
+      jsonencode(aws_acm_certificate_validation.api[0].validation_record_fqdns) == jsonencode(["validation-record.example.com"]) &&
+      aws_acm_certificate_validation.api[0].timeouts.create == "45m"
     )
     error_message = "The certificate waiter is wrong."
   }
@@ -339,18 +345,18 @@ run "dev_certificate_without_domain" {
 
   assert {
     condition = jsonencode({
-      alarm_name          = aws_cloudwatch_metric_alarm.certificate_expiry.alarm_name
-      namespace           = aws_cloudwatch_metric_alarm.certificate_expiry.namespace
-      metric_name         = aws_cloudwatch_metric_alarm.certificate_expiry.metric_name
-      dimensions          = aws_cloudwatch_metric_alarm.certificate_expiry.dimensions
-      statistic           = aws_cloudwatch_metric_alarm.certificate_expiry.statistic
-      period              = aws_cloudwatch_metric_alarm.certificate_expiry.period
-      evaluation_periods  = aws_cloudwatch_metric_alarm.certificate_expiry.evaluation_periods
-      comparison_operator = aws_cloudwatch_metric_alarm.certificate_expiry.comparison_operator
-      threshold           = aws_cloudwatch_metric_alarm.certificate_expiry.threshold
-      treat_missing_data  = aws_cloudwatch_metric_alarm.certificate_expiry.treat_missing_data
-      alarm_actions       = aws_cloudwatch_metric_alarm.certificate_expiry.alarm_actions
-      tags                = aws_cloudwatch_metric_alarm.certificate_expiry.tags
+      alarm_name          = aws_cloudwatch_metric_alarm.certificate_expiry[0].alarm_name
+      namespace           = aws_cloudwatch_metric_alarm.certificate_expiry[0].namespace
+      metric_name         = aws_cloudwatch_metric_alarm.certificate_expiry[0].metric_name
+      dimensions          = aws_cloudwatch_metric_alarm.certificate_expiry[0].dimensions
+      statistic           = aws_cloudwatch_metric_alarm.certificate_expiry[0].statistic
+      period              = aws_cloudwatch_metric_alarm.certificate_expiry[0].period
+      evaluation_periods  = aws_cloudwatch_metric_alarm.certificate_expiry[0].evaluation_periods
+      comparison_operator = aws_cloudwatch_metric_alarm.certificate_expiry[0].comparison_operator
+      threshold           = aws_cloudwatch_metric_alarm.certificate_expiry[0].threshold
+      treat_missing_data  = aws_cloudwatch_metric_alarm.certificate_expiry[0].treat_missing_data
+      alarm_actions       = aws_cloudwatch_metric_alarm.certificate_expiry[0].alarm_actions
+      tags                = aws_cloudwatch_metric_alarm.certificate_expiry[0].tags
       }) == jsonencode({
       alarm_name          = "elastic-trainer-dev-certificate-expiry"
       namespace           = "AWS/CertificateManager"
@@ -392,7 +398,7 @@ run "dev_custom_domain" {
       length(aws_apigatewayv2_domain_name.api[0].domain_name_configuration) == 1 &&
       aws_apigatewayv2_domain_name.api[0].domain_name_configuration[0].endpoint_type == "REGIONAL" &&
       aws_apigatewayv2_domain_name.api[0].domain_name_configuration[0].security_policy == "TLS_1_2" &&
-      aws_apigatewayv2_domain_name.api[0].domain_name_configuration[0].certificate_arn == aws_acm_certificate_validation.api.certificate_arn &&
+      aws_apigatewayv2_domain_name.api[0].domain_name_configuration[0].certificate_arn == aws_acm_certificate_validation.api[0].certificate_arn &&
       length(aws_apigatewayv2_domain_name.api[0].mutual_tls_authentication) == 0
     )
     error_message = "The domain name is wrong."
@@ -450,8 +456,8 @@ run "prod_certificate_without_domain" {
 
   assert {
     condition = (
-      aws_acm_certificate.api.domain_name == "api.trainer.example.com" &&
-      jsonencode(aws_acm_certificate.api.tags) == jsonencode({ environment = "prod", project = "elastic-trainer" }) &&
+      aws_acm_certificate.api[0].domain_name == "api.trainer.example.com" &&
+      jsonencode(aws_acm_certificate.api[0].tags) == jsonencode({ environment = "prod", project = "elastic-trainer" }) &&
       cloudflare_record.validation.name == "_3f9abc.api.trainer" &&
       cloudflare_record.validation.proxied == false
     )
@@ -469,9 +475,9 @@ run "prod_certificate_without_domain" {
 
   assert {
     condition = (
-      aws_cloudwatch_metric_alarm.certificate_expiry.alarm_name == "elastic-trainer-prod-certificate-expiry" &&
-      aws_cloudwatch_metric_alarm.certificate_expiry.treat_missing_data == "ignore" &&
-      jsonencode(aws_cloudwatch_metric_alarm.certificate_expiry.tags) == jsonencode({ environment = "prod", project = "elastic-trainer" })
+      aws_cloudwatch_metric_alarm.certificate_expiry[0].alarm_name == "elastic-trainer-prod-certificate-expiry" &&
+      aws_cloudwatch_metric_alarm.certificate_expiry[0].treat_missing_data == "ignore" &&
+      jsonencode(aws_cloudwatch_metric_alarm.certificate_expiry[0].tags) == jsonencode({ environment = "prod", project = "elastic-trainer" })
     )
     error_message = "The prod alarm is wrong."
   }
@@ -837,4 +843,103 @@ run "topic_not_sns" {
   }
 
   expect_failures = [var.alarm_topic_arn]
+}
+
+# CloudFront, after the DNS switch: the API Gateway domain is still there, and only the CNAME's target differs.
+run "edge_dns" {
+  command = plan
+
+  variables {
+    custom_domain_enabled = true
+    edge_dns_enabled      = true
+    edge_target           = "dtest.cloudfront.net"
+    edge_validation_option = {
+      resource_record_name  = "_3f9abc.api.trainer-dev.example.com."
+      resource_record_type  = "CNAME"
+      resource_record_value = "_7d1ef0.zz.acm-validations.aws."
+    }
+  }
+
+  assert {
+    condition = jsonencode([
+      cloudflare_record.api[0].zone_id, cloudflare_record.api[0].name, cloudflare_record.api[0].type,
+      cloudflare_record.api[0].content, cloudflare_record.api[0].proxied, cloudflare_record.api[0].ttl,
+    ]) == jsonencode(["zone-id", "api.trainer-dev", "CNAME", "dtest.cloudfront.net", false, 300])
+    error_message = "The API CNAME must point at CloudFront, DNS-only."
+  }
+
+  assert {
+    condition = (
+      length(aws_acm_certificate.api) == 1 && length(aws_acm_certificate_validation.api) == 1 &&
+      length(aws_cloudwatch_metric_alarm.certificate_expiry) == 1 &&
+      length(aws_apigatewayv2_domain_name.api) == 1 && length(aws_apigatewayv2_api_mapping.api) == 1
+    )
+    error_message = "The API Gateway domain and its certificate must stay until the custom domain is turned off."
+  }
+}
+
+run "edge_dns_without_custom_domain" {
+  command = plan
+
+  variables {
+    edge_dns_enabled = true
+    edge_target      = "dtest.cloudfront.net"
+    edge_validation_option = {
+      resource_record_name  = "_3f9abc.api.trainer-dev.example.com."
+      resource_record_type  = "CNAME"
+      resource_record_value = "_7d1ef0.zz.acm-validations.aws."
+    }
+  }
+
+  assert {
+    condition = (
+      length(aws_acm_certificate.api) == 0 && length(aws_acm_certificate_validation.api) == 0 &&
+      length(aws_cloudwatch_metric_alarm.certificate_expiry) == 0 &&
+      length(aws_apigatewayv2_domain_name.api) == 0 && length(aws_apigatewayv2_api_mapping.api) == 0 &&
+      output.certificate_arn == null && output.api_mapping_id == null
+    )
+    error_message = "The regional certificate, its alarm and the API Gateway domain must go."
+  }
+
+  # The same as in dev_certificate_without_domain: the edge certificate renews through this record.
+  assert {
+    condition = jsonencode([
+      cloudflare_record.validation.zone_id, cloudflare_record.validation.name, cloudflare_record.validation.type,
+      cloudflare_record.validation.content, cloudflare_record.validation.proxied, cloudflare_record.validation.ttl,
+    ]) == jsonencode(["zone-id", "_3f9abc.api.trainer-dev", "CNAME", "_7d1ef0.zz.acm-validations.aws", false, 300])
+    error_message = "The validation record must stay as it was."
+  }
+
+  assert {
+    condition     = cloudflare_record.api[0].content == "dtest.cloudfront.net" && cloudflare_record.api[0].proxied == false
+    error_message = "The API CNAME must stay on CloudFront."
+  }
+}
+
+run "edge_dns_without_its_inputs" {
+  command = plan
+
+  variables {
+    custom_domain_enabled = true
+    edge_dns_enabled      = true
+  }
+
+  expect_failures = [var.edge_target, var.edge_validation_option]
+}
+
+run "edge_target_elsewhere" {
+  command = plan
+
+  variables {
+    custom_domain_enabled = true
+    edge_dns_enabled      = true
+    edge_target           = "dtest.cloudfront.net.evil.test"
+    edge_validation_option = {
+      resource_record_name  = "_3f9abc.api.trainer-dev.example.com."
+      resource_record_type  = "CNAME"
+      resource_record_value = "_7d1ef0.zz.acm-validations.aws."
+    }
+  }
+
+  expect_failures = [var.edge_target]
 }

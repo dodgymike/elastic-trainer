@@ -17,6 +17,8 @@ import (
 
 	"github.com/dodgymike/elastic-trainer/backend/internal/app"
 	"github.com/dodgymike/elastic-trainer/backend/internal/auth"
+	"github.com/dodgymike/elastic-trainer/backend/internal/httpapi"
+	"github.com/dodgymike/elastic-trainer/backend/internal/originlock"
 	"github.com/dodgymike/elastic-trainer/backend/internal/pgstore"
 	"github.com/dodgymike/elastic-trainer/backend/internal/pgstore/dataapi"
 )
@@ -59,11 +61,19 @@ func readSettings(getenv func(string) string) (settings, error) {
 
 // setup builds the service. Its errors, and configure's, have fixed or already safe text.
 func setup(ctx context.Context, getenv func(string) string, log *slog.Logger) (http.Handler, error) {
+	lock, err := originlock.FromEnv(getenv)
+	if err != nil {
+		return nil, err
+	}
 	c, err := configure(ctx, getenv, log)
 	if err != nil {
 		return nil, err
 	}
-	return app.New(c)
+	h, err := app.New(c)
+	if err != nil {
+		return nil, err
+	}
+	return lock.Wrap(h, log, httpapi.RequestID), nil
 }
 
 // configure reads the settings and builds the clients and keys.

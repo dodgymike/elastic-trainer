@@ -80,3 +80,35 @@ variable "custom_domain_enabled" {
   default  = false
   nullable = false
 }
+
+# Points the hostname at CloudFront (modules/edge) instead of the API Gateway domain.
+variable "edge_dns_enabled" {
+  type     = bool
+  default  = false
+  nullable = false
+}
+
+variable "edge_target" {
+  type    = string
+  default = null
+
+  validation {
+    condition     = !var.edge_dns_enabled || can(regex("^[a-z0-9]+\\.cloudfront\\.net$", var.edge_target))
+    error_message = "edge_target must be a cloudfront.net name when edge_dns_enabled is true."
+  }
+}
+
+# The edge certificate's validation record for the same hostname.
+variable "edge_validation_option" {
+  type = object({
+    resource_record_name  = string
+    resource_record_type  = string
+    resource_record_value = string
+  })
+  default = null
+
+  validation {
+    condition     = !var.edge_dns_enabled || var.edge_validation_option != null
+    error_message = "edge_validation_option is required when edge_dns_enabled is true."
+  }
+}

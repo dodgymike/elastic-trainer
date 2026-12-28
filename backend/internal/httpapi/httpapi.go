@@ -77,6 +77,12 @@ func WithRequestID(ctx context.Context, id string) context.Context {
 	return context.WithValue(ctx, requestIDKey{}, id)
 }
 
+// RequestID returns the id given to WithRequestID, or "".
+func RequestID(r *http.Request) string {
+	id, _ := r.Context().Value(requestIDKey{}).(string)
+	return id
+}
+
 type api struct {
 	log          *slog.Logger
 	services     Services
@@ -107,7 +113,7 @@ func health(*http.Request) (response, error) {
 
 func (a *api) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
-	id, _ := r.Context().Value(requestIDKey{}).(string)
+	id := RequestID(r)
 	if id == "" {
 		id = rand.Text()
 		r = r.WithContext(WithRequestID(r.Context(), id))

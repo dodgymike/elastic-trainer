@@ -30,6 +30,15 @@ output "mac_key_id" {
   value = aws_kms_key.mac.key_id
 }
 
+# For the tests of envs/dev: what the API function is told about the origin lock, the secret CloudFront sends first.
+output "origin_lock" {
+  value = [
+    for name in ["ORIGIN_LOCK_MODE", "ORIGIN_SECRET", "ORIGIN_SECRET_ALSO_ACCEPTED"] :
+    lookup(aws_lambda_function.api.environment[0].variables, name, null)
+  ]
+  sensitive = true
+}
+
 # For modules/domain. Never output it from an envs/ root: it holds the account id.
 output "alarm_topic_arn" {
   value = aws_sns_topic.alarms.arn

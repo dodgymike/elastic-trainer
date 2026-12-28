@@ -17,6 +17,13 @@ locals {
     environment = var.environment
   }
 
+  # Nothing at all while off, so that turning CloudFront on doesn't touch the function.
+  # The number of secrets is not a secret, and hiding it would hide every other setting in a plan.
+  origin_lock_environment = var.origin_lock_mode == "off" ? {} : merge(
+    { ORIGIN_LOCK_MODE = var.origin_lock_mode, ORIGIN_SECRET = var.origin_secrets[0] },
+    nonsensitive(length(var.origin_secrets)) > 1 ? { ORIGIN_SECRET_ALSO_ACCEPTED = var.origin_secrets[1] } : {},
+  )
+
   account_id = data.aws_caller_identity.current.account_id
   region     = data.aws_region.current.region
 }

@@ -3,7 +3,7 @@ mock_provider "aws" {
 
   override_resource {
     target = module.service.aws_apigatewayv2_api.main
-    values = { id = "api-id", api_endpoint = "https://endpoint.example.com", execution_arn = "arn:aws:execute-api:eu-west-1::api-id" }
+    values = { id = "api-id", api_endpoint = "https://apitest.execute-api.eu-west-1.amazonaws.com", execution_arn = "arn:aws:execute-api:eu-west-1::api-id" }
   }
   override_resource {
     target = module.service.aws_apigatewayv2_stage.default
@@ -67,6 +67,8 @@ mock_provider "cloudflare" {
   override_during = plan
 }
 
+mock_provider "random" {}
+
 variables {
   # Built, not written out: the repo must hold nothing that looks like an account id.
   aws_account_id   = format("%012d", 0)
@@ -93,7 +95,7 @@ run "dev_environment_and_outputs" {
       }) == jsonencode({
       api_id              = "api-id"
       stage_id            = "$default"
-      api_endpoint        = "https://endpoint.example.com"
+      api_endpoint        = "https://apitest.execute-api.eu-west-1.amazonaws.com"
       db_name             = "elastic_trainer_dev"
       api_function_name   = "elastic-trainer-dev-api"
       sweep_function_name = "elastic-trainer-dev-sweep"
@@ -118,7 +120,7 @@ run "dev_environment_and_outputs" {
     condition = var.aws_account_id != "" && jsonencode({ for m in regexall("(?m)^  (\\w+)\\s*=\\s*var\\.(\\w+)\\s*$", regex("(?ms)^module \"service\" \\{.*?^\\}", file("main.tf"))) : m[0] => m[1] }) == jsonencode({
       for n in [
         "access_logs_enabled", "alarm_email", "api_reserved_concurrency", "api_zip_path", "db_cluster_arn", "db_name",
-        "disable_execute_api_endpoint", "google_client_id", "sweep_reserved_concurrency", "sweep_zip_path",
+        "disable_execute_api_endpoint", "google_client_id", "origin_lock_mode", "sweep_reserved_concurrency", "sweep_zip_path",
       ] : n => n
     })
     error_message = "A variable is not passed to the module under its own name."
@@ -128,19 +130,25 @@ run "dev_environment_and_outputs" {
     condition = var.aws_account_id != "" && (
       length(regexall("(?m)^\\s*provider\\s+\"", join("\n", [for f in fileset(".", "*.tf") : file(f)]))) == 2 &&
       length(regexall("(?m)^provider \"cloudflare\" \\{\\}$", file("main.tf"))) == 1 &&
-      length(regexall("(?m)^\\s*module\\s+\"", join("\n", [for f in fileset(".", "*.tf") : file(f)]))) == 2 &&
+      length(regexall("(?m)^\\s*module\\s+\"", join("\n", [for f in fileset(".", "*.tf") : file(f)]))) == 3 &&
       length(fileset(".", "*.tf.json")) == 0
     )
-    error_message = "The environment must have two providers (Cloudflare empty), two modules and no JSON config."
+    error_message = "The environment must have two providers (Cloudflare empty), three modules and no JSON config."
   }
 
   assert {
     condition = var.aws_account_id != "" && (
       sort([for m in regexall("(?m)^\\s*output\\s+\"([^\"]+)\"", join("\n", [for f in fileset(".", "*.tf") : file(f)])) : m[0]]) == sort([
-        "api_endpoint", "api_function_name", "api_id", "db_name", "mac_key_id", "signing_key_id", "stage_id", "sweep_function_name",
+        "api_endpoint", "api_function_name", "api_id", "db_name", "edge_domain_name", "mac_key_id", "signing_key_id", "stage_id", "sweep_function_name",
       ])
     )
     error_message = "An output was added or removed."
+  }
+
+  # Nor may the origin secrets.
+  assert {
+    condition     = var.aws_account_id != "" && length(regexall("origin_secret", file("outputs.tf"))) == 0
+    error_message = "The environment must not output an origin secret."
   }
 
   # The topic ARN holds the account id, so no output here may carry it, under any name.
@@ -171,16 +179,19 @@ run "domain_module_inputs" {
   }
 
   assert {
-    condition = var.aws_account_id != "" && jsonencode({ for m in regexall("(?m)^  (\\w+)\\s*=\\s*(\\S+)\\s*$", regex("(?ms)^module \"domain\" \\{.*?^\\}", file("main.tf"))) : m[0] => trim(m[1], "\"") }) == jsonencode({
-      alarm_topic_arn       = "module.service.alarm_topic_arn"
-      api_id                = "module.service.api_id"
-      custom_domain_enabled = "var.custom_domain_enabled"
-      environment           = "dev"
-      hostname              = "api.trainer-dev.elasticninja.com"
-      project               = "elastic-trainer"
-      source                = "../../modules/domain"
-      stage_name            = "module.service.stage_id"
-      zone_name             = "elasticninja.com"
+    condition = var.aws_account_id != "" && jsonencode({ for m in regexall("(?m)^  (\\w+)\\s*=\\s*(\\S.*?)\\s*$", regex("(?ms)^module \"domain\" \\{.*?^\\}", file("main.tf"))) : m[0] => trim(m[1], "\"") }) == jsonencode({
+      alarm_topic_arn        = "module.service.alarm_topic_arn"
+      api_id                 = "module.service.api_id"
+      custom_domain_enabled  = "var.custom_domain_enabled"
+      edge_dns_enabled       = "var.edge_api_dns_enabled"
+      edge_target            = "var.edge_enabled ? module.edge[0].distribution_domain_name : null"
+      edge_validation_option = "var.edge_enabled ? module.edge[0].api_validation_option : null"
+      environment            = "dev"
+      hostname               = "api.trainer-dev.elasticninja.com"
+      project                = "elastic-trainer"
+      source                 = "../../modules/domain"
+      stage_name             = "module.service.stage_id"
+      zone_name              = "elasticninja.com"
     })
     error_message = "The domain module's inputs are wrong."
   }
@@ -324,4 +335,77 @@ run "concurrency_not_whole" {
   }
 
   expect_failures = [var.api_reserved_concurrency, var.sweep_reserved_concurrency]
+}
+
+# The steps themselves are in edge_steps.tftest.hcl.
+run "edge_is_off_by_default" {
+  command = plan
+
+  assert {
+    condition = (
+      length(module.edge) == 0 && output.edge_domain_name == null && !var.edge_enabled && !var.edge_api_dns_enabled &&
+      var.origin_lock_mode == "off" && module.domain.certificate_arn == "arn:aws:acm:eu-west-1::certificate/test"
+    )
+    error_message = "CloudFront must be off by default."
+  }
+
+  assert {
+    condition = var.aws_account_id != "" && jsonencode({ for m in regexall("(?m)^  (\\w+)\\s*=\\s*(\\S.*?)\\s*$", regex("(?ms)^module \"edge\" \\{.*?^\\}", file("main.tf"))) : m[0] => trim(m[1], "\"") }) == jsonencode(merge({ for n in ["origin_secret_also_accepted", "origin_secret_version"] : n => "var.${n}" }, {
+      api_endpoint        = "module.service.api_endpoint"
+      api_hostname        = "api.trainer-dev.elasticninja.com"
+      api_validation_fqdn = "module.domain.validation_fqdn"
+      count               = "var.edge_enabled ? 1 : 0"
+      environment         = "dev"
+      project             = "elastic-trainer"
+      sign_in_limit       = "var.edge_sign_in_limit"
+      site_hostname       = "trainer.elasticninja.com"
+      source              = "../../modules/edge"
+      zone_id             = "module.domain.zone_id"
+      zone_name           = "elasticninja.com"
+    }))
+    error_message = "The edge module's inputs are wrong."
+  }
+}
+
+run "edge_needs_the_default_address" {
+  command = plan
+
+  variables {
+    edge_enabled                 = true
+    disable_execute_api_endpoint = true
+  }
+
+  expect_failures = [var.edge_enabled]
+}
+
+run "edge_dns_needs_cloudfront" {
+  command = plan
+
+  variables {
+    edge_api_dns_enabled = true
+  }
+
+  expect_failures = [var.edge_api_dns_enabled]
+}
+
+run "lock_needs_cloudfront" {
+  command = plan
+
+  variables {
+    origin_lock_mode = "log"
+  }
+
+  expect_failures = [var.origin_lock_mode]
+}
+
+run "enforce_needs_the_dns_switch" {
+  command = plan
+
+  variables {
+    custom_domain_enabled = true
+    edge_enabled          = true
+    origin_lock_mode      = "enforce"
+  }
+
+  expect_failures = [var.origin_lock_mode]
 }

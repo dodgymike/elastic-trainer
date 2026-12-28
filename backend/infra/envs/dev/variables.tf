@@ -84,3 +84,61 @@ variable "db_name" {
   type    = string
   default = null
 }
+
+# CloudFront and AWS WAF in front of the API. The four steps are in ../../README.md, "Putting CloudFront in front".
+variable "edge_enabled" {
+  type     = bool
+  default  = false
+  nullable = false
+
+  validation {
+    condition     = !(var.edge_enabled && var.disable_execute_api_endpoint)
+    error_message = "CloudFront reaches the API at its default address, so disable_execute_api_endpoint must be false."
+  }
+}
+
+variable "edge_sign_in_limit" {
+  type     = number
+  default  = 60
+  nullable = false
+}
+
+variable "edge_api_dns_enabled" {
+  type     = bool
+  default  = false
+  nullable = false
+
+  validation {
+    condition     = !var.edge_api_dns_enabled || var.edge_enabled
+    error_message = "edge_api_dns_enabled needs edge_enabled."
+  }
+}
+
+variable "origin_lock_mode" {
+  type     = string
+  default  = "off"
+  nullable = false
+
+  validation {
+    condition     = var.origin_lock_mode == "off" || var.edge_enabled
+    error_message = "origin_lock_mode needs edge_enabled."
+  }
+
+  # Otherwise the API would refuse every request to its own hostname.
+  validation {
+    condition     = var.origin_lock_mode != "enforce" || var.edge_api_dns_enabled
+    error_message = "origin_lock_mode can be enforce only with edge_api_dns_enabled."
+  }
+}
+
+# Both change only in a rotation (see ../../README.md).
+variable "origin_secret_version" {
+  type     = number
+  default  = 1
+  nullable = false
+}
+
+variable "origin_secret_also_accepted" {
+  type    = number
+  default = null
+}
