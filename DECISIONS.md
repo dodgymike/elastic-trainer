@@ -1084,3 +1084,13 @@ Numbered, dated, append-only.
   - Nothing is kept in browser storage; a test checks the source and a fresh build.
   - Why: the site must stay responsive and honest against a wrong or hostile reply, and never show partly trusted
     data as complete.
+
+- **D55 (2026-12-28) Website Progress view rules (ET-88).** Builds on D48 (streak) and D51 (names).
+  - Tiles count training only; after-run sessions show as one line, "Also N after-run sessions this week", hidden at 0.
+  - The last session is named from its day (per-item group id `day{index}.item{n}`); its duration is wall time
+    (finished minus started), while the tiles use active seconds.
+  - With no names (a generic-label build) the view shows "N days done" and no map, from the most recently updated
+    progress entry; with names, only the matching programme's days count.
+  - Dates use the browser's locale, with the year only when it is not this year.
+  - The e2e preview page with invented fixtures is built only in the e2e mode; a build test checks it is absent from
+    `dist/`. The site must not be deployed until the view is wired to real data (ET-88 part 2).
