@@ -1015,6 +1015,11 @@ Numbered, dated, append-only.
     clear done while signed out, dropped by sign-out, refused with 400 or skipped by the 10 s pre-wipe timeout never
     reaches the server; seen times belong to the phone, so a second account's backfill carries the first account's
     tick times.
+  - Owner answers on the ET-78 gaps (2026-12-28): (1) a clear refused with 400 is re-stamped with a time the server
+    accepts and retried, not dropped (to build before ET-80); (2) backfill keeps each day's real seen time, including
+    times from before the agreement, which the approved notice covers; (3) a pending clear dropped at sign-out is
+    accepted; (4) a clear record per built-in programme at Delete all progress is accepted; (5) seen times belonging
+    to the phone, not the account, is accepted. README and help text must say (4) and (5) when ET-80 turns this on.
 
 - **D47 (2026-12-28) The website scaffold (`web/`).**
   - Carries out D45's website: the scaffold only. The site is built to static files; hosting is owned by the backend session (D45).
