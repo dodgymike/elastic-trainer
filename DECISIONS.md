@@ -956,3 +956,23 @@ Numbered, dated, append-only.
     cues or pain copy). First agreement to upload days done sends the days already done. "Delete all progress"
     also clears the server's days-done record (uploaded results stay until the online account is deleted).
     "Streak" means weeks in a row with at least one session.
+
+- **D46 (2026-12-28) Uploading which programme days are done (ET-75).** Carries out D45's choice to upload days done.
+  - What is sent: one whole-state snapshot per programme, `{ programmeId, daysDone, updatedAtEpochMs }`, where
+    `daysDone` is the list of day indexes in `ProgressState.done`. Sent with `PUT /v1/progress/{programmeId}`
+    (contract v0.3, being agreed with the backend session as ET-74); each PUT replaces the server's record for that
+    programme, so only the newest snapshot matters. `programmeId` goes through the same id swap as results (D28,
+    `UploadIds`), so an imported plan never sends its author's ids.
+  - What stays on the phone: every other `ProgressState` property: `ticks`, `startDate`, `weights`, `tests`, `own`,
+    `custom` and `pain`.
+  - Consent: the same "Upload my results" switch plus a new per-account agreement, kept with the switch in
+    `UploadSettings` (like D42/D44's after-run re-ask). Nothing is sent until the one-time notice is answered. The
+    notice wording needs the owner's approval before ET-80 turns it on; until then `UploadFeatures.SEND_DAYS_DONE`
+    is false and nothing about days done is queued or sent.
+  - Owner's answers (D45 follow-up): the first agreement sends the days already done. "Delete all progress" sends an
+    empty `daysDone`, so the server's record clears (uploaded results stay until the online account is deleted).
+    Sign-out drops unsent snapshots, since they are state and not history, and the next sign-in with the agreement
+    given resends the current days done. `account_gone` purges them and stops, as for results.
+  - Server side (backend tasks): stored per account and programme; included in account deletion, the inactive-account
+    sweep and the re-delete after a backup restore.
+  - Keep-list: adding these fields to `ResultExport`'s upload keep-list and its tests is ET-76.
