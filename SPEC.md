@@ -302,6 +302,8 @@
 - [x] ET-76 · Upload: keep-list for days done — P2
   PROGRESS_UPLOAD_FIELDS and ProgressExport with keep-list tests and id swap. Depends on ET-75.
   _Proof: (cd android && ./gradlew testDebugUnitTest)_
+- [ ] ET-94 · Web: sign-in follow-ups — P3
+  From the ET-87 gates: merge auth/session.ts and the ET-83 client's error classifiers (401 and Retry-After differ); hide 'Try again' and clear the old notice once Google's button is ready; one-row desktop header at 720 px and up plus a web-01-signedin-1280 screenshot; sign-in card notes order and secondary style; record the Google button's 200 px minimum and add a 320 px signed-out check; tab bar order and 200% zoom wrapping; contract section 6 'No per-IP limit in v1' to change once BE-14 is live, and name POST /v1/web/session under the code-less 403 limit; one screenshot env var; extend no-storage test to src/auth; path-scope the api-client e2e console allowances; cover the nonce renew timer and GIS load timeout with page.clock. Two copy suggestions need the owner's OK: 'Checking whether you're signed in…' and 'Couldn't sign out. Try again.'
 - [~] ET-93 · Upload: re-stamp and retry a days-done clear the server refuses — P2, in progress
   Owner decision 2026-12-28 (D46): when POST /v1/progress/{id}/clear gets 400 (usually clearedAtEpochMs more than 24 h ahead of the server), the app re-stamps the clear with a time the server accepts (for example the reply's Date header, else the last accepted server time) and retries with backoff, instead of dropping it. Must not loop forever on a 400 for another reason. Before ET-80. Behind SEND_DAYS_DONE.
 - [ ] ET-89 · Web: History view — P2
@@ -309,8 +311,9 @@
 - [x] ET-92 · Account: say 'too many sign-in attempts' on an edge 403 — P2
   A 403 without the backend's JSON error body from /v1/auth/nonce or /v1/auth/google (the planned per-address sign-in limit at CloudFront) shows 'Too many sign-in attempts. Try again in a few minutes.' and keeps everything; the backend's own JSON 403s keep their meaning. Wording needs owner approval. Agreed with the backend session in bus 4414/4415.
   _Proof: (cd android && ./gradlew testDebugUnitTest)_
-- [~] ET-87 · Web: sign-in view with Google Identity Services — P2, in progress
+- [x] ET-87 · Web: sign-in view with Google Identity Services — P2
   Sign-in view using Google Identity Services. Depends on ET-82, ET-83.
+  _Proof: (cd web && npm ci && npm test && npm run e2e)_
 - [x] ET-79 · UI: days-done notice and switch text — P2
   One-time notice and switch help text, wording pending owner approval. Depends on ET-77.
   _Proof: (cd android && ./gradlew testDebugUnitTest)_
