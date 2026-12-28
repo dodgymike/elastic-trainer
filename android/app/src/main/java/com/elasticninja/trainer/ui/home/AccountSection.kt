@@ -103,6 +103,7 @@ private fun AccountSectionBody(host: SettingsHost, controller: AccountController
         busy = stringResource(R.string.account_busy),
         ended = stringResource(R.string.account_session_ended),
         failed = stringResource(R.string.account_failed),
+        signInLimited = stringResource(R.string.account_sign_in_limited),
     )
     // Idempotent; the app also loads it at start, but a screen opened another way must not wait forever.
     LaunchedEffect(session) { session.load() }
@@ -294,6 +295,7 @@ private fun ProgressButton(label: Int, busyLabel: Int, busy: Boolean, enabled: B
 internal class AccountMessages(
     val signedIn: String, val signedOut: String, val deleted: String, val noGoogle: String,
     val offline: String, val waking: String, val busy: String, val ended: String, val failed: String,
+    val signInLimited: String,
 ) {
     fun of(action: AccountAction, outcome: AccountOutcome): String? = when (outcome) {
         AccountOutcome.Done -> when (action) {
@@ -309,6 +311,7 @@ internal class AccountMessages(
         is AccountOutcome.ServerWaking -> waking
         AccountOutcome.SessionEnded -> ended
         is AccountOutcome.Failed -> failed
+        AccountOutcome.SignInLimited -> signInLimited
     }
 }
 

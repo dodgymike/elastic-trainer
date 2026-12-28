@@ -34,6 +34,8 @@
     <string name="account_waking">The server is waking up. Try again in a moment.</string>
     <string name="account_busy">Too many tries. Wait a few minutes, then try again.</string>
     <string name="account_session_ended">You\'ve been signed out. Sign in again to manage your account.</string>
+    <!-- Owner-approved 2026-12-28 (ET-92, D53). -->
+    <string name="account_sign_in_limited">Too many sign-in tries from this network. Wait a few minutes, then try again.</string>
     <string name="account_failed">That didn\'t work. Try again later.</string>
     <!-- "Upload my results" (ET-64, D34): what goes is ResultExport.UPLOAD_FIELDS and EXERCISE_UPLOAD_FIELDS. -->
     <string name="upload_switch">Upload my results</string>

@@ -29,6 +29,9 @@ Google ID token and then issues its own tokens.
    OAuth client ID and `setNonce(nonce)`.
 3. `POST /v1/auth/google { "idToken" }` → `{ "accessToken", "accessTokenExpiresIn", "refreshToken", "userId" }`.
    If this reply is lost, the app gets a new nonce and signs in again.
+   Sign-in limit: a 403 from `/v1/auth/nonce` or `/v1/auth/google` with no JSON `error` field (empty, `{}`, `{"message":..}`,
+   `{"error":null}`, or HTML) is the planned CDN per-address limit; the app shows "Too many sign-in tries from this network" and saves nothing. This relies
+   on that limit being the only non-JSON 403 on these two routes, so any other CDN block rule would show the same message.
 4. The backend verifies the ID token with Google's official library: signature (Google's JWKS),
    `iss`, `aud` = the Web client ID, `exp`, and the nonce. It finds or creates the user by Google `sub`.
 5. Every API call sends `Authorization: Bearer <accessToken>` (short-lived, about 15 minutes).

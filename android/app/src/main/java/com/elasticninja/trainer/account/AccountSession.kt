@@ -31,6 +31,8 @@ sealed interface AccountOutcome {
     /** The backend refused the session, so the phone is signed out now. */
     data object SessionEnded : AccountOutcome
     data class Failed(val status: Int?) : AccountOutcome
+    /** Sign-in only: the CDN's per-address limit (a 403 that is not the backend's JSON error). Nothing was saved. */
+    data object SignInLimited : AccountOutcome
 }
 
 /** Thrown by the ID-token source. */
@@ -89,7 +91,7 @@ class AccountSession(
         if (_state.value is AccountState.SignedIn) return AccountOutcome.Done
         val nonce = when (val n = api.nonce()) {
             is ApiResult.Ok -> n.value.nonce
-            else -> return outcome(n)
+            else -> return signInOutcome(n)
         }
         val idToken = try {
             idTokens(nonce)
@@ -104,7 +106,7 @@ class AccountSession(
             if (_state.value is AccountState.SignedIn) return@withLock AccountOutcome.Done
             val pair = when (val r = api.google(idToken)) {
                 is ApiResult.Ok -> r.value
-                else -> return@withLock outcome(r)
+                else -> return@withLock signInOutcome(r)
             }
             withContext(NonCancellable) {
                 val saved = StoredAccount(pair.userId!!, pair.refreshToken)
@@ -302,6 +304,10 @@ class AccountSession(
         }
         is TokenResult.Token -> error("not a failure")
     }
+
+    /** A 403 without the contract's `error` field is the CDN's plain block, not the backend. */
+    private fun signInOutcome(r: ApiResult<*>): AccountOutcome =
+        if (r is ApiResult.Failed && r.status == 403 && r.error == null) AccountOutcome.SignInLimited else outcome(r)
 
     private fun outcome(r: ApiResult<*>): AccountOutcome = when (r) {
         is ApiResult.Ok -> AccountOutcome.Done

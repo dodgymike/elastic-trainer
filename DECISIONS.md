@@ -1052,3 +1052,10 @@ Numbered, dated, append-only.
   "Your data is stored in Ireland. Amazon's network passes your requests on and may handle them briefly in other
   countries. It also uses your internet address briefly to limit repeated sign-in attempts. We don't store it."
   The app wording ships before the dev API moves behind CloudFront (agreed with the backend session, bus 4447).
+- **D53 (2026-12-28) A sign-in 403 without the contract's `error` code is the CDN sign-in limit (ET-92).** On
+  `POST /v1/auth/nonce` and `POST /v1/auth/google`, a 403 whose body has no JSON `error` code (empty, `{}`,
+  `{"message":..}`, `{"error":null}`, HTML) maps to `AccountOutcome.SignInLimited`, shown with the owner-approved text
+  "Too many sign-in tries from this network. Wait a few minutes, then try again." (the limit is per internet address,
+  so shared Wi-Fi can trip it on a first try). Nothing is saved and no logout is sent. JSON 403s with a code, all other
+  statuses, and refresh, logout, delete and upload keep their meaning. Cost: any other CDN rule returning a non-JSON
+  403 on these two routes shows the same message. The website shows the same text (ET-83's `too_many_attempts`).
