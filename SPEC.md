@@ -304,8 +304,9 @@
   _Proof: (cd android && ./gradlew testDebugUnitTest)_
 - [ ] ET-94 · Web: sign-in follow-ups — P3
   From the ET-87 gates: merge auth/session.ts and the ET-83 client's error classifiers (401 and Retry-After differ); hide 'Try again' and clear the old notice once Google's button is ready; one-row desktop header at 720 px and up plus a web-01-signedin-1280 screenshot; sign-in card notes order and secondary style; record the Google button's 200 px minimum and add a 320 px signed-out check; tab bar order and 200% zoom wrapping; contract section 6 'No per-IP limit in v1' to change once BE-14 is live, and name POST /v1/web/session under the code-less 403 limit; one screenshot env var; extend no-storage test to src/auth; path-scope the api-client e2e console allowances; cover the nonce renew timer and GIS load timeout with page.clock. Two copy suggestions need the owner's OK: 'Checking whether you're signed in…' and 'Couldn't sign out. Try again.'
-- [~] ET-93 · Upload: re-stamp and retry a days-done clear the server refuses — P2, in progress
+- [x] ET-93 · Upload: re-stamp and retry a days-done clear the server refuses — P2
   Owner decision 2026-12-28 (D46): when POST /v1/progress/{id}/clear gets 400 (usually clearedAtEpochMs more than 24 h ahead of the server), the app re-stamps the clear with a time the server accepts (for example the reply's Date header, else the last accepted server time) and retries with backoff, instead of dropping it. Must not loop forever on a 400 for another reason. Before ET-80. Behind SEND_DAYS_DONE.
+  _Proof: (cd android && ./gradlew testDebugUnitTest)_
 - [ ] ET-89 · Web: History view — P2
   History view. Depends on ET-88.
 - [x] ET-92 · Account: say 'too many sign-in attempts' on an edge 403 — P2
