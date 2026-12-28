@@ -1009,17 +1009,36 @@ Numbered, dated, append-only.
     agreement or sign-in time only when none is stored, and never a clear. "Delete all progress" while signed in
     always queues a clear for each day-based programme and each programme sent before, whatever the switch (owner
     decision); the path id is looked up before the id table is wiped, and it is retried until it goes through, the
-    account is gone or the user signs out. Replies: 400 dropped with a logged code only, 401 refresh once,
-    `account_gone` purges, 429/503 honour `Retry-After` (24 h cap), 403 `too_many_programmes` drops only that
-    programme's pending items, other 4xx a 1 h floor. Accepted gaps, to be confirmed by the owner before ET-80: a
-    clear done while signed out, dropped by sign-out, refused with 400 or skipped by the 10 s pre-wipe timeout never
-    reaches the server; seen times belong to the phone, so a second account's backfill carries the first account's
-    tick times.
+    account is gone or the user signs out. Replies: 400 to a changes request dropped with a logged code only (a 400 to
+    a clear is re-stamped and retried, see ET-93 below), 401 refresh once, `account_gone` purges, 429/503 honour
+    `Retry-After` (24 h cap), 403 `too_many_programmes` drops only that programme's pending items, other 4xx a 1 h
+    floor. Accepted gaps, to be confirmed by the owner before ET-80: a clear done while signed out, dropped by sign-out
+    or skipped by the 10 s pre-wipe timeout never reaches the server; seen times belong to the phone, so a second
+    account's backfill carries the first account's tick times.
   - Owner answers on the ET-78 gaps (2026-12-28): (1) a clear refused with 400 is re-stamped with a time the server
     accepts and retried, not dropped (to build before ET-80); (2) backfill keeps each day's real seen time, including
     times from before the agreement, which the approved notice covers; (3) a pending clear dropped at sign-out is
     accepted; (4) a clear record per built-in programme at Delete all progress is accepted; (5) seen times belonging
     to the phone, not the account, is accepted. README and help text must say (4) and (5) when ET-80 turns this on.
+  - Refused clears (ET-93, 2026-12-28), carrying out answer (1); all behind `SEND_DAYS_DONE`. A clear refused with 400
+    is never dropped. It is re-stamped to S = max(min(server time, its stamp, oldest pending change of that
+    programme - 1), floor) and sent again at once, at most once per clear per run, and only if the 400 code differs
+    from the one it was last re-stamped for or S is earlier than its stamp. The floor is the newest change stamp from
+    this phone the server accepted (2xx) for that programme since the last Delete all progress, so the clear still
+    removes those days.
+    Server time is the latest `Date` header from a days-done reply in this run, ignored if before 2025-01-01 or over a
+    year after phone time; with none, max(saved last server time, phone time - 48 h). Otherwise the clear is held 1 h,
+    doubling on each further refusal, capped at 24 h; a hold over 25 h ahead (clock moved back) counts as due. Only
+    codes are logged. Changes for that programme wait and go after the clear; a pending change stamped at or before S
+    moves to S + 1 so the server does not ignore it (an exception to "stamped when first noticed"). The clear stays
+    queued until it goes through, sign-out (dropped, gap 3) or `account_gone` (purged). A clear refused for a reason
+    other than the clock is retried daily and holds that programme's day changes meanwhile (owner awareness, no give-up
+    path). New `days-done.json` fields (never backed up): per clear `restampedFor`, `refusals`, `notBeforeEpochMs`,
+    `floorMs`; per record `sentMaxMs`; per phone `serverSeenMs` (a server clock reading only, kept over sign-out and
+    Clear all, gone when the file is deleted). Per-account fields go at sign-out and `account_gone`. Delete all progress
+    drops `sentMaxMs` from every record that gets no clear in that call (accepted: its later clear has no floor).
+    Accepted gap: a re-stamped clear earlier than the real delete does not remove days ticked on another phone with
+    times after S.
 
 - **D47 (2026-12-28) The website scaffold (`web/`).**
   - Carries out D45's website: the scaffold only. The site is built to static files; hosting is owned by the backend session (D45).

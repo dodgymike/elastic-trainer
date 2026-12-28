@@ -161,7 +161,7 @@ class DaysDoneSyncTest {
         c.clearingDaysDone(listOf("p28"))
         val rec = store.state()!!.records.single()
         assertEquals(emptySet<Int>(), rec.sent)
-        assertEquals(listOf(PendingClear("p28", now)), rec.clears)
+        assertEquals(listOf(PendingClear("p28", now, floorMs = now)), rec.clears) // floor: the change the server accepted
         c.signedOut("u1"); c.flush()
         assertEquals(DaysDoneState(), store.state())
     }
@@ -241,7 +241,7 @@ class DaysDoneSyncTest {
         val r = rec()!!
         assertEquals(emptySet<Int>(), r.sent)
         assertEquals(emptyList<PendingDay>(), r.pending)
-        assertEquals(listOf(PendingClear("swap-p28", now)), r.clears)
+        assertEquals(listOf(PendingClear("swap-p28", now, floorMs = now)), r.clears)
         c.runNow()
         assertEquals(listOf("""clear swap-p28 {"clearedAtEpochMs":$now}"""), sent)
         assertEquals(DaysDoneState(), store.state())
@@ -302,6 +302,22 @@ class DaysDoneSyncTest {
         assertEquals(DaysDoneState(), store.state())
         c.runNow()
         assertEquals(1, sent.size) // gone: never tried again
+    }
+
+    @Test fun aUserSignOutDropsAClearThatWasRestampedAndHeld() = runBlocking {
+        val c = coordinator(flag = true)
+        c.clearingDaysDone(listOf("p28"))
+        reply = { UploadHttpReply(400, """{"error":"stamp_too_far"}""") }
+        c.runNow()
+        assertEquals(2, sent.size) // posted, re-stamped, posted again
+        val held = store.state()!!.records.single().clears.single()
+        assertNotNull(held.restampedFor)
+        assertNotNull(held.notBeforeEpochMs)
+        c.signedOut("u1"); c.flush()
+        assertEquals(DaysDoneState(), store.state())
+        assertEquals("cancel", jobs.seen.last())
+        c.runNow()
+        assertEquals(2, sent.size) // never sent again
     }
 
     @Test fun tooManyProgrammesDropsThatProgrammeOnlyAndResultsStillGo() = runBlocking {
@@ -493,21 +509,27 @@ class DaysDoneSyncTest {
         assertEquals(listOf(PendingDay(7, true, now)), rec()!!.pending)
     }
 
-    @Test fun aRefusedClearIsDroppedAndNotResent() = runBlocking {
+    @Test fun aRefusedClearIsRestampedThenHeldAndSentLaterNotDropped() = runBlocking {
         agree()
         val c = coordinator(flag = true)
         c.onDaysDoneChanged("p28", setOf(1)); c.flush()
         c.runNow()
         c.clearingDaysDone(listOf("p28"))
         done = mapOf("p28" to emptySet())
+        sent.clear()
         reply = { s -> if (s.startsWith("clear")) UploadHttpReply(400, """{"error":"stamp_too_far"}""") else UploadHttpReply(200, "{}") }
         c.runNow()
         assertTrue(logs.contains("upload: days_done_clear_refused stamp_too_far"))
-        assertEquals(DaysDoneState(), store.state()) // dropped, not retried by itself
-        reply = { UploadHttpReply(200, "{}") }
-        signOutAndBackIn(c)
+        assertEquals(2, sent.count { it.startsWith("clear") }) // sent, re-stamped and sent again, then held
+        val held = rec()!!.clears.single()
+        assertEquals(now + DaysDone.HOLD_BASE_MS, held.notBeforeEpochMs)
         c.runNow()
-        assertEquals(listOf("changes", "clear"), kinds()) // the backfill sends no clear
+        assertEquals(2, sent.count { it.startsWith("clear") }) // nothing before the hold ends
+        reply = { UploadHttpReply(200, "{}") }
+        now += DaysDone.HOLD_BASE_MS
+        c.runNow()
+        assertEquals(3, sent.count { it.startsWith("clear") })
+        assertEquals(emptyList<PendingClear>(), store.state()!!.records.flatMap { it.clears })
     }
 
     @Test fun anEarlyDaysDoneWakeUpNeverSendsResultsBeforeTheirFloor() = runBlocking {

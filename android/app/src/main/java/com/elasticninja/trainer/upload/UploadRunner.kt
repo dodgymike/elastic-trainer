@@ -6,10 +6,10 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlin.random.Random
 
 /**
- * What came back from one `POST /v1/results`. The body and Retry-After are optional (API Gateway omits them).
- * [toString] shows the status only: never log the body.
+ * What came back from one `POST /v1/results`. The body and Retry-After are optional (API Gateway omits them);
+ * [serverDateMs] is the reply's Date header, if readable. [toString] shows the status only: never log the body.
  */
-data class UploadHttpReply(val status: Int, val body: String? = null, val retryAfterSeconds: Long? = null) {
+data class UploadHttpReply(val status: Int, val body: String? = null, val retryAfterSeconds: Long? = null, val serverDateMs: Long? = null) {
     override fun toString() = "UploadHttpReply(status=$status)"
 }
 

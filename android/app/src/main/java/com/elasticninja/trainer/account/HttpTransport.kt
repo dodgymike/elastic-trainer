@@ -14,8 +14,8 @@ data class HttpRequest(val method: String, val path: String, val body: String? =
     override fun toString() = "HttpRequest($method $path)"
 }
 
-/** [retryAfter] is the raw Retry-After header, if any. */
-data class HttpResponse(val code: Int, val body: String, val retryAfter: String? = null) {
+/** [retryAfter] and [date] are the raw Retry-After and Date headers, if any. */
+data class HttpResponse(val code: Int, val body: String, val retryAfter: String? = null, val date: String? = null) {
     override fun toString() = "HttpResponse($code)"
 }
 
@@ -54,7 +54,7 @@ class UrlConnectionTransport(
             }
             val code = conn.responseCode
             val stream = if (code >= 400) conn.errorStream else conn.inputStream
-            HttpResponse(code, stream?.use { readCapped(it, maxBody) } ?: "", conn.getHeaderField("Retry-After"))
+            HttpResponse(code, stream?.use { readCapped(it, maxBody) } ?: "", conn.getHeaderField("Retry-After"), conn.getHeaderField("Date"))
         } finally {
             conn.disconnect()
         }

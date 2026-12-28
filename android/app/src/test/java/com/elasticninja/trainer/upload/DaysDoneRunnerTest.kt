@@ -172,7 +172,7 @@ class DaysDoneRunnerTest {
         run()
         assertEquals(emptySet<Int>(), rec()!!.sent)
         assertEquals(emptyList<PendingDay>(), rec()!!.pending)
-        assertEquals(listOf(PendingClear("p28", now)), rec()!!.clears)
+        assertEquals(listOf(PendingClear("p28", now, floorMs = now)), rec()!!.clears) // floor: the accepted change
     }
 
     @Test fun aBackfillDuringTheSendLeavesOnlyTheBackfillPending() = runBlocking {
@@ -200,15 +200,265 @@ class DaysDoneRunnerTest {
         assertEquals(emptyMap<String, DaysDoneWait>(), store.state()!!.waits)
     }
 
-    @Test fun aRefusedClearLogsItsOwnCodeAndIsDropped() = runBlocking {
+    @Test fun aRefusedClearLogsItsOwnCodeIsRestampedAndRetriedNotDropped() = runBlocking {
         agree()
         store.apply { DaysDone.clearAll(it, "u1", mapOf("p28" to "p28"), now) }
         replies += UploadHttpReply(400, """{"error":"stamp_too_far","message":"p28 t-u1"}""")
         assertEquals(DaysDoneStop.Drained, run().stop)
-        assertEquals(listOf("upload: days_done_clear_refused stamp_too_far"), logs)
+        assertEquals(listOf("upload: days_done_clear_refused stamp_too_far", "upload: days_done_clear_restamped"), logs)
+        assertEquals(2, sent.size) // the retry went in the same run
         assertNull(rec())
         run()
-        assertEquals(1, sent.size) // never retried by itself
+        assertEquals(2, sent.size)
+    }
+
+    private suspend fun clearAll(vararg ids: String) { store.apply { DaysDone.clearAll(it, "u1", ids.associateWith { id -> id }, now) } }
+    private fun clearBody(s: String) = s.substringAfter("{\"clearedAtEpochMs\":").substringBefore("}").toLong()
+    private fun err(code: String, date: Long? = null) = UploadHttpReply(400, """{"error":"$code"}""", null, date)
+
+    @Test fun a400ThenSuccessRetriesWithTheDateHeaderTimeAndSavesIt() = runBlocking {
+        agree(); clearAll("p28")
+        val date = now - 5 * 3_600_000L
+        replies += err("stamp_too_far", date)
+        replies += UploadHttpReply(200, "{}", null, date)
+        assertEquals(DaysDoneStop.Drained, run().stop)
+        assertEquals(listOf(now, date), sent.map { clearBody(it) })
+        assertNull(rec())
+        assertEquals(date, store.state()!!.serverSeenMs)
+    }
+
+    @Test fun a400WithNoDateUsesTheSavedServerTimeElseNowMinus48h() = runBlocking {
+        agree(); clearAll("p28")
+        val saved = now - 3 * 3_600_000L
+        store.apply { it.copy(serverSeenMs = saved) }
+        replies += err("stamp_too_far")
+        run()
+        assertEquals(listOf(now, saved), sent.map { clearBody(it) })
+        sent.clear()
+        store.apply { it.copy(serverSeenMs = null) }
+        clearAll("p28")
+        replies += err("stamp_too_far")
+        run()
+        assertEquals(listOf(now, now - 48 * 3_600_000L), sent.map { clearBody(it) })
+    }
+
+    @Test fun aRepeated400HoldsTheClearWithADoublingBackoffAndOtherProgrammesGoOn() = runBlocking {
+        agree(); clearAll("p28", "p29")
+        replies += err("stamp_too_far"); replies += err("stamp_too_far") // p28 twice
+        assertEquals(DaysDoneStop.Drained, run().stop)
+        assertEquals(listOf("clear p28", "clear p28", "clear p29"), sent.map { it.split(" ").take(2).joinToString(" ") })
+        assertNull(rec("p29"))
+        assertEquals(now + 3_600_000L, rec("p28")!!.clears.single().notBeforeEpochMs)
+        sent.clear()
+        val early = run()
+        assertEquals(emptyList<String>(), sent) // before notBefore: nothing goes
+        assertEquals(DaysDoneStop.Waiting, early.stop)
+        assertEquals(now + 3_600_000L, early.nextRunAtEpochMs)
+        // Each later refusal (same code): 2 h, 4 h, 8 h, 16 h, then capped at 24 h.
+        for (hours in listOf(2L, 4L, 8L, 16L, 24L, 24L)) {
+            now = rec("p28")!!.clears.single().notBeforeEpochMs!!
+            sent.clear()
+            replies += err("stamp_too_far")
+            run()
+            assertEquals(1, sent.size) // already stamped for this code: held at once
+            assertEquals(now + hours * 3_600_000L, rec("p28")!!.clears.single().notBeforeEpochMs)
+        }
+    }
+
+    @Test fun neverMoreThanTwoClearPostsInARunEvenIfTheCodesCycle() = runBlocking {
+        agree(); clearAll("p28")
+        replies += err("a_code"); replies += err("b_code"); replies += err("c_code"); replies += err("d_code")
+        run()
+        assertEquals(2, sent.size)
+        assertNotNull(rec("p28")!!.clears.single().notBeforeEpochMs)
+        // A new run with the clear already stamped for a_code/b_code: a new code re-stamps once, the next refusal holds.
+        now = rec("p28")!!.clears.single().notBeforeEpochMs!!
+        sent.clear()
+        run()
+        assertEquals(2, sent.size)
+    }
+
+    @Test fun anAcceptedChangeFloorsTheRestampAndLaterChangesMoveAboveIt() = runBlocking {
+        agree(); queue("p28", 1)
+        val x = now
+        run() // the server accepted a change stamped x
+        sent.clear()
+        now += 3_600_000L
+        clearAll("p28")
+        assertEquals(x, rec()!!.clears.single().floorMs)
+        now = x - 5_000 // the phone clock went back before the next change
+        queue("p28", 2)
+        val date = x - 10_000
+        replies += err("stamp_too_far", date)
+        run()
+        // The server clock is below the floor: the clear is stamped x, so that change's day is cleared.
+        assertEquals(listOf(x + 3_600_000L, x), sent.take(2).map { clearBody(it) })
+        // The pending change was queued at or before the stamp: it goes at x + 1, so the server keeps it.
+        assertTrue(sent[2].startsWith("changes p28 "))
+        assertTrue(sent[2].contains("\"changedAtEpochMs\":${x + 1}"))
+        assertEquals(3, sent.size)
+    }
+
+    @Test fun changesWaitWhileTheProgrammesClearIsPendingAndGoAfterItSucceeds() = runBlocking {
+        agree(); clearAll("p28")
+        queue("p28", 3)
+        replies += err("stamp_too_far"); replies += err("stamp_too_far")
+        run()
+        assertTrue(sent.all { it.startsWith("clear ") })
+        assertEquals(1, rec()!!.pending.size) // held, not lost
+        sent.clear()
+        run() // the clear is held
+        assertEquals(emptyList<String>(), sent)
+        now = rec()!!.clears.single().notBeforeEpochMs!!
+        run()
+        assertEquals(listOf("clear", "changes"), sent.map { it.substringBefore(" ") })
+        assertEquals(setOf(3), rec()!!.sent)
+        assertTrue(rec()!!.pending.isEmpty() && rec()!!.clears.isEmpty())
+    }
+
+    @Test fun signOutDropsARestampedOrHeldClearAndAccountGonePurgesIt() = runBlocking {
+        agree(); clearAll("p28")
+        replies += err("stamp_too_far"); replies += err("stamp_too_far")
+        run() // held
+        now = rec()!!.clears.single().notBeforeEpochMs!!
+        refresh = RefreshOutcome.SignedOut
+        replies += UploadHttpReply(401)
+        assertEquals(DaysDoneStop.SignedOut, run().stop)
+        assertEquals(emptyList<DaysDoneRecord>(), store.state()!!.records)
+        // account_gone while a re-stamped clear is waiting.
+        clearAll("p28")
+        replies += err("stamp_too_far"); replies += UploadHttpReply(401, """{"error":"account_gone"}""")
+        assertEquals(DaysDoneStop.AccountGone, run().stop)
+        assertEquals(emptyList<DaysDoneRecord>(), store.state()!!.records)
+    }
+
+    @Test fun oldJsonWithoutTheNewFieldsStillDecodes() {
+        val json = Json { ignoreUnknownKeys = true }
+        val c = json.decodeFromString<PendingClear>("""{"pathId":"p28","clearedAtEpochMs":5}""")
+        assertEquals(PendingClear("p28", 5), c)
+        assertNull(c.restampedFor); assertEquals(0, c.refusals); assertNull(c.notBeforeEpochMs); assertNull(c.floorMs)
+        val r = json.decodeFromString<DaysDoneRecord>("""{"userId":"u1","programmeId":"p28","clears":[{"pathId":"p28","clearedAtEpochMs":5}]}""")
+        assertNull(r.sentMaxMs)
+        assertEquals(c, r.clears.single())
+        val s = json.decodeFromString<DaysDoneState>("""{"records":[{"userId":"u1","programmeId":"p28"}]}""")
+        assertNull(s.serverSeenMs)
+        assertEquals(1, s.records.size)
+    }
+
+    @Test fun aHoldMoreThanADayAndAnHourAheadBecauseTheClockMovedBackCountsAsDue() = runBlocking {
+        agree(); clearAll("p28")
+        val over = Outbox.MAX_RETRY_AFTER_MS + DaysDone.HOLD_BASE_MS // 25 h
+        store.apply { st -> st.copy(records = st.records.map { r -> r.copy(clears = r.clears.map { it.copy(notBeforeEpochMs = now + over + 1) }) }) }
+        val c = rec()!!.clears.single()
+        assertTrue(DaysDone.due(c, now))
+        assertEquals(now, DaysDone.nextRunAt(store.state()!!, "u1", now))
+        // A hold at the 24 h cap, plus a few seconds, or exactly 25 h ahead is still a hold.
+        assertFalse(DaysDone.due(c.copy(notBeforeEpochMs = now + Outbox.MAX_RETRY_AFTER_MS), now))
+        assertFalse(DaysDone.due(c.copy(notBeforeEpochMs = now + Outbox.MAX_RETRY_AFTER_MS + 5_000), now))
+        assertFalse(DaysDone.due(c.copy(notBeforeEpochMs = now + over), now))
+        assertEquals(DaysDoneStop.Drained, run().stop)
+        assertEquals(1, sent.size)
+        assertNull(rec())
+    }
+
+    private suspend fun editClear(p: String = "p28", f: (PendingClear) -> PendingClear) {
+        store.apply { st -> st.copy(records = st.records.map { r -> if (r.programmeId != p) r else r.copy(clears = r.clears.map(f)) }) }
+    }
+
+    @Test fun aStrandedClearIsHeldThenRecoversWhenALaterRefusalCarriesARealDate() = runBlocking {
+        agree(); clearAll("p28")
+        val realServer = now - 100 * 3_600_000L // the phone clock is 100 h fast
+        replies += err("stamp_too_far"); replies += err("stamp_too_far") // no Date, nothing saved
+        assertEquals(DaysDoneStop.Drained, run().stop)
+        // Fallback stamp now - 48 h was tried and refused again: held.
+        assertEquals(listOf(now, now - 48 * 3_600_000L), sent.map { clearBody(it) })
+        val held = rec()!!.clears.single()
+        assertNotNull(held.notBeforeEpochMs)
+        assertEquals(1, held.refusals)
+        assertNull(store.state()!!.serverSeenMs)
+        sent.clear()
+        val heldStamp = held.clearedAtEpochMs
+        now = held.notBeforeEpochMs!!
+        replies += err("stamp_too_far", realServer)
+        replies += UploadHttpReply(200, "{}", null, realServer)
+        assertEquals(DaysDoneStop.Drained, run().stop)
+        // Same code, but the real Date gives an earlier stamp: re-stamped to it and accepted.
+        assertEquals(listOf(heldStamp, realServer), sent.map { clearBody(it) })
+        assertNull(rec())
+        assertEquals(realServer, store.state()!!.serverSeenMs)
+    }
+
+    @Test fun noDateUsesTheLargerOfSavedServerTimeAndNowMinus48h() = runBlocking {
+        agree(); clearAll("p28")
+        store.apply { it.copy(serverSeenMs = now - 21 * 24 * 3_600_000L) } // weeks old
+        replies += err("stamp_too_far")
+        run()
+        assertEquals(listOf(now, now - 48 * 3_600_000L), sent.map { clearBody(it) })
+        sent.clear()
+        clearAll("p28")
+        store.apply { it.copy(serverSeenMs = now - 40 * 3_600_000L) } // newer than now - 48 h
+        replies += err("stamp_too_far")
+        run()
+        assertEquals(listOf(now, now - 40 * 3_600_000L), sent.map { clearBody(it) })
+    }
+
+    @Test fun anImplausibleDateIsIgnoredForTheStampAndNeverSaved() = runBlocking {
+        agree(); clearAll("p28")
+        for (bad in listOf(0L, 946_684_800_000L, DaysDone.MIN_SERVER_MS - 1)) {
+            sent.clear()
+            clearAll("p28")
+            replies += err("stamp_too_far", bad)
+            run()
+            assertEquals(listOf(now, now - 48 * 3_600_000L), sent.map { clearBody(it) })
+            assertNull(store.state()!!.serverSeenMs)
+        }
+        // A saved real time is not replaced by an implausible one either.
+        val saved = now - 3_600_000L
+        store.apply { it.copy(serverSeenMs = saved) }
+        sent.clear(); clearAll("p28")
+        replies += err("stamp_too_far", 0L)
+        run()
+        assertEquals(listOf(now, saved), sent.map { clearBody(it) })
+        assertEquals(saved, store.state()!!.serverSeenMs)
+        // The exact minimum is plausible.
+        sent.clear(); clearAll("p28")
+        replies += err("stamp_too_far", DaysDone.MIN_SERVER_MS)
+        run()
+        assertEquals(DaysDone.MIN_SERVER_MS, sent.map { clearBody(it) }.last())
+    }
+
+    @Test fun aCorruptRefusalCountStillHoldsBetweenOneAndTwentyFourHours() = runBlocking {
+        agree()
+        for (bad in listOf(-5, Int.MIN_VALUE, 1000, Int.MAX_VALUE)) {
+            clearAll("p28")
+            // Already stamped for this code with a stamp the fallback cannot make earlier: held at once.
+            editClear { it.copy(clearedAtEpochMs = now - 72 * 3_600_000L, restampedFor = "stamp_too_far", refusals = bad) }
+            replies += err("stamp_too_far")
+            run()
+            val hold = rec()!!.clears.single().notBeforeEpochMs!! - now
+            assertTrue("hold $hold for $bad", hold in 3_600_000L..Outbox.MAX_RETRY_AFTER_MS)
+            sent.clear()
+        }
+    }
+
+    @Test fun aClearAllLandingMidRunIsRestampedNotHeld() = runBlocking {
+        agree(); clearAll("p28")
+        editClear { it.copy(clearedAtEpochMs = now - 72 * 3_600_000L, restampedFor = "stamp_too_far") } // would be held
+        var once = true
+        duringSend = { if (once) { once = false; now += 5_000; clearAll("p28") } }
+        replies += err("stamp_too_far")
+        assertEquals(DaysDoneStop.Drained, run().stop)
+        assertEquals(2, sent.size) // the newer clear was re-stamped and retried, not held
+        assertNull(rec())
+        assertTrue(logs.contains("upload: days_done_clear_restamped"))
+    }
+
+    @Test fun withTheFlagOffAPendingClearIsNotSent() = runBlocking {
+        agree(); clearAll("p28")
+        val off = DaysDoneRunner({ now }, Random(1), store, sender, tokens, pathId = { it }, sendDaysDone = false)
+        assertEquals(DaysDoneStop.NotAllowed, off.runOnce("u1") { settings.get() }.stop)
+        assertEquals(emptyList<String>(), sent)
+        assertEquals(1, rec()!!.clears.size)
     }
 
     @Test fun backfillSendsNoClearAndStampsEachDayWithItsSeenTime() {
@@ -251,6 +501,48 @@ class DaysDoneRunnerTest {
     @Test fun clearAllResetsSeenTimes() {
         val s = DaysDone.see(DaysDone.see(DaysDoneState(), "p28", setOf(3), now), "p29", setOf(1), now)
         assertEquals(emptyMap<String, SeenDays>(), DaysDone.clearAll(s, null, emptyMap(), now).seen)
+    }
+
+    @Test fun clearAllLeavesNoRecordHoldingOnlyATickTime() {
+        val s = DaysDoneState(records = listOf(
+            DaysDoneRecord("u1", "p28", sentMaxMs = now - 5),
+            DaysDoneRecord("u1", "p29", sent = setOf(1), sentMaxMs = now - 4), // not in pathIds (timeout, bad id)
+            DaysDoneRecord("u2", "p28", sentMaxMs = now - 3), // another account
+        ))
+        val after = DaysDone.clearAll(s, "u1", mapOf("p28" to "p28"), now)
+        val only = after.records.single()
+        assertEquals("u1" to "p28", only.userId to only.programmeId)
+        assertNull(only.sentMaxMs)
+        assertEquals(listOf(PendingClear("p28", now, floorMs = now - 5)), only.clears)
+        // Signed out: no clear queued, and nothing is left.
+        assertEquals(emptyList<DaysDoneRecord>(), DaysDone.clearAll(s, null, mapOf("p28" to "p28"), now).records)
+    }
+
+    @Test fun aDateAYearAheadIsTheLastPlausibleOne() {
+        val year = DaysDone.MAX_SERVER_AHEAD_MS
+        assertEquals(365L * 24 * 3_600_000L, year)
+        assertTrue(DaysDone.plausibleServerMs(now + year, now))
+        assertFalse(DaysDone.plausibleServerMs(now + year + 1, now))
+        assertFalse(DaysDone.plausibleServerMs(Long.MAX_VALUE, now))
+        assertTrue(DaysDone.plausibleServerMs(DaysDone.MIN_SERVER_MS, now))
+        assertFalse(DaysDone.plausibleServerMs(DaysDone.MIN_SERVER_MS - 1, now))
+    }
+
+    @Test fun aDateMoreThanAYearAheadIsIgnoredForTheStampAndNeverSaved() = runBlocking {
+        agree()
+        val year = DaysDone.MAX_SERVER_AHEAD_MS
+        for (bad in listOf(now + year + 1, Long.MAX_VALUE)) {
+            sent.clear(); clearAll("p28")
+            replies += err("stamp_too_far", bad)
+            run()
+            assertEquals(listOf(now, now - 48 * 3_600_000L), sent.map { clearBody(it) })
+            assertNull(store.state()!!.serverSeenMs)
+        }
+        // Exactly a year ahead is used and saved (it then floors at the clear's own stamp).
+        sent.clear(); clearAll("p28")
+        replies += err("stamp_too_far", now + year)
+        run()
+        assertEquals(now + year, store.state()!!.serverSeenMs)
     }
 
     @Test fun dropAccountKeepsSeenTimes() {
@@ -566,6 +858,14 @@ class DaysDoneRunnerTest {
             runBlocking { httpSender({ HttpResponse(200, "x".repeat(ResultsReply.MAX_BODY_CHARS + 1)) }).changes("p", "{}", "t") }
         }
         Unit
+    }
+
+    @Test fun theDateHeaderBecomesServerDateMsAndAnUnreadableOneNull() = runBlocking {
+        val ok = httpSender({ HttpResponse(200, "{}", null, "Wed, 21 Oct 2015 07:28:00 GMT") }).clear("p", "{}", "t")
+        assertEquals(1_445_412_480_000L, ok.serverDateMs)
+        assertNull(httpSender({ HttpResponse(400, "", null, "yesterday-ish") }).clear("p", "{}", "t").serverDateMs)
+        assertNull(httpSender({ HttpResponse(400, "") }).changes("p", "{}", "t").serverDateMs)
+        assertEquals("UploadHttpReply(status=200)", ok.toString()) // the date and body stay out of logs
     }
 
     @Test fun bodiesCarryOnlyKeepListFields() {
