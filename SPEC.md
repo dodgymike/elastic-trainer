@@ -277,8 +277,9 @@
 - [x] ET-85 · Web: stats engine — P2
   Weekly sessions and minutes, streaks, per-exercise trends, skips, after-run apart. Depends on ET-81.
   _Proof: (cd web && npm ci && npm test)_
-- [~] ET-82 · Web: e2e harness with mock API, CSP server, axe and screenshots — P2, in progress
+- [x] ET-82 · Web: e2e harness with mock API, CSP server, axe and screenshots — P2
   End-to-end harness for the website. Depends on ET-81.
+  _Proof: (cd web && npm ci && npm test && npm run e2e)_
 - [x] ET-81 · Web: scaffold, theme tokens, contrast test, D47 — P2
   web/ with Vite + TypeScript + Preact, tokens from the app theme, contrast test, gitignore, config example.
   _Proof: (cd web && npm ci && npm run typecheck && npm test)_
@@ -292,7 +293,7 @@
 - [x] ET-86 · Web: trail map port — P2
   Port the trail map component to the website. Depends on ET-81.
   _Proof: (cd web && npm ci && npm test)_
-- [ ] ET-83 · Web: API client and session state — P2
+- [~] ET-83 · Web: API client and session state — P2, in progress
   Strict parsing to the keep-list, paging, no browser storage. Depends on ET-74, ET-81.
 - [ ] ET-91 · Docs: website build, privacy and deploy handoff — P2
   Website build, privacy and deploy handoff docs. Depends on ET-89, ET-90, ET-80.
@@ -305,12 +306,13 @@
   A 403 without the backend's JSON error body from /v1/auth/nonce or /v1/auth/google (the planned per-address sign-in limit at CloudFront) shows 'Too many sign-in attempts. Try again in a few minutes.' and keeps everything; the backend's own JSON 403s keep their meaning. Wording needs owner approval. Agreed with the backend session in bus 4414/4415.
 - [ ] ET-87 · Web: sign-in view with Google Identity Services — P2
   Sign-in view using Google Identity Services. Depends on ET-82, ET-83.
-- [ ] ET-79 · UI: days-done notice and switch text — P2
+- [~] ET-79 · UI: days-done notice and switch text — P2, in progress
   One-time notice and switch help text, wording pending owner approval. Depends on ET-77.
 - [ ] ET-88 · Web: app shell and Progress view — P2
   App shell and Progress view. Depends on ET-84, ET-85, ET-86, ET-87.
-- [~] ET-84 · Web: names generated from the local handover at build time — P2, in progress
+- [x] ET-84 · Web: names generated from the local handover at build time — P2
   Gitignored output, generic fallback, dist check script. Depends on ET-81.
+  _Proof: (cd web && npm ci && npm test)_
 - [x] ET-77 · Upload: days-done agreement in upload settings — P2
   Per-account agreement and SEND_DAYS_DONE flag (off). Depends on ET-75.
   _Proof: (cd android && ./gradlew testDebugUnitTest)_
