@@ -6,7 +6,11 @@
   "engines": { "node": ">=18.20" },
   "scripts": {
     "dev": "vite",
+    "names": "node scripts/gen-names.mjs",
+    "prebuild": "node scripts/gen-names.mjs",
     "build": "vite build",
+    "postbuild": "node scripts/postbuild.mjs",
+    "check-dist": "bash scripts/check-dist.sh",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "e2e": "vite build --mode e2e && playwright test"

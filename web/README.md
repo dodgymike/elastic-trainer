@@ -10,6 +10,28 @@ Site for viewing uploaded progress (Vite + TypeScript + Preact). This is the sca
 - Checks: `npm run typecheck`, `npm test` (vitest), `npm run build` (output in `dist/`, gitignored; needs the client id). The tests check every colour pair for contrast against `src/theme/tokens.css`,
   and build the site (dummy client id, temp folder) to assert `index.html` has no inline scripts, handlers or style
   attributes, so a strict Content-Security-Policy can be served.
+- Names: `npm run build` first runs `scripts/gen-names.mjs`, which writes `generated/names.json` (gitignored) from
+  the local handover page via `../scripts/generate-handover-assets.sh`. The page is the first argument, else
+  `HANDOVER_PAGE`, else `design/handover/index.html` in this checkout or the main checkout (from a worktree);
+  `HANDOVER_PAGE=` (blank) means no page. It keeps short exercise and day names only (40 characters at most), plus
+  the after-run names. With no page, or one that does not match its pin, it warns and uses "Day 3" / "Exercise 2"
+  labels; `NAMES_STRICT=1` makes that fail the build instead. `--out <file>` or `NAMES_OUT` writes elsewhere.
+  `src/names.ts` reads the file (works when it is missing). `NAMES_GENERATOR` is a test-only override, ignored
+  outside vitest.
+- `names.json` shape: `{ schema: 1, source: "handover" | "fallback", programme: { programmeId, days: [{ index, week,
+  title, rest, exerciseIds }], items: [{ exerciseId, name }] }, afterRun: { programmeId, sessions: [{ sessionId,
+  title }], items } }`. A day's `index` is `week * 7 + day`. The app's per-item group id is `day{index}.item{position}`,
+  where `position` is the item's place in that day's `exerciseIds`. After-run items use the app's group id
+  `postrun.item{position}`, where `position` is the item's place in that session of the post-run routine.
+- After `vite build`, `postbuild` runs `scripts/check-dist.sh` on `dist/` with the denylist from `HANDOVER_DENYLIST`
+  (blank skips), else `denylist.txt` next to the page, else `design/handover/denylist.txt` here or in the main
+  checkout. A term in `dist/` fails the build and deletes `dist/` (counts only are printed). With no denylist, a
+  build whose names came from the handover page (or with `NAMES_STRICT=1`) fails; a generic-label build prints one
+  line and skips. Each week of the handover programme must have exactly 7 days.
+- By hand: `npm run check-dist -- <denylist> [distdir]` (distdir defaults to `dist/`). Exit 0 clean, 1 terms found
+  (prints counts only), 2 usage or scan error. `npm run names` runs just the names step.
+- `npm run build` is the only supported build: a direct `vite build` skips the names step and the dist check.
+  Deploy builds must set `NAMES_STRICT=1` so a missing page or denylist fails instead of shipping generic labels.
 
 ## End-to-end tests (`npm run e2e`)
 
