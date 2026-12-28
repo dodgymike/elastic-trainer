@@ -59,3 +59,13 @@ Site for viewing uploaded progress (Vite + TypeScript + Preact). This is the sca
   axe (WCAG 2.1 A/AA, no violations) and a full-page screenshot per tab. Screenshots are written to
   `test-results/<test>/` and attached to the HTML report in `playwright-report/` (both gitignored, as is `dist-e2e/`).
   `e2e/harness.spec.ts` checks the mock API, the fake sign-in under the CSP and the static server. Its three `test.fail` guard checks show as a red cross in list output but count as passed.
+
+## API client (`src/api/`)
+
+- `createApiClient(fetch, baseUrl?)` in `client.ts`: `fetch` is injected, every call is same-origin with credentials, and every outcome is an `ApiResult` (never a thrown error). Calls: `nonce()` (`POST /v1/auth/nonce`, for sign-in), `signIn(idToken)`, `checkSession()`, `signOut()` (`/v1/web/session`), `listResults({ activity?, pageSize? })` (`GET /v1/web/results`) and `progress()` (`GET /v1/web/progress`).
+- Paging: page size 1..500 (default 500). Reading stops at 5,000 results received, on a repeated cursor, on an empty page that still has a cursor, or after `ceil(5000/size)+1` pages; the result then has `truncated: true`.
+- `parse.ts` keeps only the section 4 fields. An invalid or repeated result is dropped and counted in `dropped`. A malformed page envelope, a page over 500 results or a body over 8 MiB is an error (`bad_response`), not partial data.
+- Errors (`errors.ts`): `signed_out` (401), `no_account` (403), `too_many_attempts` (403 with no JSON error code), `waking_up` (503, `Retry-After` clamped to 1..120 s, default 5) and `generic` (any other status, plus `status: 0` for a network failure).
+- `session.ts`: `sessionStateOf(result)` maps a session call to `signed_in`, `signed_out` (with an optional notice) or `unavailable`.
+- No browser storage: `tests/no-storage.test.ts` greps `src/` and a built site for storage APIs.
+- `e2e/api-client.spec.ts` (project `api-client`) bundles `client.ts` with esbuild and serves it same-origin, so it runs under the real CSP.

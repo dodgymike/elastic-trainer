@@ -15,6 +15,7 @@ export default defineConfig({
     { name: "phone-360", testMatch: "shell.spec.ts", use: { ...devices["Desktop Chrome"], viewport: { width: 360, height: 800 } } },
     { name: "desktop-1280", testMatch: "shell.spec.ts", use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 800 } } },
     { name: "harness", testMatch: "harness.spec.ts", use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 800 } } },
+    { name: "api-client", testMatch: "api-client.spec.ts", use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 800 } } },
   ],
   webServer: {
     command: "node --import ./e2e/ts-hooks.mjs e2e/serve-dist.ts",
