@@ -1,0 +1,14 @@
+{
+    "programmes": [
+        {
+            "programmeId": "p-demo",
+            "daysDone": [0, 1, 2, 4],
+            "updatedAtEpochMs": 1767003900000
+        },
+        {
+            "programmeId": "quick-test",
+            "daysDone": [],
+            "updatedAtEpochMs": 1767000000000
+        }
+    ]
+}

@@ -1,13 +1,15 @@
-# Backend API contract (v0.2)
+# Backend API contract (v0.3)
 
 The contract between the Android app (`android/`) and the backend
 (`backend/`). Agreed 2026-12-26 between the Android session and the backend session; the backend's
 own design is `backend/DESIGN.md`. Changes need both sides to agree, and anything that changes what
-leaves the phone needs a DECISIONS.md entry.
+leaves the phone needs a DECISIONS.md entry. v0.3 (2026-12-28, ET-74) adds the website's cookie session and read
+API (section 5b) and the app's days-done upload (section 5a), for D45 and D46.
 
 Hosting (backend design): AWS eu-west-1, Go on Lambda behind API Gateway, PostgreSQL (Aurora), KMS for token
 signing, Terraform. Base URLs: `https://api.trainer.elasticninja.com` (live) and
-`https://api.trainer-dev.elasticninja.com` (testing); neither exists yet.
+`https://api.trainer-dev.elasticninja.com` (testing); neither exists yet. The website is
+`https://trainer.elasticninja.com`, with `/v1/*` routed to the API (section 5b).
 
 ## 1. Rules for the repo
 
@@ -60,7 +62,8 @@ means "signed out".
   could not confirm it. The app clears its tokens at once either way; on a 503 or no network it retries the logout
   in the background a few times, keeping the refresh token only for that. If it never gets through, the family
   ends by itself after 60 days without a refresh. A malformed body or wrong content type gets a 400.
-- `DELETE /v1/me` → deletes the account and all its results, revokes all tokens. 204.
+- `DELETE /v1/me` → deletes the account, all its results and its days done, revokes all tokens and ends its web
+  sessions. 204. Account deletion is only in the app; the website cannot delete an account.
 
 ## 3. What the backend stores about a person
 
@@ -70,12 +73,17 @@ means "signed out".
   that).
 - A request count for the last active minute, to limit abuse.
 - After a deletion, the random user id and dates for 14 days, or up to 28 days if a backup is restored (each
-  removed by the daily sweep within a day after that).
+  removed by the daily sweep within a day after that). Restoring a backup re-deletes those accounts' results and
+  days done.
 - Each uploaded result's allow-listed fields, plus when the server received it.
+- Days done (section 5a): per programme, each day's newest change (day, done, changed-at) and the newest clear
+  time. Kept until the account is deleted.
+- A record of each website session: a hash of the opaque session id, the account id, and created and last-used
+  times. Removed at expiry (2 hours idle, 12 hours at most) by the daily sweep, normally within a day after that.
 - Nothing else: no name, email, photo, locale, device identifier or stored IP address. Google's ID token
   also carries the email, name and picture; the backend and the app drop them at once (D28).
 - Logs never contain tokens or request bodies.
-- Accounts unused for 24 months are deleted, at most 50 a day, those unused longest first. When many are due at once,
+- Accounts unused for 24 months are deleted (results and days done with them), at most 50 a day, those unused longest first. When many are due at once,
   some are deleted later, by days or weeks. Expired records are normally removed within a day. Deleted data can remain
   in backups for up to 7 days.
 
@@ -140,7 +148,7 @@ and `EXERCISE_UPLOAD_FIELDS` leave the phone.
   approximate when several uploads arrive at once.
 - The app keeps `storage_full` results on the phone, apart from other held ones, and sends nothing more for that
   account until the user next opens the app or signs in (D36). A 403 without that code is treated as any other 4xx.
-- `GET /v1/results` is not in v1. When added it pages by server receive time.
+- There is no `GET /v1/results` for the app. The website reads results with `GET /v1/web/results` (section 5b).
 
 ## 5. The app's outbox
 
@@ -153,6 +161,116 @@ and `EXERCISE_UPLOAD_FIELDS` leave the phone.
   backoff; it stops on 4xx other than 401 and 429. On 429 it waits for `Retry-After`, or a backoff if
   that header is missing (capped at 24 h). On `storage_full` (section 4) it stops for that account until the
   user next opens the app or signs in.
+
+## 5a. Days done from the app (D46)
+
+Sent only while "Upload my results" is on and the account has agreed to upload days done (D46). Bearer auth, as for
+uploads. The app keeps the last set it sent per account and programme and, on each save, sends only the days that
+changed, each stamped with the phone time it noticed the change.
+
+### `POST /v1/progress/{programmeId}/changes`
+
+```json
+{ "changes": [ { "day": 3, "done": true, "changedAtEpochMs": 1767000000000 } ] }
+```
+
+- 1 to 400 changes. `day` is a whole number 0 to 999, unique within one request; `done` is a boolean.
+- For each (account, programme, day) the server keeps the change with the newest `changedAtEpochMs`; on a tie,
+  `done: false` wins. Changes stamped at or before the programme's clear time (below) are ignored.
+- Reply 200 `{ "applied": N, "ignored": N }`.
+- Example: `docs/examples/progress-changes.json`.
+- Backfill: when the account first agrees, the app sends one changes request with `done: true` for each day already
+  done, all stamped at the agreement time.
+
+### `POST /v1/progress/{programmeId}/clear`
+
+```json
+{ "clearedAtEpochMs": 1767000000000 }
+```
+
+- Records the clear time (the newest wins), drops that programme's day rows changed at or before it, and ignores
+  changes that arrive later but are stamped at or before it. 204. The app sends it on "Delete all progress".
+
+### Rules for both
+
+- Any `changedAtEpochMs` or `clearedAtEpochMs` more than 24 h ahead of server time: 400, and the whole request is
+  refused.
+- `programmeId` uses the id rules of section 4 and goes through the same id swap as results (D28, `UploadIds`).
+  At most 50 programmes per account.
+- An unknown field is a 400. Otherwise the same 401, `account_gone`, 429, 503 and `Retry-After` rules as uploads
+  (sections 4 and 6).
+- Included in `DELETE /v1/me`, the inactive-account sweep and the re-delete after a backup restore.
+
+## 5b. The website (trainer.elasticninja.com)
+
+A read-only view of the signed-in person's uploaded results and days done, in the app's look (D45).
+
+### Hosting (not yet set up)
+
+- Same origin: `https://trainer.elasticninja.com` is served by CloudFront, which routes `/v1/*` to the API. No CORS.
+- Unsettled: hosting is not set up yet and needs the owner's approval of the plan and the price. Until then the site
+  talks to the dev backend; there is no live site yet.
+- Caching: `index.html` is `no-cache`; hashed assets are `immutable`.
+- Deploy takes a `web/dist` built on the owner's machine (exercise and day names come from the local handover).
+  `web/dist` is never committed.
+- Response headers (a CloudFront response-headers policy): HSTS, `Referrer-Policy: no-referrer`,
+  `X-Content-Type-Options: nosniff`, and this Content-Security-Policy:
+
+```
+default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client;
+style-src 'self' https://accounts.google.com/gsi/style; frame-src https://accounts.google.com/gsi/;
+connect-src 'self' https://accounts.google.com/gsi/; img-src 'self' data:; font-src 'self';
+object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+```
+
+### Signing in
+
+1. `POST /v1/auth/nonce` (section 2).
+2. In the browser, Google Identity Services `initialize({ client_id, nonce })` with the same Web client ID.
+3. `POST /v1/web/session { "idToken" }` → 204 and
+   `Set-Cookie: __Host-et_web=<opaque>; HttpOnly; Secure; SameSite=Strict; Path=/`. The ID token is verified as in
+   section 2, step 4, except that no account is created. A session ends after 2 hours idle or 12 hours at most.
+   No tokens are kept in browser JavaScript storage.
+4. A Google account with no backend account gets 403 `{ "error": "no_account" }` and nothing is created: accounts are
+   created only from the app, where uploads are agreed.
+
+- `GET /v1/web/session` → 200 `{ "signedIn": true }`, or 401.
+- `DELETE /v1/web/session` → 204 and clears the cookie.
+
+### Cookie and CSRF rules
+
+- The cookie is accepted only on `/v1/web/*`, never on bearer routes.
+- State-changing cookie calls (today `POST` and `DELETE /v1/web/session`) need `Origin` exactly
+  `https://trainer.elasticninja.com` and `Content-Type: application/json`. Reads are `GET`.
+- Every `/v1/web/*` reply sends `Cache-Control: no-store`.
+
+### `GET /v1/web/results`
+
+Query: `activity=training|post_run`, `since=<epochMs>`, `cursor=<opaque>`, `limit=<1..500>` (default 100).
+
+```json
+{ "results": [ { "resultId": "…", "…": "the upload fields of section 4" } ], "nextCursor": "opaque or null" }
+```
+
+- Each result has exactly the upload fields of section 4 and nothing else (not the receive time).
+- Ordered by `startedAtEpochMs`, newest first, `resultId` breaking ties. `nextCursor` is `null` on the last page.
+- Leaving out `activity` returns both kinds. A result uploaded before `activity` existed is returned with
+  `"activity": "training"` (proposed by the app session; the backend session confirms or counters).
+- Example: `docs/examples/web-results-page.json`.
+
+### `GET /v1/web/progress`
+
+```json
+{ "programmes": [ { "programmeId": "p-demo", "daysDone": [0, 1, 3], "updatedAtEpochMs": 1767000000000 } ] }
+```
+
+- The merged view of section 5a: `daysDone` ascending; `updatedAtEpochMs` is the newest change or clear.
+- Example: `docs/examples/web-progress.json`.
+
+### Stats
+
+- No stats endpoint in v1. The browser works out stats from the pages it reads (at most 5,000 results, the account
+  limit). The user's time zone is never sent.
 
 ## 6. General
 
@@ -186,6 +304,8 @@ and `EXERCISE_UPLOAD_FIELDS` leave the phone.
   secret is not used.
 - **Android** OAuth clients for `com.elasticninja.trainer`, one per signing key SHA-1 (each build
   machine's debug key, the release key later).
+- On the same Web client, `https://trainer.elasticninja.com` as the only authorised JavaScript origin (no
+  localhost; local development of the site uses a mock API).
 - Client IDs are not secret; they go in a gitignored properties file or the build config.
 
 ## 7a. Posting to Strava (planned, not built; parked, D41)

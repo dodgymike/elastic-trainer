@@ -1,0 +1,50 @@
+{
+    "results": [
+        {
+            "resultId": "00000000-0000-4000-8000-000000000005",
+            "sessionId": "short",
+            "programmeId": "post-run-v1",
+            "startedAtEpochMs": 1767004200000,
+            "finishedAtEpochMs": 1767004560000,
+            "activeSeconds": 330,
+            "completed": false,
+            "activity": "post_run",
+            "exercises": [
+                {
+                    "exerciseId": "pr-calf-straight",
+                    "setsCompleted": 2,
+                    "repsCompleted": 0,
+                    "workSeconds": 60,
+                    "skipped": false
+                },
+                {
+                    "exerciseId": "pr-hip-kneel",
+                    "setsCompleted": 0,
+                    "repsCompleted": 0,
+                    "workSeconds": 0,
+                    "skipped": true
+                }
+            ]
+        },
+        {
+            "resultId": "00000000-0000-4000-8000-000000000003",
+            "sessionId": "q1",
+            "programmeId": "p-demo",
+            "startedAtEpochMs": 1767003600000,
+            "finishedAtEpochMs": 1767003900000,
+            "activeSeconds": 240,
+            "completed": true,
+            "activity": "training",
+            "exercises": [
+                {
+                    "exerciseId": "e-demo-1",
+                    "setsCompleted": 2,
+                    "repsCompleted": 6,
+                    "workSeconds": 120,
+                    "skipped": false
+                }
+            ]
+        }
+    ],
+    "nextCursor": "c-demo-opaque-0001"
+}

@@ -1,0 +1,7 @@
+{
+    "changes": [
+        { "day": 3, "done": true, "changedAtEpochMs": 1767003900000 },
+        { "day": 4, "done": true, "changedAtEpochMs": 1767003900000 },
+        { "day": 5, "done": false, "changedAtEpochMs": 1767004000000 }
+    ]
+}
