@@ -26,4 +26,16 @@ export const PAIRS: Pair[] = [
   t("done/surface-high (graphics)", "done", "surface-high", 3),
   t("accent/track (graphics)", "accent", "track", 3),
   ...[1, 2, 3, 4].map((w) => t(`week-${w}/surface`, `week-${w}`, "surface", 3)),
+  // Trail map: markers and lines on the mountain, ticks on done markers, the rider inside its white outline.
+  ...[1, 2, 3, 4].flatMap((w) => [
+    t(`week-${w}/map-snow (trail)`, `week-${w}`, "map-snow", 3),
+    t(`week-${w}/map-shade (trail)`, `week-${w}`, "map-shade", 3),
+    t(`week-${w}/map-ice (trail)`, `week-${w}`, "map-ice", 3),
+    t(`on-accent/week-${w} (tick)`, "on-accent", `week-${w}`, 3),
+  ]),
+  t("text/map-ice (trail, week 5+)", "text", "map-ice", 3),
+  t("text/map-snow (trail, week 5+)", "text", "map-snow", 3),
+  t("text/map-shade (trail, week 5+)", "text", "map-shade", 3),
+  t("on-accent/text (tick, week 5+)", "on-accent", "text", 3),
+  t("accent/on-accent (rider outline)", "accent", "on-accent", 3),
 ];

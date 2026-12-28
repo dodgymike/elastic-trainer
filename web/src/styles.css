@@ -54,3 +54,40 @@ a:focus-visible { outline: 3px solid var(--color-rest); outline-offset: 2px; }
 @media (min-width: 720px) {
   .top { display: flex; align-items: center; gap: 32px; padding: 16px 16px 0; max-width: 960px; margin: 0 auto; width: 100%; }
 }
+
+.visually-hidden {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;
+  overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
+}
+
+.big-stat {
+  font-family: var(--font-condensed); font-weight: 700; color: var(--color-text);
+  font-size: var(--fs-stat); line-height: var(--lh-stat);
+}
+
+/* Trail map (TrailMap.tsx): page units from TrailMap.kt, on its own background panel so the snow shows inside a card. */
+.trail { margin-top: 12px; padding: 12px; background: var(--color-background); border-radius: var(--radius-card); }
+.trail-map { display: block; width: 100%; max-width: 600px; height: auto; margin: 0 auto; }
+@media (max-width: 719px) {
+  .trail { margin-inline: -12px; padding: 8px; }
+}
+.trail-ice { fill: var(--color-map-ice); }
+.trail-snow { fill: var(--color-map-snow); }
+.trail-shade { fill: var(--color-map-shade); }
+.trail-pine { fill: var(--color-map-pine); }
+.wk-1 { --wk: var(--color-week-1); }
+.wk-2 { --wk: var(--color-week-2); }
+.wk-3 { --wk: var(--color-week-3); }
+.wk-4 { --wk: var(--color-week-4); }
+.wk-n { --wk: var(--color-text); }
+.trail-line, .trail-link { fill: none; stroke: var(--wk); stroke-width: 5; stroke-linecap: round; }
+.trail-link { stroke-dasharray: 1 10; }
+/* White fill until done, as Color.White in the app (on-accent is #ffffff). */
+.trail-marker { fill: var(--color-on-accent); stroke: var(--wk); stroke-width: 3; }
+.is-done .trail-marker { fill: var(--wk); }
+.trail-tick { fill: none; stroke: var(--color-on-accent); stroke-width: 2.5; }
+.trail-rider-halo, .trail-rider-line { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.trail-rider-halo { stroke: var(--color-on-accent); stroke-width: 9; }
+.trail-rider-halo-head { fill: var(--color-on-accent); }
+.trail-rider-line { stroke: var(--color-accent); stroke-width: 4; }
+.trail-rider-head { fill: var(--color-accent); }
