@@ -986,6 +986,11 @@ Numbered, dated, append-only.
     and Clear all like the switch (D29), and is dropped when uploads are switched on again, off, or the account is
     removed; only the one-time notice grants it. A built-in programme's days-done id is its raw id, while a result with
     an unknown session or exercise id gets a swapped programme id (D28), so the website must not assume they match.
+  - Review points (contract v0.3.1, 2026-12-28): each day is stamped with the time the phone first noticed it done or
+    not done (agreement time only for days with no stored time), so an old phone cannot revive days cleared elsewhere.
+    The 51st programme gets 403 `too_many_programmes`; the app then holds only that programme's items and keeps
+    uploading the rest. "Delete all progress" while signed in always sends the clear, whatever the upload switch says,
+    queued and retried until it goes through or the user signs out or the account is gone (owner decision).
 
 - **D47 (2026-12-28) The website scaffold (`web/`).**
   - Carries out D45's website: the scaffold only. The site is built to static files; hosting is owned by the backend session (D45).

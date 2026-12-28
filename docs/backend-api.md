@@ -1,14 +1,15 @@
-# Backend API contract (v0.3)
+# Backend API contract (v0.3.1)
 
 The contract between the Android app (`android/`) and the backend
 (`backend/`). Agreed 2026-12-26 between the Android session and the backend session; the backend's
 own design is `backend/DESIGN.md`. Changes need both sides to agree, and anything that changes what
 leaves the phone needs a DECISIONS.md entry. v0.3 (2026-12-28, ET-74) adds the website's cookie session and read
-API (section 5b) and the app's days-done upload (section 5a), for D45 and D46.
+API (section 5b) and the app's days-done upload (section 5a), for D45 and D46. v0.3.1 (2026-12-28) settles the
+review points: paging, the programme limit, per-day noticed times, web sessions and the headers.
 
 Hosting (backend design): AWS eu-west-1, Go on Lambda behind API Gateway, PostgreSQL (Aurora), KMS for token
 signing, Terraform. Base URLs: `https://api.trainer.elasticninja.com` (live) and
-`https://api.trainer-dev.elasticninja.com` (testing); neither exists yet. The website is
+`https://api.trainer-dev.elasticninja.com` (testing); the dev one exists, the live one does not yet. The website is
 `https://trainer.elasticninja.com`, with `/v1/*` routed to the API (section 5b).
 
 ## 1. Rules for the repo
@@ -116,7 +117,7 @@ and `EXERCISE_UPLOAD_FIELDS` leave the phone.
 }
 ```
 
-- The server accepts `activity`; the app doesn't send it yet.
+- The server accepts `activity`; the app has sent it since ET-71 (18aed5f).
 - One result per single-exercise timer run, and one per "Run whole day" run (one exercise entry per
   timed item, `skipped: true` for skipped ones). Ticks without a timer, pain scores, notes, test
   scores, weights and achievements are never uploaded.
@@ -182,8 +183,10 @@ changed, each stamped with the phone time it noticed the change.
   `done: false` wins. Changes stamped at or before the programme's clear time (below) are ignored.
 - Reply 200 `{ "applied": N, "ignored": N }`.
 - Example: `docs/examples/progress-changes.json`.
+- Each day is stamped with the time this phone first noticed it done or not done. The sign-in or agreement time is
+  used only for days with no stored time, so an old phone cannot bring back days cleared on another phone.
 - Backfill: when the account first agrees, the app sends one changes request with `done: true` for each day already
-  done, all stamped at the agreement time.
+  done, each stamped as above.
 
 ### `POST /v1/progress/{programmeId}/clear`
 
@@ -192,14 +195,17 @@ changed, each stamped with the phone time it noticed the change.
 ```
 
 - Records the clear time (the newest wins), drops that programme's day rows changed at or before it, and ignores
-  changes that arrive later but are stamped at or before it. 204. The app sends it on "Delete all progress".
+  changes that arrive later but are stamped at or before it. 204. The app sends it on "Delete all progress" while
+  signed in, always, whatever the upload switch says: it is queued and retried until it goes through, or the user signs
+  out or the account is gone (owner decision 2026-12-28).
 
 ### Rules for both
 
 - Any `changedAtEpochMs` or `clearedAtEpochMs` more than 24 h ahead of server time: 400, and the whole request is
   refused.
 - `programmeId` uses the id rules of section 4 and goes through the same id swap as results (D28, `UploadIds`).
-  At most 50 programmes per account.
+  At most 50 programmes per account: the 51st gets 403 `{"error":"too_many_programmes"}` and nothing is stored. The
+  app then holds only that programme's items, and keeps uploading results and its other programmes.
 - An unknown field is a 400. Otherwise the same 401, `account_gone`, 429, 503 and `Retry-After` rules as uploads
   (sections 4 and 6).
 - Included in `DELETE /v1/me`, the inactive-account sweep and the re-delete after a backup restore.
@@ -216,7 +222,8 @@ A read-only view of the signed-in person's uploaded results and days done, in th
 - Caching: `index.html` is `no-cache`; hashed assets are `immutable`.
 - Deploy takes a `web/dist` built on the owner's machine (exercise and day names come from the local handover).
   `web/dist` is never committed.
-- Response headers (a CloudFront response-headers policy): HSTS, `Referrer-Policy: no-referrer`,
+- Response headers (set by a CloudFront function, not a response-headers policy; error pages served by CloudFront
+  itself do not carry them): HSTS, `Referrer-Policy: no-referrer`,
   `X-Content-Type-Options: nosniff`, and this Content-Security-Policy:
 
 ```
@@ -233,9 +240,12 @@ object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
 3. `POST /v1/web/session { "idToken" }` → 204 and
    `Set-Cookie: __Host-et_web=<opaque>; HttpOnly; Secure; SameSite=Strict; Path=/`. The ID token is verified as in
    section 2, step 4, except that no account is created. A session ends after 2 hours idle or 12 hours at most.
-   No tokens are kept in browser JavaScript storage.
+   No tokens are kept in browser JavaScript storage. A new sign-in in the same browser replaces and ends the old
+   session. An account keeps its 5 newest web sessions. Signing in on the web counts as using the account for the
+   24-month rule (section 3).
 4. A Google account with no backend account gets 403 `{ "error": "no_account" }` and nothing is created: accounts are
-   created only from the app, where uploads are agreed.
+   created only from the app, where uploads are agreed. After an account is deleted, the cookie gets a plain 401 and
+   signing in again gets 403 `no_account`; web replies never use `account_gone`.
 
 - `GET /v1/web/session` → 200 `{ "signedIn": true }`, or 401.
 - `DELETE /v1/web/session` → 204 and clears the cookie.
@@ -249,7 +259,8 @@ object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
 
 ### `GET /v1/web/results`
 
-Query: `activity=training|post_run`, `since=<epochMs>`, `cursor=<opaque>`, `limit=<1..500>` (default 100).
+Query: `activity=training|post_run`, `since=<epochMs>` (compared with `startedAtEpochMs`), `cursor=<opaque>`,
+`limit=<1..500>` (default 100).
 
 ```json
 { "results": [ { "resultId": "…", "…": "the upload fields of section 4" } ], "nextCursor": "opaque or null" }
@@ -257,8 +268,12 @@ Query: `activity=training|post_run`, `since=<epochMs>`, `cursor=<opaque>`, `limi
 
 - Each result has exactly the upload fields of section 4 and nothing else (not the receive time).
 - Ordered by `startedAtEpochMs`, newest first, `resultId` breaking ties. `nextCursor` is `null` on the last page.
-- Leaving out `activity` returns both kinds. A result uploaded before `activity` existed is returned with
-  `"activity": "training"` (proposed by the app session; the backend session confirms or counters).
+- A page may hold fewer results than `limit` (the database reply has a size cap), so only `nextCursor: null` means the
+  end. A cursor used with a different `activity` or `since` gets 400 `invalid_cursor`.
+- Agreed: leaving out `activity` returns both kinds. A result uploaded without `activity` is returned with
+  `"activity": "training"`.
+- Agreed codes: `bad_origin` (a state-changing cookie call with a wrong `Origin`), `invalid_token` (a bad Google ID
+  token on `POST /v1/web/session`) and `invalid_cursor`.
 - Example: `docs/examples/web-results-page.json`.
 
 ### `GET /v1/web/progress`
