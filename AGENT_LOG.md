@@ -50,3 +50,4 @@ Append-only. One line per gate decision or skipped step, with a justification.
 - 2026-12-27 Start-chooser Settings gear (6c3616b): security and privacy skipped. UI navigation only, no data, storage, permissions or upload change; reviewer PASS.
 - 2026-12-27 Timed-timer results fix (fa66b69): security gate skipped. No new field, storage or permission; privacy-reviewer and reviewer PASS.
 - 2026-12-28 ET-81: privacy-reviewer gate skipped; the web scaffold (theme tokens, shell, hash routes) handles no user data, storage or network calls. reviewer and ui-reviewer approve with nits, security pass; vitest 49 of 49. Android suite not run (no android/ changes).
+- 2026-12-28 ET-85: ui-reviewer and privacy-reviewer skipped; pure stats over already-uploaded fields, no screens, nothing sent, no new field. Reviewer and security pass; web 94 of 94. Two sub-agent reports claimed success before their files existed; caught by checking git status.
