@@ -35,6 +35,7 @@ design/handover/
 # Website (web/)
 web/node_modules/
 web/dist/
+web/dist-e2e/
 web/generated/
 web/config.local.json
 web/test-results/

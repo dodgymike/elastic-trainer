@@ -3,7 +3,7 @@ declare const __dirname: string;
 declare const process: { env: Record<string, string | undefined> };
 declare module "node:fs" {
   export function readFileSync(path: string, enc: "utf8"): string;
-  export function readdirSync(path: string): string[];
+  export function readdirSync(path: string, opts?: { recursive?: boolean }): string[];
   export function existsSync(path: string): boolean;
   export function mkdtempSync(prefix: string): string;
   export function rmSync(path: string, opts?: { recursive?: boolean; force?: boolean }): void;

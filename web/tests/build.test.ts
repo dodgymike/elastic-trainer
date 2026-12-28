@@ -34,6 +34,16 @@ describe("production build", () => {
     expect(html).not.toMatch(/\sstyle\s*=/i);
   });
 
+  it("normal build output has no e2e hooks or dummy client id", () => {
+    const files = (readdirSync(out, { recursive: true }) as string[]).map((f) => join(out, f));
+    for (const f of files) {
+      let text: string;
+      try { text = readFileSync(f, "utf8"); } catch { continue; }
+      expect(text, f).not.toContain("/__e2e__/");
+      expect(text, f).not.toContain("e2e-dummy-client-id");
+    }
+  });
+
   it("emits no module-preload polyfill", () => {
     const js = readdirSync(join(out, "assets")).filter((f) => f.endsWith(".js"));
     for (const f of js) expect(readFileSync(join(out, "assets", f), "utf8")).not.toContain("modulepreload");
