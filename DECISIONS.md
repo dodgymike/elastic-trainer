@@ -1001,3 +1001,10 @@ Numbered, dated, append-only.
   sessionId. Every function is told which activity to use (training or after-run; a missing activity means training),
   so the two never mix. Per-exercise series leave out skipped entries; skips are counted separately. The API client
   (ET-83) must validate results against contract section 4 before they reach these functions.
+
+- **D49 (2026-12-28) Website trail map wording and panel (ET-86).** The web map is a read-only port of the app's trail
+  map (`TrailLayout.kt` to `trailLayout.ts`). Its screen-reader day list calls the first open day "Next up", not the
+  app's "Today", because the site shows uploaded days, not a calendar day. The map sits on its own background panel,
+  because the snow colour equals the card surface; map colours are graphics pairs checked at 3:1 by the contrast test.
+  Two Kotlin layout tests were not ported (a source grep, and one needing the local handover); hand-worked golden
+  coordinates are tested instead.
