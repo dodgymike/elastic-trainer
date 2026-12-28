@@ -15,6 +15,8 @@ import kotlinx.serialization.Serializable
  * The "Upload my results" choice, given by one signed-in account (D28, D29). Another account, or nobody, sees it
  * off. Ask only [uploadEnabledFor]. [afterRunForUserId] is that account agreeing that after-run sessions upload too
  * (D42, D44): set by switching on under the new text or by "Keep uploads on"; a file from before has none.
+ * [daysDoneForUserId] is that account agreeing that programme days done upload too (D46): only its one-time notice
+ * sets it.
  */
 @Serializable
 data class UploadSettings(
@@ -22,6 +24,10 @@ data class UploadSettings(
     val afterRunForUserId: String? = null,
     /** When [afterRunForUserId] agreed: the start-up sweep only takes after-run sessions started since then (D44). */
     val afterRunSinceEpochMs: Long? = null,
+    /** The account that agreed to days done uploading (D46). */
+    val daysDoneForUserId: String? = null,
+    /** When [daysDoneForUserId] agreed: the stamp on the first send of the days already done (D46). */
+    val daysDoneAgreedAtEpochMs: Long? = null,
 ) {
     fun uploadEnabledFor(userId: String?): Boolean = !userId.isNullOrBlank() && userId == enabledForUserId
 
@@ -30,6 +36,13 @@ data class UploadSettings(
 
     /** Uploads are on for [userId] under the old text: the one-time after-run notice is owed (D42). */
     fun afterRunAskFor(userId: String?): Boolean = uploadEnabledFor(userId) && userId != afterRunForUserId
+
+    /** Uploads are on for [userId] and it has agreed to days done being sent (D46). */
+    fun daysDoneEnabledFor(userId: String?): Boolean = uploadEnabledFor(userId) && userId == daysDoneForUserId
+
+    /** Uploads are on for [userId] but days done are not agreed: the one-time days-done notice is owed (D46).
+     * Callers must also check UploadFeatures.SEND_DAYS_DONE (ET-80 wires it). */
+    fun daysDoneAskFor(userId: String?): Boolean = uploadEnabledFor(userId) && userId != daysDoneForUserId
 
     companion object {
         val OFF = UploadSettings()
@@ -56,7 +69,8 @@ class UploadSettingsStore(
 
     /**
      * Turns uploads on for the signed-in [userId] (nobody signed in: nothing changes). With [afterRun] the switch's
-     * text named after-run sessions, so they are agreed too. True once durable.
+     * text named after-run sessions, so they are agreed too. Never grants the days-done agreement and drops any
+     * earlier one: only the notice grants it (D46). True once durable.
      */
     suspend fun enable(userId: String, afterRun: Boolean = UploadFeatures.SEND_ACTIVITY): Boolean = locked {
         if (userId.isBlank()) false else save(
@@ -78,6 +92,16 @@ class UploadSettingsStore(
         val c = current()
         if (!c.uploadEnabledFor(userId)) false
         else c.afterRunEnabledFor(userId) || save(c.copy(afterRunForUserId = userId, afterRunSinceEpochMs = nowMs()))
+    }
+
+    /**
+     * "Agree" in the days-done notice: only while uploads are on for [userId]. An existing agreement keeps its first
+     * time (D46). True once durable.
+     */
+    suspend fun acceptDaysDone(userId: String): Boolean = locked {
+        val c = current()
+        if (!c.uploadEnabledFor(userId)) false
+        else c.daysDoneEnabledFor(userId) || save(c.copy(daysDoneForUserId = userId, daysDoneAgreedAtEpochMs = nowMs()))
     }
 
     /** Turns uploads off. Queued entries stay, unsent (D29). True once durable. */

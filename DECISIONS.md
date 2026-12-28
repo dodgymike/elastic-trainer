@@ -978,6 +978,15 @@ Numbered, dated, append-only.
   - Server side (backend tasks): stored per account and programme; included in account deletion, the inactive-account
     sweep and the re-delete after a backup restore.
   - Keep-list: adding these fields to `ResultExport`'s upload keep-list and its tests is ET-76.
+  - Keep-list and agreement (ET-76, ET-77, 2026-12-28): `ResultExport` adds `PROGRESS_CHANGE_FIELDS` {`day`, `done`,
+    `changedAtEpochMs`} and `PROGRESS_CLEAR_FIELDS` {`clearedAtEpochMs`}; `programmeId` goes only in the path. At most
+    400 changes per request; days outside 0..999 are dropped and larger sets are split. The path id comes from
+    `UploadPrep.progressProgrammeId` (same swap table as results); an id failing the contract pattern sends nothing.
+    The agreement (`daysDoneForUserId`, `daysDoneAgreedAtEpochMs`) belongs to one account, survives sign-out, sign-in
+    and Clear all like the switch (D29), and is dropped when uploads are switched on again, off, or the account is
+    removed; only the one-time notice grants it. A built-in programme's days-done id is its raw id, while a result with
+    an unknown session or exercise id gets a swapped programme id (D28), so the website must not assume they match.
+
 - **D47 (2026-12-28) The website scaffold (`web/`).**
   - Carries out D45's website: the scaffold only. The site is built to static files; hosting is owned by the backend session (D45).
   - Stack: Vite + TypeScript + Preact, with no router, chart, CSS or state library. Why: a small bundle, familiar JSX,
