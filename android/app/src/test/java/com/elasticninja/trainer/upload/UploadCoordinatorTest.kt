@@ -14,7 +14,8 @@ import org.junit.After
 import org.junit.Assert.*
 import org.junit.Test
 
-/** Queueing, account events and the job's scheduling (D34) over real stores in a temp folder. Synthetic ids only. */
+/** Queueing, account events and the job's scheduling (D34) over real stores in a temp folder. Synthetic ids only.
+ *  Pinned to the training-only switch (sendActivity off); after-run uploads are covered by PostRunUploadTest. */
 class UploadCoordinatorTest {
     private val dir = Files.createTempDirectory("uploads").toFile()
     private var now = 1_767_000_000_000L
@@ -51,7 +52,7 @@ class UploadCoordinatorTest {
     )
 
     private fun coordinator(backendOn: Boolean = true) =
-        UploadCoordinator(outbox, settings, { user }, runner, jobs, scope, { now }, backendOn, endSession = { ended += it })
+        UploadCoordinator(outbox, settings, { user }, runner, jobs, scope, { now }, backendOn, endSession = { ended += it }, sendActivity = false)
 
     private fun saved(id: String) = SessionResult(id, "p1", "s1", now - 60_000, now - 1_000, 50, true, listOf(ExerciseLog("e1", 1, 10, 40, false)))
         .also { stored[id] = it }
@@ -65,7 +66,7 @@ class UploadCoordinatorTest {
         val c = coordinator()
         c.onResultSaved(saved("r-off").id) // switch off
         user = null
-        settings.enable("u1")
+        settings.enable("u1", afterRun = false)
         c.onResultSaved(saved("r-signed-out").id) // signed out
         user = "u2"
         c.onResultSaved(saved("r-other").id) // on for another account
@@ -98,7 +99,7 @@ class UploadCoordinatorTest {
 
     @Test fun accountEventsMapToTheOutboxAndTheSwitch() = runBlocking {
         val c = coordinator()
-        settings.enable("u1")
+        settings.enable("u1", afterRun = false)
         c.onResultSaved(saved("r1").id)
         jobs.seen.clear()
 
@@ -114,19 +115,19 @@ class UploadCoordinatorTest {
         assertEquals(UploadSettings.OFF, settings.get()) // switch off for that account
         assertEquals("cancel", jobs.seen.last())
 
-        settings.enable("u1")
+        settings.enable("u1", afterRun = false)
         c.onResultSaved(saved("r2").id)
         c.accountDeleted("u1"); c.flush()
         assertEquals(emptyList<OutboxEntry>(), outbox.state().entries)
         assertEquals(UploadSettings.OFF, settings.get())
 
-        settings.enable("u2")
+        settings.enable("u2", afterRun = false)
         c.accountDeleted("u1"); c.flush()
         assertEquals(UploadSettings("u2"), settings.get()) // another account's switch is left alone
     }
 
     @Test fun appStartPurgesExpiredSignedOutAccounts() = runBlocking {
-        settings.enable("old")
+        settings.enable("old", afterRun = false)
         outbox.enqueue("r-old", "old", UploadSettings("old"))
         outbox.signOut("old")
         now += Outbox.SIGNED_OUT_KEEP_MS
@@ -136,7 +137,7 @@ class UploadCoordinatorTest {
 
     @Test fun runUploadsThenSchedulesFromTheHintNeverSooner() = runBlocking {
         val c = coordinator()
-        settings.enable("u1")
+        settings.enable("u1", afterRun = false)
         c.onResultSaved(saved("r1").id)
         jobs.seen.clear()
         c.runNow()
@@ -157,7 +158,7 @@ class UploadCoordinatorTest {
 
     @Test fun aSaveAfterSignOutQueuesNothingAndKeepsTheClock() = runBlocking {
         val c = coordinator()
-        settings.enable("u1")
+        settings.enable("u1", afterRun = false)
         // The session is signed out before it fires the event; the save comes after.
         user = null
         c.signedOut("u1")
@@ -168,7 +169,7 @@ class UploadCoordinatorTest {
 
     @Test fun aSaveBeforeSignOutIsQueuedAndTheClockStillStarts() = runBlocking {
         val c = coordinator()
-        settings.enable("u1")
+        settings.enable("u1", afterRun = false)
         c.onResultSaved(saved("r1").id)
         user = null
         c.signedOut("u1"); c.flush()
@@ -185,7 +186,7 @@ class UploadCoordinatorTest {
 
     @Test fun accountGoneFromTheUploadTurnsTheSwitchOffAndEndsTheSession() = runBlocking {
         val c = coordinator()
-        settings.enable("u1")
+        settings.enable("u1", afterRun = false)
         c.onResultSaved(saved("r1").id)
         reply = { UploadHttpReply(401, "{\"error\":\"account_gone\"}") }
         c.runNow()
@@ -196,7 +197,7 @@ class UploadCoordinatorTest {
 
     @Test fun aSignOutDuringARunCancelsAndNothingIsRescheduled() = runBlocking {
         val c = coordinator()
-        settings.enable("u1")
+        settings.enable("u1", afterRun = false)
         c.onResultSaved(saved("r1").id)
         c.onResultSaved(saved("r2").id)
         jobs.seen.clear()
@@ -216,7 +217,7 @@ class UploadCoordinatorTest {
 
     @Test fun heldResultsAreCountedApartFromThoseWaiting() = runBlocking {
         val c = coordinator()
-        settings.enable("u1")
+        settings.enable("u1", afterRun = false)
         c.onResultSaved(saved("r1").id)
         reply = { UploadHttpReply(400, "{\"error\":\"invalid_request\"}") } // the server refuses the batch: held
         c.runNow()
@@ -229,7 +230,7 @@ class UploadCoordinatorTest {
     }
 
     @Test fun appStartKeepsAJobTheLastProcessScheduled() = runBlocking {
-        settings.enable("u1")
+        settings.enable("u1", afterRun = false)
         outbox.enqueue("r1", "u1", UploadSettings("u1"))
         coordinator().start()
         assertEquals(listOf("schedule 0 Keep"), jobs.seen)
@@ -237,7 +238,7 @@ class UploadCoordinatorTest {
 
     @Test fun nothingRunsOrQueuesWithoutABackend() = runBlocking {
         val c = coordinator(backendOn = false)
-        settings.enable("u1")
+        settings.enable("u1", afterRun = false)
         c.start()
         c.onResultSaved(saved("r1").id)
         c.runNow()
@@ -247,7 +248,7 @@ class UploadCoordinatorTest {
 
     @Test fun storageFullResultsAreCountedApartAndTriedAgainOnlyAtStartOrSignIn() = runBlocking {
         val c = coordinator()
-        settings.enable("u1")
+        settings.enable("u1", afterRun = false)
         c.onResultSaved(saved("r1").id)
         c.onResultSaved(saved("r2").id)
         reply = { UploadHttpReply(403, "{\"error\":\"storage_full\"}") }
@@ -270,7 +271,7 @@ class UploadCoordinatorTest {
 
     @Test fun appOpenedDuringARunNeverClearsTheMarkThatRunSets() = runBlocking {
         val c = coordinator()
-        settings.enable("u1")
+        settings.enable("u1", afterRun = false)
         c.onResultSaved(saved("r1").id)
         val sending = kotlinx.coroutines.CompletableDeferred<Unit>()
         val release = kotlinx.coroutines.CompletableDeferred<Unit>()

@@ -13,11 +13,23 @@ import kotlinx.serialization.Serializable
 
 /**
  * The "Upload my results" choice, given by one signed-in account (D28, D29). Another account, or nobody, sees it
- * off. Ask only [uploadEnabledFor].
+ * off. Ask only [uploadEnabledFor]. [afterRunForUserId] is that account agreeing that after-run sessions upload too
+ * (D42, D44): set by switching on under the new text or by "Keep uploads on"; a file from before has none.
  */
 @Serializable
-data class UploadSettings(val enabledForUserId: String? = null) {
+data class UploadSettings(
+    val enabledForUserId: String? = null,
+    val afterRunForUserId: String? = null,
+    /** When [afterRunForUserId] agreed: the start-up sweep only takes after-run sessions started since then (D44). */
+    val afterRunSinceEpochMs: Long? = null,
+) {
     fun uploadEnabledFor(userId: String?): Boolean = !userId.isNullOrBlank() && userId == enabledForUserId
+
+    /** Uploads are on for [userId] and it has agreed to after-run sessions being sent. */
+    fun afterRunEnabledFor(userId: String?): Boolean = uploadEnabledFor(userId) && userId == afterRunForUserId
+
+    /** Uploads are on for [userId] under the old text: the one-time after-run notice is owed (D42). */
+    fun afterRunAskFor(userId: String?): Boolean = uploadEnabledFor(userId) && userId != afterRunForUserId
 
     companion object {
         val OFF = UploadSettings()
@@ -42,9 +54,30 @@ class UploadSettingsStore(
     /** The saved choice; off when missing or unreadable. */
     suspend fun get(): UploadSettings = locked { current() }
 
-    /** Turns uploads on for the signed-in [userId] (nobody signed in: nothing changes). True once durable. */
-    suspend fun enable(userId: String): Boolean = locked {
-        if (userId.isBlank()) false else save(UploadSettings(enabledForUserId = userId))
+    /**
+     * Turns uploads on for the signed-in [userId] (nobody signed in: nothing changes). With [afterRun] the switch's
+     * text named after-run sessions, so they are agreed too. True once durable.
+     */
+    suspend fun enable(userId: String, afterRun: Boolean = UploadFeatures.SEND_ACTIVITY): Boolean = locked {
+        if (userId.isBlank()) false else save(
+            UploadSettings(enabledForUserId = userId, afterRunForUserId = userId.takeIf { afterRun }, afterRunSinceEpochMs = nowMs().takeIf { afterRun }),
+        )
+    }
+
+    /**
+     * Sign-in, sign-out or Clear all: the start-up sweep only takes after-run sessions started from now, so nothing done
+     * signed out, under another account or before a reset is ever queued for this one (D44). True once durable.
+     */
+    suspend fun restartAfterRunWindow(): Boolean = locked {
+        val c = current()
+        if (c.afterRunForUserId == null) true else save(c.copy(afterRunSinceEpochMs = nowMs()))
+    }
+
+    /** "Keep uploads on" in the after-run notice: only while uploads are on for [userId]. True once durable. */
+    suspend fun acceptAfterRun(userId: String): Boolean = locked {
+        val c = current()
+        if (!c.uploadEnabledFor(userId)) false
+        else c.afterRunEnabledFor(userId) || save(c.copy(afterRunForUserId = userId, afterRunSinceEpochMs = nowMs()))
     }
 
     /** Turns uploads off. Queued entries stay, unsent (D29). True once durable. */

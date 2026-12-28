@@ -70,7 +70,8 @@ class UploadKeepListTest {
 
     @Test fun uploadBatchHoldsOnlyTheKeepList() = runTest {
         val all = results()
-        val plan = ResultExport.toUploadBatches(all, nowMs = 10_000L)
+        // As the app sends once UploadFeatures.SEND_ACTIVITY is on: every result names its activity (D44).
+        val plan = ResultExport.toUploadBatches(all, nowMs = 10_000L, activityOf = { ResultExport.ACTIVITY_TRAINING })
         assertTrue(plan.rejected.isEmpty())
         val batch = plan.batches.single()
         val root = Json.parseToJsonElement(batch.body).jsonObject
@@ -88,7 +89,7 @@ class UploadKeepListTest {
 
     @Test fun keepListFieldSetIsPinned() {
         assertEquals(setOf("resultId", "sessionId", "programmeId", "startedAtEpochMs", "finishedAtEpochMs",
-            "activeSeconds", "completed", "exercises"), ResultExport.UPLOAD_FIELDS)
+            "activeSeconds", "completed", "activity", "exercises"), ResultExport.UPLOAD_FIELDS)
         assertEquals(setOf("exerciseId", "setsCompleted", "repsCompleted", "workSeconds", "skipped"),
             ResultExport.EXERCISE_UPLOAD_FIELDS)
     }

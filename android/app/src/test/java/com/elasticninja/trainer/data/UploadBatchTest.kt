@@ -146,7 +146,11 @@ class UploadBatchTest {
         val wholeDay = SessionResult(rid(singles.size + 1), p.id, day.id, start, start + 300_000, 240, false,
             day.items.mapIndexed { i, item -> ExerciseLog(item.exerciseId, if (i == 0) 2 else 0, if (i == 0) 6 else 0, if (i == 0) 120 else 0, i != 0) })
         val bad = SessionResult(rid(singles.size + 2), p.id, day.id, start, start - 1, 0, false, emptyList()) // never sent
-        val plan = ResultExport.toUploadBatches(singles + wholeDay + bad, nowMs = t0 + ResultExport.DAY_MS)
+        // An invented after-run session (D44): the built-in routine's ids, activity post_run.
+        val afterRun = SessionResult(rid(singles.size + 3), "post-run-v1", "short", start + 600_000, start + 960_000, 330, false,
+            listOf(ExerciseLog("pr-calf-straight", 2, 0, 60, false), ExerciseLog("pr-hip-kneel", 0, 0, 0, true)))
+        val plan = ResultExport.toUploadBatches(singles + wholeDay + bad + afterRun, nowMs = t0 + ResultExport.DAY_MS,
+            activityOf = { if (it.programmeId == "post-run-v1") ResultExport.ACTIVITY_POST_RUN else ResultExport.ACTIVITY_TRAINING })
         assertEquals(listOf(ResultExport.LocalReject(bad.id, "started_after_finished")), plan.rejected)
         val actual = Json.parseToJsonElement(plan.batches.single().body)
         val pretty = Json { prettyPrint = true }.encodeToString(JsonElement.serializer(), actual) + "\n"

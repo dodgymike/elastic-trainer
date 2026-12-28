@@ -10,14 +10,10 @@ import (
 	"time"
 )
 
-// aheadOfApp is the approved field that the server takes and the app does not send yet. Once the app sends it, add
-// it to uploadFields and remove this.
-const aheadOfApp = "activity"
-
 // Copied from the app's ResultExport.UPLOAD_FIELDS and EXERCISE_UPLOAD_FIELDS.
 var (
 	uploadFields = []string{"sessionId", "programmeId", "startedAtEpochMs", "finishedAtEpochMs",
-		"activeSeconds", "completed", "exercises"}
+		"activeSeconds", "completed", "activity", "exercises"}
 	exerciseUploadFields = []string{"exerciseId", "setsCompleted", "repsCompleted", "workSeconds", "skipped"}
 )
 
@@ -32,7 +28,7 @@ func TestJSONFieldsEqualKeepList(t *testing.T) {
 		return out
 	}
 	sorted := func(s []string) []string { s = slices.Clone(s); slices.Sort(s); return s }
-	if got, want := names(Result{}), sorted(append(slices.Clone(uploadFields), "resultId", aheadOfApp)); !slices.Equal(got, want) {
+	if got, want := names(Result{}), sorted(append(slices.Clone(uploadFields), "resultId")); !slices.Equal(got, want) {
 		t.Errorf("Result fields = %v, want %v", got, want)
 	}
 	if got, want := names(Exercise{}), sorted(exerciseUploadFields); !slices.Equal(got, want) {
@@ -79,8 +75,7 @@ func TestAppExport(t *testing.T) {
 		newest = max(newest, r.FinishedAtEpochMs)
 		ids = append(ids, r.ResultID)
 	}
-	// Equal as JSON values, whatever the fixture's spacing and field order, with the activity a result has
-	// when none is sent.
+	// Equal as JSON values, whatever the fixture's spacing and field order.
 	same := func(r Result, sent json.RawMessage) {
 		t.Helper()
 		var got any
@@ -91,7 +86,6 @@ func TestAppExport(t *testing.T) {
 		if err := json.Unmarshal(sent, &want); err != nil {
 			t.Fatal(err)
 		}
-		want[aheadOfApp] = "training"
 		if !reflect.DeepEqual(got, any(want)) {
 			t.Errorf("result = %v\nwant %v", got, want)
 		}

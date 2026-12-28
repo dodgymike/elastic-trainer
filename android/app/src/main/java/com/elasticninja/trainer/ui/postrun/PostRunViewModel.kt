@@ -26,7 +26,9 @@ enum class SaveStatus { IDLE, SAVING, SAVED, FAILED }
  * One post-run session on screen (D40): item statuses, the open timer this screen started, and saving the session to
  * [log]. Each change is saved as it happens under the session's id (the log replaces by id), so process death keeps
  * an "ended early" record; [state] keeps the id and statuses, so a restored screen carries on with the same record.
- * Finishing a timer marks its item done; nothing here touches programme progress. [nowMs] is wall time.
+ * Finishing a timer marks its item done; nothing here touches programme progress. [nowMs] is wall time. [onFinal]
+ * gets the record's id once it is final: saved with every item done (finished), or left with a saved record
+ * ([reset]); at most once per visit, never for a partial save as it goes (D44).
  */
 class PostRunViewModel(
     val loaded: LoadedRoutine,
@@ -36,6 +38,9 @@ class PostRunViewModel(
     timerStates: StateFlow<TimerState?>,
     private val state: SavedStateHandle = SavedStateHandle(),
     id: String = UUID.randomUUID().toString(),
+    private val onFinal: (String) -> Unit = {},
+    /** The record's first save in this visit (its upload eligibility is fixed then, D44). */
+    private val onFirstSave: (String) -> Unit = {},
 ) : ViewModel() {
     val routine = loaded.routine
     val items: List<PostRunItem> = PostRunPlan.items(routine, sessionKey)
@@ -152,8 +157,11 @@ class PostRunViewModel(
         }
     }
 
-    /** After leaving: the next visit starts a fresh session with a new id. */
+    /** After leaving: a saved record is final ([onFinal]); the next visit starts a fresh session with a new id. */
     fun reset() {
+        if (state.get<Boolean>(KEY_SAVED) == true && state.get<Boolean>(KEY_FINAL) != true) onFinal(_progress.value.id)
+        state[KEY_FINAL] = false
+        state[KEY_STARTED_SENT] = false
         active = null
         _activeTag.value = null
         update { PostRunProgress(UUID.randomUUID().toString(), sessionKey, emptyMap()) }
@@ -188,7 +196,13 @@ class PostRunViewModel(
         try {
             when {
                 p.anyDone -> log.record(p.result(routine, items, nowMs(), runningMs = active?.totalMs ?: 0))
-                    .also { if (it) state[KEY_SAVED] = true }
+                    .also {
+                        if (it) {
+                            if (state.get<Boolean>(KEY_STARTED_SENT) != true) { state[KEY_STARTED_SENT] = true; onFirstSave(p.id) }
+                            state[KEY_SAVED] = true
+                            if (p.completed(items)) finalOnce(p.id)
+                        }
+                    }
                 saved -> log.remove(p.id).also { if (it) state[KEY_SAVED] = false }
                 else -> true
             }
@@ -197,6 +211,13 @@ class PostRunViewModel(
         } catch (e: Exception) {
             false
         }
+    }
+
+    /** Finished: the record is final now, so it can upload without waiting for the user to leave. */
+    private fun finalOnce(id: String) {
+        if (state.get<Boolean>(KEY_FINAL) == true) return
+        state[KEY_FINAL] = true
+        onFinal(id)
     }
 
     private fun update(f: (PostRunProgress) -> PostRunProgress) {
@@ -230,5 +251,7 @@ class PostRunViewModel(
         const val KEY_STARTED = "postrun.started"
         const val KEY_ACTIVE = "postrun.activeMs"
         const val KEY_SAVED = "postrun.saved"
+        const val KEY_FINAL = "postrun.final"
+        const val KEY_STARTED_SENT = "postrun.firstSaved"
     }
 }

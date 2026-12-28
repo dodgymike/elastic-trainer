@@ -205,4 +205,66 @@ class PostRunViewModelTest {
         awaitLog { it.singleOrNull()?.exercises?.get(2)?.skipped == false }
         assertEquals(listOf("visit-1"), runBlocking { log.load() }.map { it.id })
     }
+
+    @Test fun onlyLeavingWithASavedRecordMakesItFinalOnce() {
+        val finals = mutableListOf<String>()
+        val v = PostRunViewModel(loaded, "short", log, { now }, timers, SavedStateHandle(), id = "visit-1", onFinal = { finals += it })
+            .also { made += it }
+        val first = v.items.first().position
+        v.setDone(first, true) // saved as it goes: not final
+        runBlocking { v.awaitSaves() }
+        assertTrue(save(v))
+        assertEquals(emptyList<String>(), finals)
+        v.reset() // left
+        assertEquals(listOf("visit-1"), finals)
+        v.reset() // a fresh visit with nothing saved: nothing more
+        assertEquals(listOf("visit-1"), finals)
+        assertFalse(v.progress.value.id == "visit-1")
+    }
+
+    @Test fun leavingWithNothingDoneIsNeverFinal() {
+        val finals = mutableListOf<String>()
+        val v = PostRunViewModel(loaded, "short", log, { now }, timers, SavedStateHandle(), id = "visit-1", onFinal = { finals += it })
+            .also { made += it }
+        val first = v.items.first().position
+        v.setDone(first, true)
+        v.setDone(first, false) // unticked again: the record is removed
+        runBlocking { v.awaitSaves() }
+        assertTrue(save(v))
+        v.reset()
+        assertEquals(emptyList<String>(), finals)
+    }
+
+    @Test fun finishingEveryItemMakesTheRecordFinalWithoutLeavingAndOnlyOnce() {
+        val finals = mutableListOf<String>()
+        val v = PostRunViewModel(loaded, "short", log, { now }, timers, SavedStateHandle(), id = "visit-1", onFinal = { finals += it })
+            .also { made += it }
+        val (last, rest) = v.items.last() to v.items.dropLast(1)
+        rest.forEach { v.setDone(it.position, true) }
+        runBlocking { v.awaitSaves() }
+        assertEquals(emptyList<String>(), finals) // partly done: saved as it goes, not final
+        v.setDone(last.position, true)
+        runBlocking { v.awaitSaves() }
+        assertEquals(listOf("visit-1"), finals)
+        v.setDone(last.position, false); v.setDone(last.position, true) // edits after finishing
+        runBlocking { v.awaitSaves() }
+        assertTrue(save(v))
+        v.reset() // leaving afterwards adds nothing
+        assertEquals(listOf("visit-1"), finals)
+    }
+
+    @Test fun theFirstSaveIsReportedOncePerVisit() {
+        val firsts = mutableListOf<String>()
+        val v = PostRunViewModel(loaded, "short", log, { now }, timers, SavedStateHandle(), id = "visit-1", onFirstSave = { firsts += it })
+            .also { made += it }
+        v.setDone(v.items[0].position, true)
+        v.setDone(v.items[1].position, true)
+        runBlocking { v.awaitSaves() }
+        assertEquals(listOf("visit-1"), firsts)
+        v.reset()
+        v.setDone(v.items[0].position, true)
+        runBlocking { v.awaitSaves() }
+        assertEquals(2, firsts.size)
+        assertFalse(firsts[1] == "visit-1")
+    }
 }

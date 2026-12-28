@@ -21,11 +21,18 @@ data class OutboxEntry(
     val storageFull: Boolean = false,
 )
 
-/** The whole outbox: entries plus when each signed-out account signed out (for the 30-day purge). */
+/**
+ * The whole outbox: entries plus when each signed-out account signed out (for the 30-day purge). [queuedOnce] holds
+ * the ids of after-run sessions already queued, or final while they could not be (newest [Outbox.QUEUED_ONCE_KEEP]),
+ * so a record is queued at most once and never later than when it became final (D44).
+ */
 @Serializable
 data class OutboxState(
     val entries: List<OutboxEntry> = emptyList(),
     val signedOutAtEpochMs: Map<String, Long> = emptyMap(),
+    val queuedOnce: List<String> = emptyList(),
+    /** When this outbox was reset (set aside as unreadable, or emptied by Clear all): [queuedOnce] from before is lost. */
+    val resetAtEpochMs: Long? = null,
 )
 
 /** Error codes stored in [OutboxEntry.lastError]. */
@@ -75,6 +82,8 @@ object Outbox {
     /** A Retry-After larger than this is treated as this. */
     const val MAX_RETRY_AFTER_MS = 24L * 60 * 60 * 1000
     private val CODE = Regex("^[a-z0-9_]{1,32}$")
+    /** As many as the after-run log keeps (RoutineLog.MAX_RECORDS). */
+    const val QUEUED_ONCE_KEEP = 1_000
 
     /**
      * Queues [resultId] for [userId] only when [consent] says uploads are on for that signed-in account. A result
@@ -86,6 +95,25 @@ object Outbox {
         if (userId in state.signedOutAtEpochMs || state.entries.any { it.resultId == resultId }) return state
         return state.copy(entries = state.entries + OutboxEntry(resultId, userId, nowMs))
     }
+
+    /**
+     * [enqueue] for a record that must upload at most once (a final after-run session, D44): an id queued before,
+     * even if since sent or purged, is never queued again, so a later save of the same record makes no second upload.
+     */
+    fun enqueueOnce(state: OutboxState, resultId: String, userId: String?, consent: UploadSettings, nowMs: Long): OutboxState {
+        if (resultId in state.queuedOnce) return state
+        val next = enqueue(state, resultId, userId, consent, nowMs)
+        if (next === state) return state
+        return next.copy(queuedOnce = (state.queuedOnce + resultId).takeLast(QUEUED_ONCE_KEEP))
+    }
+
+    /**
+     * A final after-run session that may not be queued (signed out, uploads off or not agreed): remembered as decided,
+     * so the start-up sweep for stale sessions never queues it later.
+     */
+    fun markDecided(state: OutboxState, resultId: String): OutboxState =
+        if (resultId.isBlank() || resultId in state.queuedOnce) state
+        else state.copy(queuedOnce = (state.queuedOnce + resultId).takeLast(QUEUED_ONCE_KEEP))
 
     /** Every entry queued for [userId]; never another account's. */
     fun pendingFor(state: OutboxState, userId: String): List<OutboxEntry> = state.entries.filter { it.userId == userId }
@@ -202,14 +230,14 @@ object Outbox {
     fun purgeExpired(state: OutboxState, nowMs: Long): OutboxState {
         val marks = state.signedOutAtEpochMs.mapValues { minOf(it.value, nowMs) }
         val expired = marks.filterValues { nowMs - it >= SIGNED_OUT_KEEP_MS }.keys
-        val next = OutboxState(
+        val next = state.copy(
             entries = state.entries.filterNot { it.userId in expired },
             signedOutAtEpochMs = marks - expired,
         )
         return if (next == state) state else next
     }
 
-    private fun purge(state: OutboxState, userId: String) = OutboxState(
+    private fun purge(state: OutboxState, userId: String) = state.copy(
         entries = state.entries.filterNot { it.userId == userId },
         signedOutAtEpochMs = state.signedOutAtEpochMs - userId,
     )

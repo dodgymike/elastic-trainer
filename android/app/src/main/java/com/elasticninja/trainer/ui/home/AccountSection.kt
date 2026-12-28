@@ -17,6 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -224,7 +225,7 @@ private fun UploadControls(uploads: UploadSwitch) {
         Spacer(Modifier.width(12.dp))
         Switch(checked = status.enabled, onCheckedChange = null)
     }
-    Text(stringResource(R.string.upload_help), color = TrainerColors.TextMuted, style = MaterialTheme.typography.bodyMedium)
+    Text(stringResource(if (status.includesAfterRun) R.string.upload_help_after_run else R.string.upload_help), color = TrainerColors.TextMuted, style = MaterialTheme.typography.bodyMedium)
     Spacer(Modifier.height(4.dp))
     Text(stringResource(R.string.upload_help_off), color = TrainerColors.TextMuted, style = MaterialTheme.typography.bodyMedium)
     // Off with nothing waiting says nothing. While storage is full nothing more uploads, so one line counts it all.
@@ -243,6 +244,24 @@ private fun UploadControls(uploads: UploadSwitch) {
         Spacer(Modifier.height(4.dp))
         Text(pluralStringResource(R.plurals.upload_held, status.held, status.held), style = MaterialTheme.typography.bodyMedium)
     }
+}
+
+/**
+ * The one-time "Uploads now include your after-run sessions" notice (D42, D44) for an account that switched uploads on
+ * under the old text. It stays until answered: back and taps outside do nothing, and until then after-run sessions are
+ * not queued (training results still are).
+ */
+@Composable
+fun AfterRunUploadNotice(uploads: UploadSwitch) {
+    val status by uploads.status.collectAsStateWithLifecycle()
+    if (!status.askAfterRun) return
+    AlertDialog(
+        onDismissRequest = {},
+        title = { Text(stringResource(R.string.upload_reask_title)) },
+        text = { Text(stringResource(R.string.upload_reask_body)) },
+        confirmButton = { Button(onClick = { uploads.answerAfterRun(keep = true) }) { Text(stringResource(R.string.upload_reask_keep)) } },
+        dismissButton = { TextButton(onClick = { uploads.answerAfterRun(keep = false) }) { Text(stringResource(R.string.upload_reask_off)) } },
+    )
 }
 
 @Composable

@@ -144,7 +144,8 @@ fun PostRunScreen(session: String, onClose: () -> Unit) {
     // One per session key; reset on leaving, so the next visit is a fresh session. The saved state keeps the record's
     // id, so a screen restored after process death carries on with the same record.
     val vm: PostRunViewModel = viewModel(key = "post-run-$session", factory = viewModelFactory {
-        initializer { PostRunViewModel(loaded, session, container.routineLog, System::currentTimeMillis, TimerHub.state, createSavedStateHandle()) }
+        initializer { PostRunViewModel(loaded, session, container.routineLog, System::currentTimeMillis, TimerHub.state, createSavedStateHandle(),
+            onFinal = container::postRunFinal, onFirstSave = container::postRunStarted) }
     })
     val data by container.repository.data.collectAsStateWithLifecycle()
     val context = LocalContext.current
