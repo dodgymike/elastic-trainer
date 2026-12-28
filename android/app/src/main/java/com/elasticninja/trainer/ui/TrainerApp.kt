@@ -28,6 +28,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigation.NavType
 import com.elasticninja.trainer.ui.home.AfterRunUploadNotice
+import com.elasticninja.trainer.ui.home.DaysDoneUploadNotice
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -98,8 +99,9 @@ fun TrainerApp(container: AppContainer) {
                     null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = TrainerColors.Accent) }
                     else -> AppNavHost(container, if (showChooser) Routes.CHOOSER else s)
                 }
-                // Over any screen, once, for accounts that switched uploads on before after-run uploads (D42, D44).
-                container.uploads?.let { AfterRunUploadNotice(it) }
+                // Over any screen, once, for accounts that switched uploads on before after-run uploads (D42, D44),
+                // then days done (D46); the second waits for the first.
+                container.uploads?.let { AfterRunUploadNotice(it); DaysDoneUploadNotice(it) }
             }
         }
     }

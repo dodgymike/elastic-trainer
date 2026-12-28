@@ -111,7 +111,7 @@ class PostRunUploadTest {
         c.onResultSaved(training("t-1").id)
         c.runNow()
         assertFalse(sent().single().containsKey("activity"))
-        c.setUploads(true); c.flush()
+        c.setUploads(false); c.setUploads(true); c.flush()
         assertFalse(c.status.value.askAfterRun)
         assertFalse(c.status.value.includesAfterRun)
         assertNull(settings.get().afterRunForUserId) // switched on under the old text

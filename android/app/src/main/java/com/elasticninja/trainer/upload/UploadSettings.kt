@@ -69,11 +69,12 @@ class UploadSettingsStore(
 
     /**
      * Turns uploads on for the signed-in [userId] (nobody signed in: nothing changes). With [afterRun] the switch's
-     * text named after-run sessions, so they are agreed too. Never grants the days-done agreement and drops any
-     * earlier one: only the notice grants it (D46). True once durable.
+     * text named after-run sessions, so they are agreed too. Only an off-to-on change rebuilds the settings, dropping
+     * any days-done agreement (only the notice grants it, D46); already on for [userId] leaves them as they are.
+     * True once durable.
      */
     suspend fun enable(userId: String, afterRun: Boolean = UploadFeatures.SEND_ACTIVITY): Boolean = locked {
-        if (userId.isBlank()) false else save(
+        if (userId.isBlank()) false else current().uploadEnabledFor(userId) || save(
             UploadSettings(enabledForUserId = userId, afterRunForUserId = userId.takeIf { afterRun }, afterRunSinceEpochMs = nowMs().takeIf { afterRun }),
         )
     }

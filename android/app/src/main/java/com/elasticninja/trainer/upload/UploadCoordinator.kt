@@ -112,6 +112,10 @@ data class UploadStatus(
     val askAfterRun: Boolean = false,
     /** The switch's text names after-run sessions ([UploadFeatures.SEND_ACTIVITY]). */
     val includesAfterRun: Boolean = false,
+    /** Uploads are on but days done are not agreed: the one-time days-done notice shows (D46). */
+    val askDaysDone: Boolean = false,
+    /** The switch's text names days done ([UploadFeatures.SEND_DAYS_DONE]). */
+    val includesDaysDone: Boolean = false,
 )
 
 /** The "Upload my results" switch as the screen sees it. */
@@ -121,6 +125,8 @@ interface UploadSwitch {
     fun refresh()
     /** The after-run notice's answer: [keep] "Keep uploads on", else "Turn uploads off". */
     fun answerAfterRun(keep: Boolean) {}
+    /** The days-done notice's answer: [keep] "Keep uploads on", else "Turn uploads off". */
+    fun answerDaysDone(keep: Boolean) {}
 }
 
 /**
@@ -141,6 +147,7 @@ class UploadCoordinator(
     private val endSession: suspend (userId: String) -> Unit = {},
     private val log: (String) -> Unit = {},
     private val sendActivity: Boolean = UploadFeatures.SEND_ACTIVITY,
+    private val sendDaysDone: Boolean = UploadFeatures.SEND_DAYS_DONE,
 ) : AccountEvents, UploadSwitch {
     private val _status = MutableStateFlow(UploadStatus())
     override val status: StateFlow<UploadStatus> = _status
@@ -344,6 +351,20 @@ class UploadCoordinator(
         refreshStatus()
     }
 
+    /** The days-done notice (D46): keep records the agreement; turning off is the switch going off. */
+    override fun answerDaysDone(keep: Boolean) = post {
+        val userId = signedInUser()
+        // Never record an agreement for a notice that cannot show (flag off).
+        if (userId != null && (sendDaysDone || !keep)) {
+            if (keep) {
+                if (!settings.acceptDaysDone(userId)) log("upload: could not save the days-done answer")
+            } else if (settings.disable()) {
+                decide(UploadEvent.SwitchedOff)
+            }
+        }
+        refreshStatus()
+    }
+
     /**
      * The user opened the app (MainActivity only, not the upload job's cold start): storage-full results may try once
      * more (D36). Skipped while a run is in flight, so it never clears a mark that run just set.
@@ -413,6 +434,7 @@ class UploadCoordinator(
         _status.value = UploadStatus(
             enabled, pending.count { !it.held && !it.storageFull }, pending.count { it.held }, pending.count { it.storageFull },
             askAfterRun = sendActivity && consent.afterRunAskFor(userId), includesAfterRun = sendActivity,
+            askDaysDone = sendDaysDone && consent.daysDoneAskFor(userId), includesDaysDone = sendDaysDone,
         )
     }
 

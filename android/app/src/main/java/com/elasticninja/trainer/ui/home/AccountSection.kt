@@ -3,6 +3,7 @@ package com.elasticninja.trainer.ui.home
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import androidx.annotation.StringRes
 import java.lang.ref.WeakReference
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -226,7 +227,12 @@ private fun UploadControls(uploads: UploadSwitch) {
         Spacer(Modifier.width(12.dp))
         Switch(checked = status.enabled, onCheckedChange = null)
     }
-    Text(stringResource(if (status.includesAfterRun) R.string.upload_help_after_run else R.string.upload_help), color = TrainerColors.TextMuted, style = MaterialTheme.typography.bodyMedium)
+    val help = when {
+        status.includesDaysDone && status.includesAfterRun -> R.string.upload_help_days_done
+        status.includesAfterRun -> R.string.upload_help_after_run
+        else -> R.string.upload_help
+    }
+    Text(stringResource(help), color = TrainerColors.TextMuted, style = MaterialTheme.typography.bodyMedium)
     Spacer(Modifier.height(4.dp))
     Text(stringResource(R.string.upload_help_off), color = TrainerColors.TextMuted, style = MaterialTheme.typography.bodyMedium)
     // Off with nothing waiting says nothing. While storage is full nothing more uploads, so one line counts it all.
@@ -259,11 +265,33 @@ fun AfterRunUploadNotice(uploads: UploadSwitch) {
     AlertDialog(
         onDismissRequest = {},
         title = { Text(stringResource(R.string.upload_reask_title)) },
-        text = { Text(stringResource(R.string.upload_reask_body)) },
+        text = { ScrollingBody(R.string.upload_reask_body) },
         confirmButton = { Button(onClick = { uploads.answerAfterRun(keep = true) }) { Text(stringResource(R.string.upload_reask_keep)) } },
         dismissButton = { TextButton(onClick = { uploads.answerAfterRun(keep = false) }) { Text(stringResource(R.string.upload_reask_off)) } },
     )
 }
+
+/**
+ * The one-time "Uploads now include which days you've done" notice (D46). Like [AfterRunUploadNotice] it stays until
+ * answered, and it waits while that notice shows, so two never stack. Until answered, days done are not sent.
+ */
+@Composable
+fun DaysDoneUploadNotice(uploads: UploadSwitch) {
+    val status by uploads.status.collectAsStateWithLifecycle()
+    if (!status.askDaysDone || status.askAfterRun) return
+    AlertDialog(
+        onDismissRequest = {},
+        title = { Text(stringResource(R.string.upload_days_done_title)) },
+        text = { ScrollingBody(R.string.upload_days_done_body) },
+        confirmButton = { Button(onClick = { uploads.answerDaysDone(keep = true) }) { Text(stringResource(R.string.upload_reask_keep)) } },
+        dismissButton = { TextButton(onClick = { uploads.answerDaysDone(keep = false) }) { Text(stringResource(R.string.upload_reask_off)) } },
+    )
+}
+
+/** A dialog body that scrolls, so long text at large font sizes can be read before answering. */
+@Composable
+private fun ScrollingBody(@StringRes text: Int) =
+    Column(Modifier.verticalScroll(rememberScrollState())) { Text(stringResource(text)) }
 
 @Composable
 private fun Status(text: String) =

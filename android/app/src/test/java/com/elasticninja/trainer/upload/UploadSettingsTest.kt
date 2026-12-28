@@ -112,7 +112,7 @@ class UploadSettingsTest {
 
     @Test fun enableAgainDropsTheAgreement() = runBlocking {
         s.enable("u1"); s.acceptDaysDone("u1")
-        s.enable("u1")
+        s.disable(); s.enable("u1") // only an off-to-on change rebuilds the settings (ET-79)
         assertNull(s.get().daysDoneForUserId)
         assertNull(store().get().daysDoneForUserId)
         assertTrue(s.get().daysDoneAskFor("u1"))
