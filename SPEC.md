@@ -302,6 +302,8 @@
 - [x] ET-76 · Upload: keep-list for days done — P2
   PROGRESS_UPLOAD_FIELDS and ProgressExport with keep-list tests and id swap. Depends on ET-75.
   _Proof: (cd android && ./gradlew testDebugUnitTest)_
+- [~] ET-93 · Upload: re-stamp and retry a days-done clear the server refuses — P2, in progress
+  Owner decision 2026-12-28 (D46): when POST /v1/progress/{id}/clear gets 400 (usually clearedAtEpochMs more than 24 h ahead of the server), the app re-stamps the clear with a time the server accepts (for example the reply's Date header, else the last accepted server time) and retries with backoff, instead of dropping it. Must not loop forever on a 400 for another reason. Before ET-80. Behind SEND_DAYS_DONE.
 - [ ] ET-89 · Web: History view — P2
   History view. Depends on ET-88.
 - [x] ET-92 · Account: say 'too many sign-in attempts' on an edge 403 — P2
@@ -320,8 +322,9 @@
 - [x] ET-77 · Upload: days-done agreement in upload settings — P2
   Per-account agreement and SEND_DAYS_DONE flag (off). Depends on ET-75.
   _Proof: (cd android && ./gradlew testDebugUnitTest)_
-- [~] ET-78 · Upload: days-done sync job — P2, in progress
+- [x] ET-78 · Upload: days-done sync job — P2
   Latest snapshot per account and programme, PUT on the upload worker, consent re-checked, account_gone purge. Depends on ET-74, ET-76, ET-77.
+  _Proof: (cd android && ./gradlew testDebugUnitTest)_
 - [ ] ET-80 · Upload: turn on days-done uploads — P2
   Flip the flag after owner wording approval and backend deploy. Depends on ET-78, ET-79.
 
