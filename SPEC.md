@@ -274,8 +274,9 @@
 
 ### EPIC WEBSITE — Progress website (D45)
 
-- [~] ET-85 · Web: stats engine — P2, in progress
+- [x] ET-85 · Web: stats engine — P2
   Weekly sessions and minutes, streaks, per-exercise trends, skips, after-run apart. Depends on ET-81.
+  _Proof: (cd web && npm ci && npm test)_
 - [~] ET-82 · Web: e2e harness with mock API, CSP server, axe and screenshots — P2, in progress
   End-to-end harness for the website. Depends on ET-81.
 - [x] ET-81 · Web: scaffold, theme tokens, contrast test, D47 — P2
@@ -288,14 +289,16 @@
   _Proof: bash scripts/check-no-health-text.sh design/handover/denylist.txt_
 - [ ] ET-90 · Web: Stats view — P2
   Stats view. Depends on ET-88.
-- [~] ET-86 · Web: trail map port — P2, in progress
+- [x] ET-86 · Web: trail map port — P2
   Port the trail map component to the website. Depends on ET-81.
+  _Proof: (cd web && npm ci && npm test)_
 - [ ] ET-83 · Web: API client and session state — P2
   Strict parsing to the keep-list, paging, no browser storage. Depends on ET-74, ET-81.
 - [ ] ET-91 · Docs: website build, privacy and deploy handoff — P2
   Website build, privacy and deploy handoff docs. Depends on ET-89, ET-90, ET-80.
-- [~] ET-76 · Upload: keep-list for days done — P2, in progress
+- [x] ET-76 · Upload: keep-list for days done — P2
   PROGRESS_UPLOAD_FIELDS and ProgressExport with keep-list tests and id swap. Depends on ET-75.
+  _Proof: (cd android && ./gradlew testDebugUnitTest)_
 - [ ] ET-89 · Web: History view — P2
   History view. Depends on ET-88.
 - [ ] ET-92 · Account: say 'too many sign-in attempts' on an edge 403 — P2
@@ -308,8 +311,9 @@
   App shell and Progress view. Depends on ET-84, ET-85, ET-86, ET-87.
 - [~] ET-84 · Web: names generated from the local handover at build time — P2, in progress
   Gitignored output, generic fallback, dist check script. Depends on ET-81.
-- [~] ET-77 · Upload: days-done agreement in upload settings — P2, in progress
+- [x] ET-77 · Upload: days-done agreement in upload settings — P2
   Per-account agreement and SEND_DAYS_DONE flag (off). Depends on ET-75.
+  _Proof: (cd android && ./gradlew testDebugUnitTest)_
 - [ ] ET-78 · Upload: days-done sync job — P2
   Latest snapshot per account and programme, PUT on the upload worker, consent re-checked, account_gone purge. Depends on ET-74, ET-76, ET-77.
 - [ ] ET-80 · Upload: turn on days-done uploads — P2
