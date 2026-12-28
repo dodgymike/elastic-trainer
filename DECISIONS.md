@@ -998,6 +998,23 @@ Numbered, dated, append-only.
     waits while the after-run notice is up. Declining means "Turn uploads off", which stops all uploads (bundled
     consent, as in D42). The owner approved the notice title and body on 2026-12-28; the switch help text
     (`upload_help_days_done`) still needs approval before ET-80.
+  - Days-done sync job (ET-78, 2026-12-28): state is one file, `noBackupFilesDir/upload/days-done.json` (atomic, never
+    backed up, 512 KB cap on read and write; `UploadSettings` also refuses to write over its cap). Per account and
+    programme it holds the last-sent days, pending changes (stamped when noticed), pending clears and one wait; per
+    phone it holds seen times for days 0..999 and the 50 most recently changed programmes, kept through sign-out and
+    reset by Clear all. It is deleted at start when the flag is off or there is no backend. Days done go after
+    results in the same job; clears go before changes, consent is re-checked before each changes request, and results
+    are never sent before their D31 floor. Backfill, at first agreement and at every agreed sign-in, sends
+    `done:true` for days done and `done:false` for days seen becoming not done, each with its seen time, using the
+    agreement or sign-in time only when none is stored, and never a clear. "Delete all progress" while signed in
+    always queues a clear for each day-based programme and each programme sent before, whatever the switch (owner
+    decision); the path id is looked up before the id table is wiped, and it is retried until it goes through, the
+    account is gone or the user signs out. Replies: 400 dropped with a logged code only, 401 refresh once,
+    `account_gone` purges, 429/503 honour `Retry-After` (24 h cap), 403 `too_many_programmes` drops only that
+    programme's pending items, other 4xx a 1 h floor. Accepted gaps, to be confirmed by the owner before ET-80: a
+    clear done while signed out, dropped by sign-out, refused with 400 or skipped by the 10 s pre-wipe timeout never
+    reaches the server; seen times belong to the phone, so a second account's backfill carries the first account's
+    tick times.
 
 - **D47 (2026-12-28) The website scaffold (`web/`).**
   - Carries out D45's website: the scaffold only. The site is built to static files; hosting is owned by the backend session (D45).

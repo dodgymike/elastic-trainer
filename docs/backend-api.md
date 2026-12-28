@@ -168,9 +168,10 @@ and `EXERCISE_UPLOAD_FIELDS` leave the phone.
 
 ## 5a. Days done from the app (D46)
 
-Sent only while "Upload my results" is on and the account has agreed to upload days done (D46). Bearer auth, as for
-uploads. The app keeps the last set it sent per account and programme and, on each save, sends only the days that
-changed, each stamped with the phone time it noticed the change.
+Changes are sent only while "Upload my results" is on and the account has agreed to upload days done (D46); clears
+are the exception (below). Bearer auth, as for uploads. Days done go after results in the same upload job. The app
+keeps the last set it sent per account and programme and, on each save, sends only the days that changed, each
+stamped with the phone time it noticed the change.
 
 ### `POST /v1/progress/{programmeId}/changes`
 
@@ -185,8 +186,9 @@ changed, each stamped with the phone time it noticed the change.
 - Example: `docs/examples/progress-changes.json`.
 - Each day is stamped with the time this phone first noticed it done or not done. The sign-in or agreement time is
   used only for days with no stored time, so an old phone cannot bring back days cleared on another phone.
-- Backfill: when the account first agrees, the app sends one changes request with `done: true` for each day already
-  done, each stamped as above.
+- Backfill: at the account's first agreement and at every agreed sign-in, the app sends `done: true` for each day
+  already done and `done: false` for each day it saw become not done, each stamped as above (the agreement or
+  sign-in time only when no time is stored). Backfill never sends a clear.
 
 ### `POST /v1/progress/{programmeId}/clear`
 
@@ -195,9 +197,10 @@ changed, each stamped with the phone time it noticed the change.
 ```
 
 - Records the clear time (the newest wins), drops that programme's day rows changed at or before it, and ignores
-  changes that arrive later but are stamped at or before it. 204. The app sends it on "Delete all progress" while
-  signed in, always, whatever the upload switch says: it is queued and retried until it goes through, or the user signs
-  out or the account is gone (owner decision 2026-12-28).
+  changes that arrive later but are stamped at or before it. 204. Clears are the exception to consent: "Delete all
+  progress" while signed in sends one whatever the upload switch or agreement says, for every day-based programme and
+  every programme sent before. It is queued and retried until it goes through, the account is gone or the user signs
+  out (owner decision 2026-12-28). Clears go before changes.
 
 ### Rules for both
 
@@ -205,7 +208,8 @@ changed, each stamped with the phone time it noticed the change.
   refused.
 - `programmeId` uses the id rules of section 4 and goes through the same id swap as results (D28, `UploadIds`).
   At most 50 programmes per account: the 51st gets 403 `{"error":"too_many_programmes"}` and nothing is stored. The
-  app then holds only that programme's items, and keeps uploading results and its other programmes.
+  app then drops only that programme's pending changes and clears, keeps its last-sent record, logs a code and carries
+  on with results and its other programmes.
 - An unknown field is a 400. Otherwise the same 401, `account_gone`, 429, 503 and `Retry-After` rules as uploads
   (sections 4 and 6).
 - Included in `DELETE /v1/me`, the inactive-account sweep and the re-delete after a backup restore.
