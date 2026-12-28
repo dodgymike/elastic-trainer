@@ -54,3 +54,4 @@ Append-only. One line per gate decision or skipped step, with a justification.
 - 2026-12-28 ET-86: privacy-reviewer skipped; the trail map port draws synthetic demo data only, no user data, storage or network. reviewer and ui-reviewer approve after one round each, security pass; web 134 of 134 after merge.
 - 2026-12-28 ET-76, ET-77: ui-reviewer skipped; no screens or copy (SEND_DAYS_DONE is false). reviewer, security and privacy pass after fixes; full suite 1096 of 1096, lintVitalRelease clean.
 - 2026-12-28 ET-82: ui-reviewer and privacy-reviewer skipped; test tooling only, invented fixtures, no screens or user data. reviewer and security pass after fixes; vitest 137 of 137, playwright 19 of 19.
+- 2026-12-28 ET-84: ui-reviewer skipped; no screen or copy changes (names.ts not yet used by a screen). reviewer, security and privacy pass after three rounds; web vitest 166 of 166 after merge, e2e 19 of 19, real build dist check 0 hits.
