@@ -68,6 +68,7 @@ Site for viewing uploaded progress (Vite + TypeScript + Preact). This is the sca
 - `e2e/shell.spec.ts` runs at 360 and 1280 px (projects `phone-360`, `desktop-1280`): headers, the three tab routes,
   axe (WCAG 2.1 A/AA, no violations) and a full-page screenshot per tab. Screenshots are written to
   `test-results/<test>/` and attached to the HTML report in `playwright-report/` (both gitignored, as is `dist-e2e/`).
+  `e2e/signin.spec.ts` rewrites the tracked `docs/screenshots/web-01-*.png` only when run with `UPDATE_SCREENSHOTS=1`.
   `e2e/harness.spec.ts` checks the mock API, the fake sign-in under the CSP and the static server. Its three `test.fail` guard checks show as a red cross in list output but count as passed.
 
 ## API client (`src/api/`)

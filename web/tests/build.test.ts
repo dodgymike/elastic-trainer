@@ -68,6 +68,13 @@ describe("production build", () => {
     }
   }, 120_000);
 
+  it("normal build output loads the real Google Identity Services script (positive control)", () => {
+    const js = readdirSync(join(out, "assets")).filter((f) => f.endsWith(".js"));
+    const texts = js.map((f) => readFileSync(join(out, "assets", f), "utf8"));
+    expect(texts.some((t) => t.includes("https://accounts.google.com/gsi/client"))).toBe(true);
+    expect(texts.some((t) => t.includes("dummy-client-id.example"))).toBe(true);
+  });
+
   it("emits no module-preload polyfill", () => {
     const js = readdirSync(join(out, "assets")).filter((f) => f.endsWith(".js"));
     for (const f of js) expect(readFileSync(join(out, "assets", f), "utf8")).not.toContain("modulepreload");

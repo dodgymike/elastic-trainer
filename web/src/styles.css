@@ -35,13 +35,27 @@ p { margin: 0; color: var(--color-text-muted); }
 .tab[aria-current="page"] { color: var(--color-text); }
 .tab[aria-current="page"] .pill { background: var(--color-surface-high); }
 .tab:not([aria-current="page"]) { font-weight: 500; }
-a:focus-visible { outline: 3px solid var(--color-rest); outline-offset: 2px; }
+a:focus-visible, button:focus-visible { outline: 3px solid var(--color-rest); outline-offset: 2px; }
 .tab:focus-visible { outline-offset: -3px; }
 
 /* Narrow screens: brand, content, then a sticky tab bar at the bottom of the shell. */
+/* Buttons as the app's outlined pill buttons: Text on the page or card, Outline border. */
+.button {
+  min-height: var(--tap); padding: 0 20px; border-radius: 24px;
+  border: 1px solid var(--color-outline); background: transparent; color: var(--color-text);
+  font-family: var(--font-condensed); font-weight: 700; font-size: var(--fs-label); cursor: pointer;
+}
+.button[aria-disabled="true"] { cursor: default; }
+/* Brand and Sign out share one row that wraps (WCAG reflow at 360 px and 200% zoom). */
+.brand-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+[tabindex="-1"]:focus:not(:focus-visible) { outline: none; }
+.account-status { margin: 0; color: var(--color-text); }
+.account-status:not(:empty) { margin-bottom: 12px; }
+
 @media (max-width: 719px) {
   .top { display: contents; }
-  .brand { padding: 16px 16px 0; font-size: 1.5rem; }
+  .brand-row { padding: 16px 16px 0; }
+  .brand { font-size: 1.5rem; }
   .content { order: 2; padding-bottom: 16px; }
   .tabs {
     order: 3; position: sticky; bottom: 0; flex-wrap: wrap;
@@ -53,7 +67,8 @@ a:focus-visible { outline: 3px solid var(--color-rest); outline-offset: 2px; }
   .pill { padding: 8px; }
 }
 @media (min-width: 720px) {
-  .top { display: flex; align-items: center; gap: 32px; padding: 16px 16px 0; max-width: 960px; margin: 0 auto; width: 100%; }
+  .top { padding: 16px 16px 0; max-width: 960px; margin: 0 auto; width: 100%; }
+  .tabs { margin-top: 8px; }
 }
 
 .visually-hidden {
@@ -121,3 +136,14 @@ a:focus-visible { outline: 3px solid var(--color-rest); outline-offset: 2px; }
 .session-name { color: var(--color-text); font-family: var(--font-condensed); font-weight: 700; font-size: var(--fs-title); }
 .status { margin-top: 4px; font-weight: 600; }
 .status-done { color: var(--color-done); }
+/* Sign-in card (SignIn.tsx): Google's button, a status line and the privacy notes. */
+.signin { max-width: 640px; margin: 0; }
+.signin p { max-width: 60ch; }
+.gis-slot { margin: 16px 0 0; min-height: 48px; }
+.gis-slot[hidden] { display: none; }
+.signin .button { margin: 16px 0 8px; }
+.signin-status { min-height: calc(var(--fs-body) * var(--lh-body)); margin: 8px 0 8px; color: var(--color-text); }
+.signin-note + .signin-note { margin-top: 8px; }
+@media (max-width: 399px) {
+  .card { padding: 16px; }
+}

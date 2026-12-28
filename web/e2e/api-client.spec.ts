@@ -26,6 +26,8 @@ test.beforeAll(async () => {
 async function loadAndSignIn(page: Page): Promise<unknown> {
   await page.route(`**${SCRIPT}`, (route) => route.fulfill({ status: 200, contentType: "text/javascript; charset=utf-8", body: bundle }));
   await page.goto("/");
+  // The site's own sign-in view sets up GIS first; reloading the fake below gives the client a clean one.
+  await expect(page.locator(".gis-slot").getByRole("button", { name: "Sign in with Google (test)" })).toBeVisible();
   await page.addScriptTag({ url: SCRIPT });
   await page.addScriptTag({ url: "/__e2e__/gsi/client" });
   const signedIn = page.evaluate(async () => {
@@ -37,13 +39,14 @@ async function loadAndSignIn(page: Page): Promise<unknown> {
     type Gis = { initialize(c: object): void; renderButton(el: Element, o: object): void };
     const gis = (window as unknown as { google: { accounts: { id: Gis } } }).google.accounts.id;
     const slot = document.createElement("div");
+    slot.id = "e2e-client-slot";
     document.body.append(slot);
     return new Promise((done) => {
       gis.initialize({ client_id: "e2e-dummy-client-id.invalid", nonce: nonce.value, callback: ({ credential }: { credential: string }) => api.signIn(credential).then(done) });
       gis.renderButton(slot, { type: "standard" });
     });
   });
-  await page.getByRole("button", { name: "Sign in with Google (test)" }).click();
+  await page.locator("#e2e-client-slot").getByRole("button", { name: "Sign in with Google (test)" }).click();
   return signedIn;
 }
 

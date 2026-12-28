@@ -3,6 +3,16 @@ import AxeBuilder from "@axe-core/playwright";
 import { CSP } from "./csp";
 import { expect, test } from "./fixtures";
 
+type Page = Parameters<Parameters<typeof test>[2]>[0]["page"];
+
+// The shell is behind sign-in: the signed-out check's 401 is expected, then the fake Google button signs in.
+test.beforeEach(({ guard }) => guard.allowConsoleError(/status of 401/, "/v1/web/session"));
+async function open(page: Page, path: string) {
+  await page.goto(path);
+  await page.getByRole("button", { name: "Sign in with Google (test)" }).click();
+  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+}
+
 const TABS = [
   { hash: "#/progress", label: "Progress" },
   { hash: "#/history", label: "History" },
@@ -17,11 +27,13 @@ test("serves the shell with production's security headers", async ({ page }) => 
   expect(h["referrer-policy"]).toBe("no-referrer");
   expect(h["x-content-type-options"]).toBe("nosniff");
   await expect(page.getByRole("heading", { level: 1, name: "Elastic Trainer" })).toBeVisible();
+  // Let the sign-in view settle: ending with its nonce and GIS requests in flight can log a failed request.
+  await expect(page.getByRole("button", { name: "Sign in with Google (test)" })).toBeVisible();
 });
 
 for (const tab of TABS) {
   test(`${tab.label} tab: routes, passes axe, screenshot`, async ({ page }, info) => {
-    await page.goto(`/${tab.hash}`);
+    await open(page, `/${tab.hash}`);
     const nav = page.getByRole("navigation", { name: "Sections" });
     await expect(nav.getByRole("link", { name: tab.label })).toHaveAttribute("aria-current", "page");
     await expect(page.getByRole("heading", { level: 2, name: tab.label })).toBeVisible();
@@ -36,7 +48,7 @@ for (const tab of TABS) {
 }
 
 test("tab links move between routes", async ({ page }) => {
-  await page.goto("/");
+  await open(page, "/");
   const nav = page.getByRole("navigation", { name: "Sections" });
   for (const tab of [...TABS].reverse()) {
     await nav.getByRole("link", { name: tab.label }).click();
@@ -46,6 +58,6 @@ test("tab links move between routes", async ({ page }) => {
 });
 
 test("an unknown route shows Progress", async ({ page }) => {
-  await page.goto("/#/nope");
+  await open(page, "/#/nope");
   await expect(page.getByRole("heading", { level: 2, name: "Progress" })).toBeVisible();
 });

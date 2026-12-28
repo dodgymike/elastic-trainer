@@ -32,7 +32,8 @@ async function signIn(page: Page, account: "known" | "no-account"): Promise<numb
       gis.renderButton(slot, { type: "standard" });
     });
   });
-  await page.getByRole("button", { name: "Sign in with Google (test)" }).click();
+  // Scoped to this test's slot: the site's own sign-in view shows the same fake button.
+  await page.locator("#gis-slot").getByRole("button", { name: "Sign in with Google (test)" }).click();
   return status;
 }
 
@@ -43,7 +44,8 @@ const get = (page: Page, path: string) =>
   }, path);
 
 test("session: sign in, read, sign out", async ({ page, guard }) => {
-  guard.allowConsoleError(/status of 401/);
+  guard.allowConsoleError(/status of 401/, "/v1/web/session");
+  guard.allowConsoleError(/status of 401/, "/v1/web/results");
   expect(await signIn(page, "known")).toBe(204);
   expect(await get(page, "/v1/web/session")).toEqual({ status: 200, cache: "no-store", body: { signedIn: true } });
 
@@ -83,7 +85,7 @@ test("session: sign in, read, sign out", async ({ page, guard }) => {
 });
 
 test("session: a Google account with no backend account gets 403 no_account", async ({ page, guard }) => {
-  guard.allowConsoleError(/status of (401|403)/);
+  guard.allowConsoleError(/status of (401|403)/, "/v1/web/session");
   expect(await signIn(page, "no-account")).toBe(403);
   expect((await get(page, "/v1/web/session")).status).toBe(401);
 });
@@ -128,8 +130,11 @@ test("static server: no path traversal, no directory listing", async ({ request 
   expect(index.headers()["cache-control"]).toBe("no-cache");
 });
 
-// test.fail() passes only when the guard fixture reports a problem, so these prove the guard bites.
+// test.fail() passes only when the guard fixture reports a problem, so these prove the guard bites. The site's
+// signed-out 401 on load is allowed, so only the planted problem can fail them.
 test.describe("guard fixture fails the test on", () => {
+  test.beforeEach(({ guard }) => guard.allowConsoleError(/status of 401/, "/v1/web/session"));
+
   test.fail("a CSP violation (inline script)", async ({ page }) => {
     await page.goto("/");
     await page.evaluate(() => {
