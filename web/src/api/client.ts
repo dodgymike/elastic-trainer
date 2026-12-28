@@ -77,7 +77,7 @@ export function createApiClient(fetchImpl: FetchLike, baseUrl = ""): ApiClient {
       const r = await getJson("POST", "/v1/auth/nonce");
       if (!r.ok) return r;
       const n = (r.value.json as { nonce?: unknown } | null)?.nonce;
-      return typeof n === "string" && /^[A-Za-z0-9_-]{1,256}$/.test(n) ? { ok: true, value: n } : badResponse(r.value.status);
+      return typeof n === "string" && /^[A-Za-z0-9_.-]{1,256}$/.test(n) ? { ok: true, value: n } : badResponse(r.value.status);
     },
     async signIn(idToken) {
       return done(await call("POST", "/v1/web/session", JSON_TYPE, JSON.stringify({ idToken })));

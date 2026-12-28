@@ -272,6 +272,12 @@ describe("edge cases (added)", () => {
     }
   });
 
+  it("accepts the backend's dotted nonce (v1.<kid>.<rand>.<exp>.<mac>)", async () => {
+    const dotted = "v1.k1.AbC-dEf_123.1767000000.MaC-_xyz";
+    const { client } = fake(() => json(200, { nonce: dotted, expiresIn: 600 }));
+    expect(await client.nonce()).toEqual({ ok: true, value: dotted });
+  });
+
   it("rejects an invalid nonce shape", async () => {
     for (const body of [{ nonce: 5 }, { nonce: "" }, { nonce: "has space" }, {}, [], { nonce: "a".repeat(257) }]) {
       const { client } = fake(() => json(200, body));
