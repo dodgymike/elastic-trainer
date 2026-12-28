@@ -1116,3 +1116,11 @@ Numbered, dated, append-only.
   - Dates use the browser's locale, with the year only when it is not this year.
   - The e2e preview page with invented fixtures is built only in the e2e mode; a build test checks it is absent from
     `dist/`. The site must not be deployed until the view is wired to real data (ET-88 part 2).
+
+- **D56 (2026-12-28) Website sign-in (ET-87).** The site signs in through `web/src/auth/session.ts`, not ET-83's
+  `ApiClient`, which lacks the nonce `expiresIn`, 429 Retry-After, a separate offline outcome and DELETE-401-as-signed-out
+  handling. A fresh nonce for each attempt, renewed 60 s before expiry (capped at 600 s); Retry-After honoured (default
+  5 s, at most 30 s, one automatic retry); a 403 with no error code shows the network-limit text (D53). The Google ID
+  token goes from the callback to one POST and is never stored. Owner decisions 2026-12-28: the sign-in page wording
+  is approved as written, and Google's script loads when the sign-in page opens (Google's normal button), accepting
+  that Google learns the page was opened. Merging the two clients is a follow-up.
