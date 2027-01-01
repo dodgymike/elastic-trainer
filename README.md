@@ -120,6 +120,10 @@ a backend URL that is not https.
   uploads are turned on, D44), and per exercise its id, sets, reps, work seconds and whether it was skipped. No names, emails, location, device identifiers, notes, pain scores, test scores or weights are uploaded.
   For plans loaded from a file, the programme, session and exercise ids are replaced with random codes kept on the
   phone before any upload.
+- The website reads your uploaded results and days done into the open page's memory only; nothing goes into browser
+  storage. Sign out hides them at once, even if the server doesn't answer. Google's sign-in script loads when the
+  sign-in page opens. The browser tab title on an exercise page shows the exercise name, which the browser may keep in
+  its history and synced tabs.
 
 ## More
 

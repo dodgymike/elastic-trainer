@@ -1158,7 +1158,7 @@ Numbered, dated, append-only.
     progress entry; with names, only the matching programme's days count.
   - Dates use the browser's locale, with the year only when it is not this year.
   - The e2e preview page with invented fixtures is built only in the e2e mode; a build test checks it is absent from
-    `dist/`. The site must not be deployed until the view is wired to real data (ET-88 part 2).
+    `dist/`. The site must not be deployed until the view is wired to real data (ET-88 part 2; wired in D59, but still not deployable until the backend endpoints exist).
 
 - **D56 (2026-12-28) Website sign-in (ET-87).** The site signs in through `web/src/auth/session.ts`, not ET-83's
   `ApiClient`, which lacks the nonce `expiresIn`, 429 Retry-After, a separate offline outcome and DELETE-401-as-signed-out
@@ -1178,10 +1178,29 @@ Numbered, dated, append-only.
 
 - **D58 (2027-01-01) Website Stats view rules (ET-90).** Builds on D48 (streak) and D55 (training vs after-run).
   - The weekly charts show the last 12 ISO weeks (Monday start) in the viewer's time zone; an empty week shows as zero.
-  - The streak is weeks in a row trained and counts training only; after-run sessions never count towards training.
+  - The streak is weeks in a row trained (the tile reads "Weeks in a row", D59) and counts training only; after-run sessions never count towards training.
   - An exercise's trend uses reps if any of its sessions has reps, otherwise work time.
   - Unnamed exercises are numbered "Exercise N" among the unnamed ones, in id order, the same in Stats and the detail view.
   - The detail chart spaces points evenly by order, not by time, and says so on the page.
   - Chart text is HTML in rem around hand-written SVG (no SVG text), so it follows text zoom under the strict CSP.
   - Every chart has a data table: visually hidden for the bar charts, visible in the detail view.
-  - `#/exercise/<id>` is exported but not wired into `App.tsx` yet (wiring task).
+  - `#/exercise/<id>` is wired into `App.tsx` under the Stats tab (D59).
+
+- **D59 (2027-01-01) Website reads wiring (ET-88/89/90 part 2).** Builds on D54 (client bounds), D55, D57 and D58.
+  - `readResults` is a bounded exception to D54's all-or-nothing rule: if a page after the first fails or is malformed,
+    it returns the whole pages already read, an error and a resume point; the bad page's data is never used. A failed
+    first page is still an error. `listResults` keeps the all-or-nothing rule.
+  - Resuming keeps the activity filter and page size; the 5,000-result cap, the page cap, and the seen result ids and
+    cursors count across resumed calls.
+  - The UI never shows partial data as complete: Progress, Stats and the exercise page say under their heading that
+    totals may be too low, and link to History when a later page failed. Precedence: failed later page, cap, stopped
+    early, dropped rows. Load more shows only after a failed later page and resumes from it (amends D57).
+  - A 401 on any read returns to sign-in ("You've been signed out. Sign in again to see your results.") and turns off
+    Google auto-select. Sign out drops all in-memory data before the server replies; a generation counter ignores late
+    reads; a failed sign-out keeps the data hidden and asks the user to press Sign out again.
+  - Results and days done live in the open page's memory only; nothing goes to browser storage.
+  - The tab title on `#/exercise/<id>` is "<exercise> · Elastic Trainer", with the Stats tab current. Owner decision
+    2027-01-01 (given directly in the Android session): keep the exercise name, accepting that the browser may keep it in
+    history and synced tabs. Focus moves to the view's h2 on hash navigation unless the user has moved it.
+  - The tile "Weeks in a row trained" is now "Weeks in a row".
+  - Still not deployable: the backend's 5a/5b endpoints are not live; only the e2e mock serves them.
