@@ -290,8 +290,9 @@
 - [x] ET-74 · Contract v0.3: web session, read API, days-done write — P2
   Agree with the backend session the web cookie session, GET /v1/web/results and /v1/web/progress, PUT /v1/progress/{programmeId}, CSRF/Origin rules, CSP and caching; add invented example JSON under docs/examples.
   _Proof: bash scripts/check-no-health-text.sh design/handover/denylist.txt_
-- [~] ET-96 · Upload: stamp a days-done clear no earlier than accepted changes — P2, in progress
+- [x] ET-96 · Upload: stamp a days-done clear no earlier than accepted changes — P2
   Raised by the backend review (BE-15). The first Delete all progress clear is stamped at phone time, so after a fast clock is corrected it can be earlier than changes the server already accepted, and those days stay. A clear must never be stamped below the newest change or clear this phone has had accepted for that programme, on the first try too, keeping ET-93 and ET-95 behaviour. Behind SEND_DAYS_DONE.
+  _Proof: cd android && ./gradlew testDebugUnitTest_
 - [x] ET-75 · Decisions: D46, uploading which programme days are done — P2
   Field set programmeId, daysDone, updatedAtEpochMs as a snapshot; everything else in progress state stays on the phone; flag SEND_DAYS_DONE; notice wording pending owner approval. Depends on ET-74.
   _Proof: bash scripts/check-no-health-text.sh design/handover/denylist.txt_
@@ -309,6 +310,8 @@
 - [x] ET-76 · Upload: keep-list for days done — P2
   PROGRESS_UPLOAD_FIELDS and ProgressExport with keep-list tests and id swap. Depends on ET-75.
   _Proof: (cd android && ./gradlew testDebugUnitTest)_
+- [ ] ET-97 · Upload: days-done floor hardening after ET-96 — P3
+  Follow-ups from the ET-96 reviews, all behind SEND_DAYS_DONE: (1) a refused batch clears the merged unanswered floor and can drop an older unanswered stamp; store floor sources separately. (2) cap unanswered stamps at server time + 24 h minus 1 s so changes moved to S+1 keep room before in_future. (3) cap an accepted clear's sentMs when it joins the answered floors. (4) one bogus server Date loosens the cap for a run. (5) later Delete all sends clears for programmes cleared before (harmless, note only). (6) floors are lost at sign-out, so a backfill or clear after signing back in can be stamped below what the server holds. (7) several changes can share clearedMs + 1 after an accepted clear ahead of the phone clock.
 - [ ] ET-94 · Web: sign-in follow-ups — P3
   From the ET-87 gates: merge auth/session.ts and the ET-83 client's error classifiers (401 and Retry-After differ); hide 'Try again' and clear the old notice once Google's button is ready; one-row desktop header at 720 px and up plus a web-01-signedin-1280 screenshot; sign-in card notes order and secondary style; record the Google button's 200 px minimum and add a 320 px signed-out check; tab bar order and 200% zoom wrapping; contract section 6 'No per-IP limit in v1' to change once BE-14 is live, and name POST /v1/web/session under the code-less 403 limit; one screenshot env var; extend no-storage test to src/auth; path-scope the api-client e2e console allowances; cover the nonce renew timer and GIS load timeout with page.clock. Two copy suggestions need the owner's OK: 'Checking whether you're signed in…' and 'Couldn't sign out. Try again.'
 - [x] ET-93 · Upload: re-stamp and retry a days-done clear the server refuses — P2
