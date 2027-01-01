@@ -30,6 +30,8 @@ type settings struct {
 	dbClusterARN, dbSecretARN, dbName string
 
 	signingKeyID, macKeyID, accountMACKeyID, googleClientID, issuer, audience string
+
+	webOrigin string // optional: without it the website's routes are off
 }
 
 // readSettings names every missing setting and never quotes a value.
@@ -52,6 +54,7 @@ func readSettings(getenv func(string) string) (settings, error) {
 		googleClientID:  get("GOOGLE_CLIENT_ID"),
 		issuer:          get("TOKEN_ISSUER"),
 		audience:        get("TOKEN_AUDIENCE"),
+		webOrigin:       getenv("WEB_ORIGIN"),
 	}
 	if len(missing) > 0 {
 		return settings{}, errors.New("missing settings: " + strings.Join(missing, ", "))
@@ -107,6 +110,7 @@ func configure(ctx context.Context, getenv func(string) string, log *slog.Logger
 		Signer: signer, MAC: mac, AccountMAC: accountMAC,
 		GoogleClientID: s.googleClientID, Issuer: s.issuer, Audience: s.audience,
 		Transport: http.DefaultTransport, Clock: time.Now,
+		WebOrigin: s.webOrigin,
 	}, nil
 }
 

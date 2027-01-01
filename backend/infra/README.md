@@ -179,12 +179,15 @@ flags are for `check-plan.py`; "domain" and "site" stand for the two `--allow-` 
 
 | Step | Change | The plan must show | Flags |
 |---|---|---|---|
-| 0 | None: deploy a build that has `internal/originlock` | The functions' code. On the first plan after this change also: 4 sign-in routes to add, 1 change to the API's stage, 1 route to destroy, and three resources of `module.domain` that move to an address ending in `[0]` | delete: `module.service.aws_apigatewayv2_route.auth` |
+| 0 | None: deploy a build that has `internal/originlock` | The functions' code. On the first plan after this change also: 5 sign-in routes to add, 1 change to the API's stage, 1 route to destroy, and three resources of `module.domain` that move to an address ending in `[0]` | delete: `module.service.aws_apigatewayv2_route.auth` |
 | 1 | `edge_enabled = true` | 15 to add, all in `module.edge[0]`. Nothing changes or goes | domain, site |
 | 2 | `edge_api_dns_enabled = true` | 1 to change: the content of the API's CNAME | domain |
 | 3a | `origin_lock_mode = "log"` | 1 to change: the API function's environment | None |
 | 3b | `origin_lock_mode = "enforce"` | The same | None |
 | 4 | `custom_domain_enabled = false` | 5 to destroy: the API Gateway domain name and mapping, the regional certificate, its waiter and its expiry alarm. No DNS record | domain, delete (5) |
+
+An environment that already has the four `/v1/auth/` routes gets only the website's: 1 route to add
+(`POST /v1/web/session`) and 1 change to the API's stage, and no flags are needed.
 
 After step 0, the sign-in throttles have their new settings once the apply has finished. If AWS refuses to delete the old
 route because the stage still names it, remove its settings, then plan and apply again, with the same flag:
@@ -313,7 +316,7 @@ A restore ends by pointing the functions at a new database. Each apply follows "
    from the copy, with `go run ./cmd/redelete` from `backend/` (read its `-h` first):
    - delete every account in the live database's deletion records;
    - copy those records in;
-   - delete every token family, so that revoked sessions stay revoked and everyone signs in again.
+   - delete every token family and website session, so that ended sessions stay ended and everyone signs in again.
 
    It does all three, and is a dry run without `-delete`. Run it without, with, and again without `-delete`. This step
    is done only when that last run shows 0 for every count of the copy. Copy `-restored-to` from the restore itself,

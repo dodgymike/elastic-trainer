@@ -51,6 +51,8 @@ type fakes struct {
 	recordErr error
 	putErr    error
 	deleteErr error
+	applied   int64
+	daysErr   error // of ApplyDayChanges and ClearProgress
 	now       time.Time
 	touched   pgstore.User
 	received  time.Time
@@ -63,6 +65,9 @@ type fakes struct {
 	refreshErr error
 	logoutErr  error
 	presented  string // the refresh token
+	// The website's.
+	web       webFakes
+	webOrigin string
 	// hang makes TouchLastSeen wait for its context to end.
 	hang bool
 }
@@ -75,6 +80,8 @@ func newFakes() *fakes {
 		users:    []userReply{{}},
 		count:    1,
 		now:      time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC),
+
+		webOrigin: testOrigin, web: webFakes{userID: "u1", newID: "new-id", cursors: testCursors},
 	}
 }
 
@@ -161,6 +168,16 @@ func (f *fakes) PutNew(_ context.Context, userID string, receivedAt time.Time, b
 	return nil, f.putErr
 }
 
+func (f *fakes) ApplyDayChanges(_ context.Context, userID, programmeID string, changes []pgstore.DayChange) (int64, error) {
+	f.call("ApplyDayChanges %s %s %v", userID, programmeID, changes)
+	return f.applied, f.daysErr
+}
+
+func (f *fakes) ClearProgress(_ context.Context, userID, programmeID string, clearedAt int64) error {
+	f.call("ClearProgress %s %s %d", userID, programmeID, clearedAt)
+	return f.daysErr
+}
+
 func (f *fakes) Issue(context.Context) (string, time.Duration, error) {
 	return "the-nonce", auth.NonceLifetime, f.nonceErr
 }
@@ -173,8 +190,9 @@ func (f *fakes) SignIn(_ context.Context, idToken string) (auth.Session, error) 
 // api is the real handler over the fakes, plus a signed-in route that only records that it ran.
 func (f *fakes) api(logs *bytes.Buffer) http.Handler {
 	a := New(slog.New(slog.NewJSONHandler(logs, nil)), Services{
-		Nonces: f, SignIn: f, Tokens: f, Sessions: f, Accounts: f, Results: f,
+		Nonces: f, SignIn: f, Tokens: f, Sessions: f, Accounts: f, Results: f, Progress: f,
 		Clock: func() time.Time { return f.now },
+		Web:   Web{Origin: f.webOrigin, Sessions: &f.web, Results: &f.web, Cursors: f.web.cursors, Progress: &f.web},
 	}).(*api)
 	// As the upload route: signed in and seen.
 	a.routes["/v1/probe"] = map[string]handlerFunc{http.MethodGet: a.signedIn(a.seen(func(_ *http.Request, u pgstore.User) (response, error) {

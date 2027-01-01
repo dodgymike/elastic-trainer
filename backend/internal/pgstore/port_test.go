@@ -544,14 +544,17 @@ func TestStoredAttributes(t *testing.T) {
 		got[table], _ = r.Text(1)
 	}
 	expected := map[string]string{
-		"users":              "created_at google_key id last_seen_on",
-		"families":           "advanced_at created_at expires_at generation id revoked used user_id",
-		"results":            "active_seconds activity completed exercises finished_at_epoch_ms id programme_id received_at session_id started_at_epoch_ms user_id",
-		"nonces":             "expires_at hash",
-		"rate_counters":      "count minute user_id",
-		"deletion_records":   "deleted_at expires_at user_id",
-		"inactive_deletions": "count day",
-		"schema_migrations":  "applied_at checksum version",
+		"users":               "created_at google_key id last_seen_on",
+		"families":            "advanced_at created_at expires_at generation id revoked used user_id",
+		"results":             "active_seconds activity completed exercises finished_at_epoch_ms id programme_id received_at session_id started_at_epoch_ms user_id",
+		"progress_programmes": "cleared_at_epoch_ms id user_id",
+		"progress_days":       "changed_at_epoch_ms day done programme_id user_id",
+		"nonces":              "expires_at hash",
+		"rate_counters":       "count minute user_id",
+		"deletion_records":    "deleted_at expires_at user_id",
+		"inactive_deletions":  "count day",
+		"schema_migrations":   "applied_at checksum version",
+		"web_sessions":        "created_at hash last_used_at user_id",
 	}
 	if !maps.Equal(got, expected) {
 		t.Fatalf("columns = %v", got)
@@ -784,7 +787,7 @@ func TestPlannerKeepsNoKeys(t *testing.T) {
 	_, err := e.s.IncrementRate(e.ctx, x.u.ID)
 	want(t, err, nil)
 	analyze := func() {
-		for _, table := range []string{"users", "families", "results", "nonces", "deletion_records", "rate_counters", "inactive_deletions", "schema_migrations"} {
+		for _, table := range []string{"users", "families", "results", "nonces", "deletion_records", "rate_counters", "inactive_deletions", "web_sessions", "schema_migrations"} {
 			e.sql("ANALYZE trainer."+table, nil)
 		}
 	}

@@ -12,19 +12,10 @@ import (
 // Parse decodes and validates a request body. The caller has already enforced the 256 KB limit and the
 // content type. Any error is a *RequestError, which the caller answers with 400.
 func Parse(body []byte, now time.Time) (Batch, error) {
-	p := parser{
-		d:      jsontext.NewDecoder(bytes.NewReader(body)),
-		latest: now.Add(MaxFutureSkew).UnixMilli(),
-	}
-	if p.d.PeekKind() != '{' {
-		if _, err := p.value(); err != nil {
-			return nil, err
-		}
-		return nil, &RequestError{CodeInvalidRequest}
-	}
+	p := newParser(body, now)
 	var batch Batch
 	found := false
-	err := p.object(func(name string) error {
+	err := p.document(func(name string) error {
 		if name != "results" {
 			return &RequestError{CodeUnknownField}
 		}
@@ -48,9 +39,6 @@ func Parse(body []byte, now time.Time) (Batch, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := p.d.ReadToken(); !errors.Is(err, io.EOF) {
-		return nil, &RequestError{CodeMalformedJSON} // trailing data
-	}
 	if !found {
 		return nil, &RequestError{CodeInvalidRequest}
 	}
@@ -59,7 +47,31 @@ func Parse(body []byte, now time.Time) (Batch, error) {
 
 type parser struct {
 	d      *jsontext.Decoder
-	latest int64 // greatest allowed finishedAtEpochMs
+	latest int64 // greatest allowed finishedAtEpochMs, changedAtEpochMs and clearedAtEpochMs
+}
+
+func newParser(body []byte, now time.Time) *parser {
+	return &parser{
+		d:      jsontext.NewDecoder(bytes.NewReader(body)),
+		latest: now.Add(MaxFutureSkew).UnixMilli(),
+	}
+}
+
+// document reads the whole body, which must be one object.
+func (p *parser) document(field func(name string) error) error {
+	if p.d.PeekKind() != '{' {
+		if _, err := p.value(); err != nil {
+			return err
+		}
+		return &RequestError{CodeInvalidRequest}
+	}
+	if err := p.object(field); err != nil {
+		return err
+	}
+	if _, err := p.d.ReadToken(); !errors.Is(err, io.EOF) {
+		return &RequestError{CodeMalformedJSON} // trailing data
+	}
+	return nil
 }
 
 // syntaxError replaces a decoder error, whose text quotes the request.
@@ -243,18 +255,26 @@ func (p *parser) id() (string, bool, error) {
 	if err != nil {
 		return "", false, syntaxError(err)
 	}
-	if len(s) < 1 || len(s) > MaxIDLength {
+	if !ValidID(string(s)) {
 		return "", false, nil
 	}
-	for _, c := range s {
+	return string(s), true, nil
+}
+
+// ValidID reports whether s may be a result, session, programme or exercise id.
+func ValidID(s string) bool {
+	if len(s) < 1 || len(s) > MaxIDLength {
+		return false
+	}
+	for _, c := range []byte(s) {
 		switch {
 		case 'a' <= c && c <= 'z', 'A' <= c && c <= 'Z', '0' <= c && c <= '9',
 			c == '.', c == '_', c == ':', c == '-':
 		default:
-			return "", false, nil
+			return false
 		}
 	}
-	return string(s), true, nil
+	return true
 }
 
 // activity reads a value that should be one of the activities; ok is false if it is not.

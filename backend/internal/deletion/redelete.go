@@ -3,6 +3,7 @@ package deletion
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/dodgymike/elastic-trainer/backend/internal/pgstore"
@@ -16,7 +17,8 @@ const (
 	restoreSlack = 5 * time.Minute
 	// quietAfter is how much older than the restore point a copy's newest activity may be without a warning.
 	quietAfter = 24 * time.Hour
-	// familiesTime bounds the deletion of the families; maxStalled, its rounds in a row without progress.
+	// familiesTime bounds the deletion of the families, and then of the website sessions; maxStalled, the rounds in
+	// a row without progress.
 	familiesTime = 10 * time.Minute
 	maxStalled   = 3
 )
@@ -36,6 +38,8 @@ type Copy interface {
 	CountMissingRecords(ctx context.Context, records []pgstore.DeletionRecord) (int64, error)
 	CountFamilies(ctx context.Context) (int64, error)
 	DeleteFamilies(ctx context.Context, limit int) (int64, error)
+	CountWebSessions(ctx context.Context) (int64, error)
+	DeleteWebSessions(ctx context.Context, limit int) (int64, error)
 	NewestActivity(ctx context.Context) (time.Time, bool, error)
 	LastSeenEnd(ctx context.Context) (time.Time, bool, error)
 	ListDeletionRecords(ctx context.Context, after string, limit int) ([]pgstore.DeletionRecord, error)
@@ -60,10 +64,13 @@ type RedeleteReport struct {
 	Failed          int64 // accounts that could not be checked or deleted
 	FamiliesFound   int64 // token families in the copy
 	FamiliesDeleted int64
-	RecordsMissing  int64 // live records to copy in
-	RecordsCopied   int64
-	Indistinct      bool // the live side has no activity after the restore point either
-	Wrote           bool // the checks passed and a write to the copy was sent
+	// The same for website sessions.
+	WebSessionsFound   int64
+	WebSessionsDeleted int64
+	RecordsMissing     int64 // live records to copy in
+	RecordsCopied      int64
+	Indistinct         bool // the live side has no activity after the restore point either
+	Wrote              bool // the checks passed and a write to the copy was sent
 	// The copy is old if its newest activity is over 24 hours before the restore point, or it has none. That
 	// is CopyQuiet, which -delete needs CopyIsQuiet for, unless QuietSkipped: see Redeleter.repeats.
 	CopyQuiet    bool
@@ -77,8 +84,8 @@ type Redeleter struct {
 	Wait          Wait
 	Busy          time.Duration // how long one busy call is retried
 	Page          int           // at most 500
-	FamiliesBatch int           // at most 1000
-	FamiliesTime  time.Duration // how long deleting the families may take
+	FamiliesBatch int           // at most 1000; also of website sessions
+	FamiliesTime  time.Duration // how long deleting the families may take, and the website sessions
 	Now           func() time.Time
 }
 
@@ -87,11 +94,9 @@ func Redelete(ctx context.Context, live Records, restored Copy, o RedeleteOption
 	return Redeleter{}.Redelete(ctx, live, restored, o)
 }
 
-// Redelete deletes every token family in the copy, deletes there the account of every live deletion record
-// (which writes the copy's own, new record) and copies in the other records; without o.Apply it only counts.
-// It first refuses wrong clocks and a copy that
-// looks in use, or older than the restore point says.
-// One failure does not stop the rest; any failure is an error. It is safe to repeat.
+// Redelete deletes every token family and website session in the copy, deletes there the account of every live
+// deletion record (which writes the copy's own, new record) and copies in the other records; without o.Apply it only
+// counts. It first refuses wrong clocks and a copy that looks in use, or older than the restore point says.
 func (d Redeleter) Redelete(ctx context.Context, live Records, restored Copy, o RedeleteOptions) (RedeleteReport, error) {
 	if d.Busy <= 0 {
 		d.Busy = redeleteBusy
@@ -114,8 +119,12 @@ func (d Redeleter) Redelete(ctx context.Context, live Records, restored Copy, o 
 	if err := d.check(ctx, live, restored, o, &r); err != nil {
 		return r, err
 	}
-	// Families first, so that the count matches the dry run and no cascade hides any.
-	families := d.families(ctx, restored, o.Apply, &r)
+	// Sign-ins first, so that the count matches the dry run and no cascade hides any.
+	kinds := signIns(restored, &r)
+	signedIn := make([]error, len(kinds))
+	for i, k := range kinds {
+		signedIn[i] = d.signOut(ctx, k, o.Apply, &r)
+	}
 
 	var accounts, records error // the first failure of each
 	failed := func(err, ended error) {
@@ -125,7 +134,7 @@ func (d Redeleter) Redelete(ctx context.Context, live Records, restored Copy, o 
 		}
 	}
 	joined := func(more ...error) error {
-		return errors.Join(append([]error{families, accounts, records}, more...)...)
+		return errors.Join(slices.Concat(signedIn, []error{accounts, records}, more)...)
 	}
 	for after := ""; ; {
 		var page []pgstore.DeletionRecord
@@ -173,9 +182,11 @@ func (d Redeleter) Redelete(ctx context.Context, live Records, restored Copy, o 
 			}
 		}
 		if len(page) < d.Page {
-			// Whatever the deletion of the families saw, the run must not end with any.
-			if o.Apply && families == nil {
-				families = d.noFamilies(ctx, restored)
+			// Whatever the deletion of the sign-ins saw, the run must not end with any.
+			for i, k := range kinds {
+				if o.Apply && signedIn[i] == nil {
+					signedIn[i] = d.none(ctx, k)
+				}
 			}
 			return r, joined()
 		}
@@ -320,65 +331,81 @@ func (d Redeleter) eachRecord(ctx context.Context, part string,
 	}
 }
 
-const familiesPart = "families"
+// signInKind is one kind of sign-in, none of which may stay in the copy.
+type signInKind struct {
+	part, code     string
+	left           error // what it means when some stay
+	count          func(context.Context) (int64, error)
+	remove         func(ctx context.Context, limit int) (int64, error)
+	found, deleted *int64
+}
 
-// families counts the copy's token families and, if apply, deletes them all.
-func (d Redeleter) families(ctx context.Context, restored Copy, apply bool, r *RedeleteReport) error {
-	found, counted := d.countFamilies(ctx, restored)
-	r.FamiliesFound = found
+func signIns(restored Copy, r *RedeleteReport) []signInKind {
+	return []signInKind{
+		{"families", "FamiliesLeft", ErrFamiliesLeft, restored.CountFamilies, restored.DeleteFamilies,
+			&r.FamiliesFound, &r.FamiliesDeleted},
+		{"web sessions", "WebSessionsLeft", ErrWebSessionsLeft, restored.CountWebSessions, restored.DeleteWebSessions,
+			&r.WebSessionsFound, &r.WebSessionsDeleted},
+	}
+}
+
+// signOut counts the copy's sign-ins of one kind and, if apply, deletes them all.
+func (d Redeleter) signOut(ctx context.Context, k signInKind, apply bool, r *RedeleteReport) error {
+	found, counted := d.count(ctx, k)
+	*k.found = found
 	if !apply {
 		return counted
 	}
-	return once(counted, d.deleteFamilies(ctx, restored, r))
+	return once(counted, d.deleteAll(ctx, k, r))
 }
 
-func (d Redeleter) countFamilies(ctx context.Context, restored Copy) (int64, error) {
+func (d Redeleter) count(ctx context.Context, k signInKind) (int64, error) {
 	var n int64
 	err, ended := d.call(ctx, func(ctx context.Context) (err error) {
-		n, err = restored.CountFamilies(ctx)
+		n, err = k.count(ctx)
 		return err
 	})
 	if err != nil {
-		return 0, fail(familiesPart, err, ended)
+		return 0, fail(k.part, err, ended)
 	}
 	return n, nil
 }
 
-// noFamilies is an error unless the copy has none.
-func (d Redeleter) noFamilies(ctx context.Context, restored Copy) error {
-	n, err := d.countFamilies(ctx, restored)
+// none is an error unless the copy has none.
+func (d Redeleter) none(ctx context.Context, k signInKind) error {
+	n, err := d.count(ctx, k)
 	if err != nil || n == 0 {
 		return err
 	}
-	return &Error{Part: familiesPart, Code: "FamiliesLeft", kind: ErrFamiliesLeft}
+	return &Error{Part: k.part, Code: k.code, kind: k.left}
 }
 
-// deleteFamilies deletes until none is counted. A short batch is not the end: an identical statement still
+// deleteAll deletes until none is counted. A short batch is not the end: an identical statement still
 // running makes ours wait for it and then delete less, or nothing.
-func (d Redeleter) deleteFamilies(ctx context.Context, restored Copy, r *RedeleteReport) error {
+func (d Redeleter) deleteAll(ctx context.Context, k signInKind, r *RedeleteReport) error {
 	ctx, cancel := context.WithTimeout(ctx, d.FamiliesTime)
 	defer cancel()
 	wait := d.Wait
 	if wait == nil {
 		wait = sleep
 	}
-	last, stalled := r.FamiliesFound, 0
+	last, stalled := *k.found, 0
 	for {
 		var n int64
 		err, ended := d.call(ctx, func(ctx context.Context) (err error) {
 			r.Wrote = true
-			n, err = restored.DeleteFamilies(ctx, d.FamiliesBatch)
+			n, err = k.remove(ctx, d.FamiliesBatch)
 			return err
 		})
 		if err != nil {
-			return fail(familiesPart, err, ended)
+			return fail(k.part, err, ended)
 		}
-		r.FamiliesDeleted += n
+		*k.deleted += n
 		if n >= int64(d.FamiliesBatch) {
 			stalled = 0
 			continue
 		}
-		left, err := d.countFamilies(ctx, restored)
+		left, err := d.count(ctx, k)
 		if err != nil || left == 0 {
 			return err
 		}
@@ -390,10 +417,10 @@ func (d Redeleter) deleteFamilies(ctx context.Context, restored Copy, r *Redelet
 			continue
 		}
 		if stalled == maxStalled {
-			return &Error{Part: familiesPart, Code: "FamiliesLeft", kind: ErrFamiliesLeft}
+			return &Error{Part: k.part, Code: k.code, kind: k.left}
 		}
 		if err := wait(ctx, delays[stalled]); err != nil {
-			return fail(familiesPart, nil, err)
+			return fail(k.part, nil, err)
 		}
 		stalled++
 	}

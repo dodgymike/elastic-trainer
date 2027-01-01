@@ -59,6 +59,21 @@ var writeOps = []operation{
 		}
 		return err
 	}},
+	{"ApplyDayChanges", func(c context.Context, s *pgstore.Store) error {
+		n, err := s.ApplyDayChanges(c, markerUser, "MARKERprogramme", days(1))
+		return zeroOnError(n, err)
+	}},
+	{"ClearProgress", func(c context.Context, s *pgstore.Store) error {
+		return s.ClearProgress(c, markerUser, "MARKERprogramme", 1)
+	}},
+	{"CreateWebSession", func(c context.Context, s *pgstore.Store) error {
+		return s.CreateWebSession(c, markerKey, pgstore.WebSessionHash{7}, &pgstore.WebSessionHash{8})
+	}},
+	{"UseWebSession", func(c context.Context, s *pgstore.Store) error {
+		id, err := s.UseWebSession(c, pgstore.WebSessionHash{7})
+		return zeroOnError(id, err)
+	}},
+	{"EndWebSession", func(c context.Context, s *pgstore.Store) error { return s.EndWebSession(c, pgstore.WebSessionHash{7}) }},
 	{"DeleteUser", func(c context.Context, s *pgstore.Store) error { return s.DeleteUser(c, markerUser) }},
 	{"DeleteInactive", func(c context.Context, s *pgstore.Store) error {
 		n, err := s.DeleteInactive(c, markerUser, testNow, testNow, 1000)
@@ -79,6 +94,13 @@ var allOps = append([]operation{
 		f, err := s.GetFamily(c, markerUser, markerFamily)
 		return zeroOnError(f, err)
 	}},
+	{"GetProgress", func(c context.Context, s *pgstore.Store) error {
+		p, err := s.GetProgress(c, markerUser)
+		if err != nil && p != nil {
+			return errors.New("programmes returned with an error")
+		}
+		return err
+	}},
 	{"IsDeleted", func(c context.Context, s *pgstore.Store) error {
 		d, err := s.IsDeleted(c, markerUser)
 		return zeroOnError(d, err)
@@ -87,6 +109,13 @@ var allOps = append([]operation{
 		ids, err := s.ListInactive(c, testNow, 10)
 		if err != nil && ids != nil {
 			return errors.New("ids returned with an error")
+		}
+		return err
+	}},
+	{"ListResults", func(c context.Context, s *pgstore.Store) error {
+		r, more, err := s.ListResults(c, markerUser, pgstore.ResultQuery{Limit: 10, After: &pgstore.ResultPosition{ResultID: "MARKERresult"}})
+		if err != nil && (r != nil || more) {
+			return errors.New("results returned with an error")
 		}
 		return err
 	}},
@@ -187,6 +216,11 @@ func TestAppliedButBusy(t *testing.T) {
 			}
 			return err
 		},
+		"ApplyDayChanges": func() error {
+			n, err := lost.ApplyDayChanges(e.ctx, u.ID, "p", days(1))
+			return zeroOnError(n, err)
+		},
+		"ClearProgress": func() error { return lost.ClearProgress(e.ctx, u.ID, "p", 1) },
 		"TouchLastSeen": func() error { return lost.TouchLastSeen(e.ctx, pgstore.User{ID: u.ID}) },
 		"DeleteInactive": func() error {
 			n, err := lost.DeleteInactive(e.ctx, u.ID, e.now.Add(-48*time.Hour), e.now.Add(-48*time.Hour), 1000)
@@ -315,6 +349,61 @@ func TestLostReplyThenRetry(t *testing.T) {
 				}
 			},
 		},
+		"ApplyDayChanges": {
+			run: func(l *pgstore.Store, s *subject) error {
+				n, err := l.ApplyDayChanges(ctx, s.u.ID, "p", days(1, 2))
+				if n != 2 {
+					e.t.Errorf("%d applied, want its own 2", n)
+				}
+				return err
+			},
+			check: func(s *subject) {
+				if h := e.held(s.u.ID); h.programmes != 1 || h.days != 2 {
+					e.t.Errorf("held %+v", h)
+				}
+			},
+		},
+		"ClearProgress": {
+			run: func(l *pgstore.Store, s *subject) error { return l.ClearProgress(ctx, s.u.ID, "p", 1) },
+			check: func(s *subject) {
+				if h := e.held(s.u.ID); h.programmes != 1 || h.days != 0 {
+					e.t.Errorf("held %+v", h)
+				}
+			},
+		},
+		"CreateWebSession": {
+			run: func(l *pgstore.Store, s *subject) error {
+				key := e.GoogleKey()
+				s.u = e.signIn(key)
+				want(e.t, e.s.CreateWebSession(ctx, key, pgstore.WebSessionHash{30}, nil), nil)
+				return l.CreateWebSession(ctx, key, pgstore.WebSessionHash{31}, nil)
+			},
+			check: func(s *subject) {
+				if n := e.held(s.u.ID).webSessions; n != 2 {
+					e.t.Errorf("%d website sessions, want the earlier one and the new one", n)
+				}
+			},
+		},
+		"UseWebSession": {run: func(l *pgstore.Store, s *subject) error {
+			key := e.GoogleKey()
+			s.u = e.signIn(key)
+			want(e.t, e.s.CreateWebSession(ctx, key, pgstore.WebSessionHash{32}, nil), nil)
+			e.now = e.now.Add(time.Hour)
+			id, err := l.UseWebSession(ctx, pgstore.WebSessionHash{32})
+			if id != s.u.ID {
+				e.t.Error("another user's session")
+			}
+			return err
+		}},
+		"EndWebSession": {
+			run: func(l *pgstore.Store, s *subject) error {
+				key := e.GoogleKey()
+				s.u = e.signIn(key)
+				want(e.t, e.s.CreateWebSession(ctx, key, pgstore.WebSessionHash{33}, nil), nil)
+				return l.EndWebSession(ctx, pgstore.WebSessionHash{33})
+			},
+			want: pgstore.ErrNotFound,
+		},
 		"DeleteUser": {
 			run:  func(l *pgstore.Store, s *subject) error { return l.DeleteUser(ctx, s.u.ID) },
 			want: pgstore.ErrNotFound,
@@ -429,6 +518,9 @@ func TestInvalidArgumentsSendNothing(t *testing.T) {
 			s.RevokeFamily(ctx, markerUser, bad),
 			func() error { _, err := s.IncrementRate(ctx, bad); return err }(),
 			func() error { _, err := s.PutNew(ctx, bad, testNow, batch("a")); return err }(),
+			func() error { _, err := s.ApplyDayChanges(ctx, bad, "p", days(1)); return err }(),
+			s.ClearProgress(ctx, bad, "p", 1),
+			func() error { _, err := s.GetProgress(ctx, bad); return err }(),
 		)
 		if bad != "" { // "" is the first page
 			calls = append(calls, func() error { _, err := s.ListDeletionRecords(ctx, bad, 1); return err }())
@@ -457,7 +549,8 @@ func TestInvalidArgumentsSendNothing(t *testing.T) {
 		broken := pgstore.New(f, pgstore.WithClock(func() time.Time { return at }))
 		for _, op := range allOps {
 			switch op.name {
-			case "GetUser", "RevokeFamily", "PutNew", "ListInactive":
+			case "GetUser", "RevokeFamily", "PutNew", "ListInactive", "EndWebSession", "ListResults",
+				"ApplyDayChanges", "ClearProgress", "GetProgress":
 			default:
 				calls = append(calls, op.run(ctx, broken))
 			}
@@ -501,6 +594,17 @@ func TestMalformedReplies(t *testing.T) {
 			one(int64(1), `["other"]`, "[]", false, nil), one(int64(1), `[1]`, "[]", false, nil), one(int64(1), "[]", "[]", false),
 			one(int64(1), "[]", `["other"]`, false, nil), one(int64(1), "[]", nil, false, nil), one(int64(1), "[]", "[]", nil, nil),
 			one(int64(1), "[]", "[]", true, "1")},
+		"ApplyDayChanges": {nil, {{}}, one(int64(1)), one("1", int64(1), true, int64(1)), one(int64(1), int64(1), "true", int64(1)),
+			one(int64(1), int64(1), true), one(int64(1), int64(1), true, int64(2)), one(int64(1), int64(1), true, int64(-1))},
+		"ClearProgress": {nil, {{}}, one(int64(1)), one(int64(1), "1")},
+		"GetProgress": {{{}}, one("p", "1", nil), one("p", nil, int64(1)), one("a b", "1", int64(1)), one("p", "1,", int64(1)),
+			one("p", "1000", int64(1)), one("p", "x", int64(1)), one("p", "-1", int64(1))},
+		"CreateWebSession": {nil, one(int64(1)), one("1", int64(1)), one(int64(1), nil)},
+		"UseWebSession":    {{{}}, one(int64(1)), one("bad"), one(nil)},
+		"EndWebSession":    {{{}}},
+		"ListResults": {{{}}, one("r", "s", "p", int64(1), int64(2), int64(3), true, "training", "[]"),
+			one("r", "s", "p", int64(1), int64(2), int64(3), true, "training", "{", false),
+			one("r", "s", "p", "1", int64(2), int64(3), true, "training", "[]", false)},
 		"DeleteUser":          {{{}}},
 		"DeleteInactive":      {nil, one("1")},
 		"ListInactive":        {{{}}, one(int64(1)), one("bad"), one(nil)},

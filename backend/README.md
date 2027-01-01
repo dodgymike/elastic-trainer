@@ -13,7 +13,10 @@ The Go service that the Android app signs in to and uploads results to. Only `de
 | `POST /v1/auth/nonce`, `POST /v1/auth/google` | built |
 | `POST /v1/auth/refresh`, `POST /v1/auth/logout` | built |
 | `POST /v1/results` | built |
+| `POST /v1/progress/{programmeId}/changes`, `/clear` | built |
 | `DELETE /v1/me` | built |
+| `POST`, `GET`, `DELETE /v1/web/session` | built; off without `WEB_ORIGIN` |
+| `GET /v1/web/results`, `GET /v1/web/progress` | built; off without `WEB_ORIGIN` |
 
 Storage is PostgreSQL (Aurora). A second Lambda, `cmd/sweep`, runs daily and deletes unused accounts and expired rows.
 The Terraform is in [infra](infra/README.md).
@@ -110,7 +113,7 @@ curl -s -w " $STATUS" -H "$JSON" -d "{\"refreshToken\":\"$REFRESH\"}" $B/v1/auth
 
 ## Settings of `cmd/api`
 
-All are required; it refuses to start and names any that is missing. AWS credentials and region come
+All but `WEB_ORIGIN` are required; it refuses to start and names any that is missing. AWS credentials and region come
 from the Lambda environment.
 
 | Variable | Meaning |
@@ -123,6 +126,7 @@ from the Lambda environment.
 | `ACCOUNT_MAC_KEY_ID` | KMS HMAC key id or ARN that keys users by their Google account; never delete it |
 | `GOOGLE_CLIENT_ID` | the Web OAuth client id |
 | `TOKEN_ISSUER`, `TOKEN_AUDIENCE` | `iss` and `aud` of our access tokens |
+| `WEB_ORIGIN` | the website's origin, such as `https://trainer.elasticninja.com`; empty turns `/v1/web/*` off (404) |
 
 ## Set up the database for `cmd/api`
 
@@ -184,7 +188,7 @@ python3 backend/scripts/check-no-secrets.py
 - `internal/app`: joins the packages below into the one handler both commands serve.
 - `internal/httpapi`: routes, the signed-in checks and replies.
 - `internal/auth`: nonces, Google sign-in checks and our tokens.
-- `internal/results`: decoding, validating and storing uploads.
+- `internal/results`: decoding, validating and storing uploads, and decoding days done.
 - `internal/pgstore`: the PostgreSQL storage, its schema and its two drivers.
 - `internal/session`: refresh and logout.
 - `internal/deletion`: the daily clean-up, and repeating deletions on a restored copy.
@@ -196,7 +200,9 @@ python3 backend/scripts/check-no-secrets.py
 ## Adding a route
 
 Add it to the route table in `New` in `internal/httpapi/httpapi.go`; wrap it in `signedIn` if it needs
-an access token, and in `seen` inside that if the call counts as using the account.
+an access token, and in `seen` inside that if the call counts as using the account. A route for the website goes in
+`webRoutes` in `internal/httpapi/web.go` instead: a read in `webSignedIn`, and a call that changes something in
+`fromSite` too.
 
 - A handler returns a response or an error. It never writes the reply itself.
 - Read request bodies with `readJSON`.

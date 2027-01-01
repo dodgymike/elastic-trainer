@@ -77,6 +77,20 @@ func (s *signer) SignIn(ctx context.Context, idToken string) (auth.Session, erro
 	return session, err
 }
 
+// identify returns the key of a Google account, having spent the token's nonce, and makes nothing.
+func (s *signer) identify(ctx context.Context, idToken string) (string, error) {
+	adapter := &authStore{db: s.db}
+	service, err := s.service(adapter)
+	if err != nil {
+		return "", err
+	}
+	key, err := service.Identify(ctx, idToken)
+	if err != nil && adapter.err != nil {
+		err = &signInError{err, adapter.err}
+	}
+	return key, err
+}
+
 // signInError matches both auth's error and the store error behind it; its text is auth's.
 type signInError struct{ auth, store error }
 

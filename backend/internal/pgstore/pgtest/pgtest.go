@@ -208,7 +208,7 @@ func (e *Env) query(ctx context.Context, q db.Querier, sql string, args db.Args)
 	for name, value := range args {
 		s, _ := value.(string)
 		switch name {
-		case "user", "family", "hash", "after":
+		case "user", "family", "hash", "after", "programme":
 			mark(s)
 		case "google_key":
 			_, tag, _ := strings.Cut(s, ".")

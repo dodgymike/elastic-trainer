@@ -24,6 +24,8 @@ var (
 	ErrCopyQuiet = errors.New("deletion: the copy is older than the restore point")
 	// ErrFamiliesLeft means a delete run could not leave the copy without token families.
 	ErrFamiliesLeft = errors.New("deletion: token families are left")
+	// ErrWebSessionsLeft is the same for website sessions.
+	ErrWebSessionsLeft = errors.New("deletion: website sessions are left")
 	// ErrOutOfTime means the time ran out with work left.
 	ErrOutOfTime = errors.New("deletion: out of time")
 )

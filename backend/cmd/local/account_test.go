@@ -71,6 +71,18 @@ func (l *local) upload(s session, status int, code string, ids ...string) map[st
 	return l.call("POST", "/v1/results", s.access, uploadBody(ids...), status, code)
 }
 
+// days marks one day of a programme done, after a clear. That is new to the account, so the change is applied.
+func (l *local) days(s session, programme string) {
+	l.t.Helper()
+	now := l.now.UnixMilli()
+	l.call("POST", "/v1/progress/"+programme+"/clear", s.access, fmt.Sprintf(`{"clearedAtEpochMs":%d}`, now-1), 204, ok)
+	reply := l.call("POST", "/v1/progress/"+programme+"/changes", s.access,
+		fmt.Sprintf(`{"changes":[{"day":1,"done":true,"changedAtEpochMs":%d},{"day":2,"done":true,"changedAtEpochMs":%d}]}`, now, now-1), 200, ok)
+	if reply["applied"] != float64(1) || reply["ignored"] != float64(1) {
+		l.t.Errorf("days done: %v", reply)
+	}
+}
+
 // refresh trades s's refresh token; the sessions seen are added to all.
 func (l *local) refresh(s session, all *[]session) session {
 	l.t.Helper()
@@ -198,6 +210,7 @@ func TestAccountLife(t *testing.T) {
 		t.Fatal("a second user for one account")
 	}
 	l.upload(phone, 200, ok, "result-two")
+	l.days(phone, "programme-one")
 	if got := l.storage.about(phone.userID); !slices.Contains(got, "trainer.results") {
 		t.Fatalf("nothing to delete: %v", got)
 	}
@@ -218,9 +231,11 @@ func TestAccountLife(t *testing.T) {
 	if got := accepted(l.upload(back, 200, ok, "result-one")); got != "[result-one] [] []" {
 		t.Errorf("an old result survived: %s", got)
 	}
+	l.days(back, "programme-one")
+	l.webCall("POST", "/v1/web/session", "", idTokenBody(l.webToken("erin")), 204, ok)
 	rows := l.storage.about(back.userID)
 	slices.Sort(rows)
-	want := []string{"trainer.families", "trainer.rate_counters", "trainer.results", "trainer.users"}
+	want := []string{"trainer.families", "trainer.progress_days", "trainer.progress_programmes", "trainer.rate_counters", "trainer.results", "trainer.users", "trainer.web_sessions"}
 	if !slices.Equal(rows, want) {
 		t.Errorf("new user's rows %v", rows)
 	}
@@ -264,7 +279,7 @@ func TestAccountLife(t *testing.T) {
 			secret = append(secret, s.nonce)
 		}
 	}
-	private := []string{"MARKER", "result-one", "result-two", first.userID, back.userID,
+	private := []string{"MARKER", "programme-one", "result-one", "result-two", first.userID, back.userID,
 		familyID(t, first.access), familyID(t, back.access)}
 	// The deleted user's Google key is the new user's too, and used nonces outlive their users.
 	private = append(private, l.storage.hashes()...)

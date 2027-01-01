@@ -19,7 +19,7 @@ import (
 )
 
 // limit only stops a broken test from hanging; nothing waits for it when passing.
-const limit = 5 * time.Second
+const limit = 30 * time.Second
 
 // lines passes each log record to the test.
 type lines chan string

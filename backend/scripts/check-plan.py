@@ -53,7 +53,7 @@ SIGN_IN_PATHS = {"/v1/auth/google", "/v1/auth/nonce", "/v1/web/session"}
 TRANSFORMATIONS = {"method": ["NONE"], "path": ["URL_DECODE", "NORMALIZE_PATH"]}
 CACHED_ERRORS = {404, 414, 500, 501, 502, 503, 504}  # CloudFront keeps these unless told not to
 OLD_ROUTE = "ANY /v1/auth/{proxy+}"
-THROTTLED = {f"POST /v1/auth/{name}" for name in ("google", "logout", "nonce", "refresh")}
+THROTTLED = {f"POST /v1/{path}" for path in ("auth/google", "auth/logout", "auth/nonce", "auth/refresh", "web/session")}
 MAX_RATE, MAX_BURST = 100, 200  # as in modules/service/variables.tf
 ACCESS_LOG = {
     "requestId": "$context.requestId", "routeKey": "$context.routeKey", "status": "$context.status",
@@ -657,7 +657,7 @@ def check_route(change, kind, index):
         return []
     if kind == "delete" and key == OLD_ROUTE and THROTTLED <= index["routes"]:
         return []
-    return ["only the old sign-in route may be removed, with the four new ones in the plan"]
+    return ["only the old sign-in route may be removed, with the five new ones in the plan"]
 
 
 def check_settings(change, kind, rtype, index):

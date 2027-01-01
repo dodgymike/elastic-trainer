@@ -1,4 +1,4 @@
-// Package results decodes, validates and stores uploaded results. It logs nothing, and its errors never
+// Package results decodes, validates and stores uploaded results, and decodes days done. It logs nothing, and its errors never
 // quote the request. A bad request is refused whole; a bad value rejects only the result that holds it.
 package results
 
@@ -103,6 +103,9 @@ const (
 	CodeRepeatedField  Code = "repeated_field"
 	CodeTooManyResults Code = "too_many_results"
 	CodeInvalidRequest Code = "invalid_request"
+	// CodeInFuture refuses days done with a time over MaxFutureSkew ahead and nothing else wrong. The app relies on it
+	// to tell a wrong phone clock from any other refusal.
+	CodeInFuture Code = "in_future"
 )
 
 // RequestError refuses a whole request.

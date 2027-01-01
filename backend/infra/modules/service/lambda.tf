@@ -29,7 +29,7 @@ resource "aws_lambda_function" "api" {
       GOOGLE_CLIENT_ID   = var.google_client_id
       TOKEN_ISSUER       = local.token_url
       TOKEN_AUDIENCE     = local.token_url
-    }, local.origin_lock_environment)
+    }, local.origin_lock_environment, local.web_environment)
   }
 
   tags = local.tags

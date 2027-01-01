@@ -111,12 +111,36 @@ of 48 hours leaves time for a long outage. After a longer one, a phone that lost
 - Logout with a valid MAC revokes the family at any generation and returns 204. A bad token also returns 204 and
   changes nothing. If the server can't confirm the logout, it returns 503 and the app tries again.
 
+### Website session
+The website's sign-in, from contract section 5b. The code is in `internal/httpapi/web.go` and
+`internal/pgstore/websessions.go`.
+
+- The session id is 32 random bytes in base64url. The database stores only its SHA-256; a plain hash is enough for a
+  random value of that length. The id is in the cookie and nowhere else, and is never logged.
+- Every request checks both limits in its SQL: 2 hours since the last recorded use and 12 hours since sign-in. The
+  sweep only tidies up.
+- A use is recorded only when the one recorded is at least 5 minutes old, so most requests write nothing for it. The
+  2 hours count from the recorded use. So a session can end up to 5 minutes early, between 1 h 55 min and 2 h after its
+  last request, and never late.
+- Sign-in checks the Google token and spends its nonce as for the app, and then creates the session in one statement. It
+  never creates an account. The same statement ends the session of the browser's old cookie, whichever account it was
+  of, sets the account's last-used date, and removes all but the 5 newest sessions (`MaxWebSessions`).
+- **Five at most, also at once:** the statement locks the user's row, and does nothing if that row has changed since the
+  statement began, because it might then not see another sign-in's session. The code then sends it again, at most 8
+  times, and after that replies 503. Every sign-in changes the row, so they take turns.
+- The routes exist only if `WEB_ORIGIN` is set; otherwise they answer 404. `POST` and `DELETE` check `Origin`, then
+  `Content-Type`, before anything else. Two session cookies in one request are refused with a 401.
+- Web routes read only the cookie and the other routes only the bearer token. A deleted account gets a plain 401.
+- Reads count towards the same limit per user as the app's requests. Signing out doesn't, and it also works without a
+  live session, like the app's logout. Only signing in counts as using the account.
+
 ### MACs
 HMAC-SHA-256 through KMS, with the full 32-byte tag in base64url. A MAC is checked by computing it again with
 `GenerateMac` and comparing in constant time; `VerifyMac` is not used, and the function has no right to call it. The
 input starts with its purpose, so a nonce can never pass as a refresh token:
 - `et-nonce-v1|<random>|<expiry>`
 - `et-refresh-v1|<key id>|<userId>|<familyId>|<generation>`
+- `et-web-cursor-v1|<key id>|<userId>|<activity>|<since>|<position>`, for the website's pages (section 4)
 - `et-google-sub-v1|<sub>`, whose tag makes the `googleKey` stored in place of the Google account id
 
 No field may contain the separator. Length, number of parts and generation are bounded before KMS is called.
@@ -153,8 +177,31 @@ built. So that key is never deleted.
    sign-in removes the oldest beyond that, and a removed one has to sign in again.
 9. `activity` says which kind of activity a result is of. It is optional, so an app that doesn't send it keeps working,
    and it has a fixed list of values, so it can't hold free text.
-10. `GET /v1/results` is left out of version 1. When it is added, it should page by the time the server received a
+10. Days done (contract section 5a) merge by time: for each day the newest change wins, and "not done" wins a tie. A day
+    that is no longer done keeps its row, or an older "done" arriving late would bring it back. So a programme whose
+    days are all "not done" is still a stored programme: it counts towards the 50, and the website's view lists it with
+    no days. Only a clear takes it out of the count.
+11. `applied` counts the changes that are now their day's stored change, so sending a request again gives the same
+    answer. The rest are `ignored`. One bad change refuses the whole request: `in_future` if the only fault is a time more
+    than 24 hours ahead, and otherwise `invalid_request` or the JSON codes of uploads.
+12. An account keeps the clear times of at most 50 programmes without days. A clear past that still drops the days, and
+    its time is not kept, also when the programme had days until then. The limits are `MaxProgrammes` and
+    `MaxEmptyClears` in `internal/pgstore/progress.go`, and both are exact when requests arrive at once.
+13. `GET /v1/results` is left out of version 1. When it is added, it should page by the time the server received a
     result, not `startedAtEpochMs`; otherwise a late upload is missed.
+14. `GET /v1/web/results` pages by `startedAtEpochMs` and then `resultId`, as the contract says, starting after the last
+    row shown rather than at a row number. So an upload between two pages moves nothing, though a result that started
+    later than the page reached is seen only on a fresh read. The index `results_started` has that order.
+    - The cursor holds the last row's start and id, which the page already showed, and a MAC. The MAC also covers the
+      account, `activity` and `since`, so a cursor changed, or used with others, is a 400 `invalid_cursor`. `limit` may
+      change between pages. Cursors have no expiry of their own; they are of no use without a session.
+    - The Data API refuses a reply over 1 MiB. The statement adds up an upper estimate of each row's size and stops
+      before 900,000 bytes, always returning at least one row. The largest result allowed is about 20 KB, so a page then
+      holds about 40 of those. The reply to the browser is smaller than the database's, and far below Lambda's 6 MB.
+    - The query is read strictly: an unknown, repeated or badly written parameter is a 400 `invalid_request`.
+15. `GET /v1/web/progress` returns the merged days in one reply, without pages: an account has at most 100 programmes.
+16. A website read whose `Sec-Fetch-Site` header is there and isn't `same-origin` is a 403 `bad_origin`, like a sign-in
+    or sign-out with a wrong `Origin`. The site's own pages always send `same-origin`; old browsers send no such header.
 
 ## 5. Data
 
@@ -166,13 +213,17 @@ The tables are in the schema `trainer`. The full definition is the files in
 | `users` | `id`; `google_key` is unique | `created_at`, `last_seen_on` (a date) | On deletion, or after 24 months unused, at most 50 a day |
 | `families` | `user_id`, `id` | `generation`, `used`, `revoked`, `created_at`, `expires_at`, `advanced_at` | Once expired, or once 20 are newer |
 | `results` | `user_id`, `id` (the `resultId`) | The upload fields, with `exercises` as `jsonb`, and `received_at` | With the user |
+| `progress_programmes` | `user_id`, `id` (the programme's) | `cleared_at_epoch_ms`, the newest clear; -1 is never | With the user, or by a clear past the limit in section 4 |
+| `progress_days` | `user_id`, `programme_id`, `day` | `done`, `changed_at_epoch_ms`: the day's newest change | With the programme, or by a clear |
 | `rate_counters` | `user_id` | `minute`, `count`: one row per user, reused each minute | Once over an hour old |
 | `nonces` | `hash` (SHA-256 of the nonce's random part) | `expires_at`, an hour after the nonce itself expires | Once expired |
 | `deletion_records` | `user_id` | `deleted_at`, `expires_at` (14 days later) | Once expired |
+| `web_sessions` | `hash` (SHA-256 of the session id) | `user_id`, `created_at`, `last_used_at` | At sign-out, once ended, or once 5 are newer |
 | `inactive_deletions` | `day` | `count`: how many accounts the sweep deleted that day, and nothing about them | After two days |
 
-`families`, `results` and `rate_counters` have a foreign key to `users` with `ON DELETE CASCADE`. `deletion_records` has
-none, because it outlives the user. `schema_migrations` records which schema files were applied.
+`families`, `results`, `progress_programmes`, `rate_counters` and `web_sessions` have a foreign key to `users` with
+`ON DELETE CASCADE`, and `progress_days` has one to `progress_programmes`. `deletion_records` has none, because it
+outlives the user. `schema_migrations` records which schema files were applied.
 
 - **Ended sessions:** logout or revocation marks the family as revoked, and it is refused from then on. The row stays
   until it would have expired, at most 60 days after its last use, so that a delayed request can't start it again. It
@@ -181,6 +232,12 @@ none, because it outlives the user. `schema_migrations` records which schema fil
 - **Races:** every store operation is one SQL statement with its conditions inside it, so there is no gap between a
   check and a write. Creating a family, storing results and counting a request first lock the user's row. They wait for
   a deletion in progress and then find no user, so they can't recreate data.
+- **Days done take turns:** the functions have no right to open a transaction, and one statement can't count rows that
+  another is still writing. So each change or clear also rewrites the user's row, with the same values, on condition that
+  its version (`xmin`) is the one the statement began with. If another write of the account got in first, nothing is
+  written and the statement is sent again, up to 10 times, and then the reply is a 503. Uploads don't wait for this.
+- **Reading days done:** `GetProgress` returns the merged view in one statement. With every limit full it is about
+  210 KB, and a Data API reply may be 1 MiB.
 - **Lost replies:** if the database is resuming or a call fails, the outcome is unknown and the API replies 503. It is
   never reported as a success or as a refused token. Repeating the request is safe, though a sign-in may then need a new
   nonce.
@@ -195,8 +252,10 @@ none, because it outlives the user. `schema_migrations` records which schema fil
 ## 6. Privacy
 
 - Stored about a person: a random user id, a keyed hash of the Google account id, the date the account was made and the
-  day it was last used, a record of each sign-in (random id, state, when it was made, last refreshed and expires), a
-  request count for the last active minute and the uploaded results. No name, email, IP address or device identifier.
+  day it was last used, a record of each sign-in (random id, state, when it was made, last refreshed and expires), the
+  same for the website (a hash, when it was made and last used), a request count for the last active minute, the
+  uploaded results, and the days done: per programme each day's newest change and the newest clear time, both by the
+  phone's clock. No name, email, IP address or device identifier.
 - **Logs** hold the request id, route, status, duration and error code. A 503 may add `cause`: fixed text, or an
   operation name with the service's error code and request id. If the last-seen date can't be written, a warning holds
   the request id and a cause. A failed start logs a fixed reason or the names of missing settings, never values. The
@@ -209,16 +268,17 @@ none, because it outlives the user. `schema_migrations` records which schema fil
   size, latency and error code, with no IP address or user agent. Terraform creates every log group, kept for 14 days.
   Tracing is off, and no user id is used in metrics. A test checks that tokens and request bodies never reach the logs,
   including after a crash.
-- **Deletion:** `DELETE /v1/me` is one transaction. It deletes the user, and with it their results, families and
-  counter, and writes a deletion record: the random user id and the dates. It either all happens or none of it does. The
-  record is kept for 14 days, for restores and for `account_gone`. Used nonces are not linked to a user.
+- **Deletion:** `DELETE /v1/me` is one transaction. It deletes the user, and with it their results, days done, families,
+  website sessions and counter, and writes a deletion record: the random user id and the dates. It either all happens or
+  none of it does. The record is kept for 14 days, for restores and for `account_gone`. Used nonces are not linked to a
+  user.
 - **Backups:** they are kept for 7 days, so deleted data remains recoverable for up to 7 days. The privacy notice must
   say so.
 - **Restoring:** a restored copy only knows about deletions made before the restore point. So:
   1. Stop the functions, and restore the backup to a separate copy, never over the live database.
   2. Before the copy is used, delete from it every account in the live deletion records, including those removed for
-     inactivity, and copy those records in. Delete every token family too, so that no revoked session comes back;
-     everyone signs in again.
+     inactivity, and copy those records in. Delete every token family and website session too, so that no ended session
+     comes back; everyone signs in again.
   3. Load the cleaned data into a new database, point the functions at it and check it. On the same day, delete the
      restored copy and the old database: later deletions don't reach them, so keeping them would break the 7-day limit
      above.
@@ -249,8 +309,8 @@ none, because it outlives the user. `schema_migrations` records which schema fil
 - Terraform generates the passwords and writes them straight to Secrets Manager, so they are never in its state or
   plans.
 - Every value reaches the database as a parameter. No SQL is built from input.
-- Requests are limited overall, more tightly on the four sign-in calls (`POST` to `nonce`, `google`, `refresh` and
-  `logout` under `/v1/auth/`, each with its own limit), and per user. A request is counted for the user once its
+- Requests are limited overall, more tightly on the five sign-in calls (`POST` to `nonce`, `google`, `refresh` and
+  `logout` under `/v1/auth/`, and to `/v1/web/session`, each with its own limit), and per user. A request is counted for the user once its
   session is known to be good and its token pair is marked as used, and before anything else is read. So a signed-out
   session's requests get a 401 and are not counted, and a new pair counts as used even when its request is over the
   limit. The number of functions running at once is limited too. Every 429 from our code carries `Retry-After`; API

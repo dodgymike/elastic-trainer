@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -16,6 +17,16 @@ import (
 	"github.com/dodgymike/elastic-trainer/backend/internal/pgstore/pgtest"
 	"github.com/dodgymike/elastic-trainer/backend/internal/pgstore/schema"
 )
+
+// newer is how many schema files come after version 1.
+func newer(t *testing.T) int {
+	t.Helper()
+	files, err := filepath.Glob("sql/*.sql")
+	if err != nil || len(files) < 2 {
+		t.Fatalf("%d schema files, %v", len(files), err)
+	}
+	return len(files) - 1
+}
 
 // versionOne makes the database that the release with only 0001 left, its rights included.
 func versionOne(t *testing.T, env *pgtest.Env) {
@@ -50,7 +61,7 @@ func oldWrites(user, family, result string) []string {
 	}
 }
 
-// A database with only version 1, with rows, takes version 2 and keeps every row. The release before still writes.
+// A database with only version 1, with rows, takes the later versions and keeps every row. The release before still writes.
 func TestMigrateFromVersionOne(t *testing.T) {
 	env := pgtest.NewWith(t, pgtest.Setup{Unmigrated: true})
 	versionOne(t, env)
@@ -76,7 +87,7 @@ func TestMigrateFromVersionOne(t *testing.T) {
 		(SELECT jsonb_agg(to_jsonb(f) - 'advanced_at') FROM trainer.families f), (SELECT jsonb_agg(to_jsonb(r) - 'activity') FROM trainer.results r)) AS text)`
 	before, began := text(kept), time.Now()
 	var after string
-	for i, files := range []int{1, 0} { // the second time changes nothing
+	for i, files := range []int{newer(t), 0} { // the second time changes nothing
 		n, err := schema.Migrate(t.Context(), env.Owner, env.AppLogin)
 		if err != nil || n != files {
 			t.Fatalf("Migrate %d = %d, %v", i, n, err)
@@ -138,7 +149,7 @@ func TestMigrateGivesUpOnALock(t *testing.T) {
 			n, err := schema.Migrate(ctx, env.Owner, env.AppLogin)
 			var failed *db.Error
 			if table == "nonces" { // only its rights are set, which waits for no reader
-				if n != 1 || err != nil {
+				if n != newer(t) || err != nil {
 					t.Errorf("%s: Migrate = %d, %v", table, n, err)
 				}
 				return nil
@@ -159,7 +170,7 @@ func TestMigrateGivesUpOnALock(t *testing.T) {
 			t.Fatalf("%s: not ok: %q", table, got)
 		}
 		rows, err := env.Owner.Query(t.Context(), `SELECT CAST(count(*) AS bigint) FROM information_schema.columns
-			WHERE table_schema = 'trainer' AND (column_name IN ('advanced_at', 'activity') OR table_name = 'inactive_deletions')`, nil)
+			WHERE table_schema = 'trainer' AND (column_name IN ('advanced_at', 'activity') OR table_name IN ('inactive_deletions', 'progress_days', 'web_sessions'))`, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

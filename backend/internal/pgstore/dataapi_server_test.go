@@ -196,7 +196,7 @@ func TestDataAPIAgainstTheServer(t *testing.T) {
 	env := pgtest.NewWith(t, pgtest.Setup{Unmigrated: true})
 	ownerClient, appClient := newServerClient(t, env.OwnerURL), newServerClient(t, env.AppURL)
 	owner := dataapi.New(ownerClient, "cluster", "owner-secret", "db")
-	for i, files := range []int{2, 0} {
+	for i, files := range []int{4, 0} {
 		applied, err := schema.Migrate(t.Context(), owner, env.AppLogin)
 		if err != nil || applied != files {
 			t.Fatalf("Migrate %d = %d, %v", i, applied, err)

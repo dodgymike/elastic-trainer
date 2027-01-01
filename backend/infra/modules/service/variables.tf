@@ -178,6 +178,18 @@ variable "db_name" {
   }
 }
 
+# The website's origin, as browsers send it. Empty turns the website's routes off: they answer 404.
+variable "web_origin" {
+  type     = string
+  default  = ""
+  nullable = false
+
+  validation {
+    condition     = var.web_origin == "" || can(regex("^https://[a-z0-9-]+(\\.[a-z0-9-]+)+$", var.web_origin))
+    error_message = "web_origin must be empty or an https origin: lower case, with no port, path or final slash."
+  }
+}
+
 # Whether the API requires the secret header that CloudFront adds: "log" only reports requests without it.
 variable "origin_lock_mode" {
   type     = string

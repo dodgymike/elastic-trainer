@@ -74,7 +74,7 @@ func work(t *testing.T, e *pgtest.Env) (id, key string) {
 }
 
 var fields = []string{"expiredBatches", "expiredDeletionRecords", "expiredFamilies", "expiredMs", "expiredNonces",
-	"expiredRateCounters", "found", "inactive", "inactiveFailed", "inactiveMs", "inactiveNotTried", "level", "msg", "reason", "time"}
+	"expiredRateCounters", "expiredWebSessions", "found", "inactive", "inactiveFailed", "inactiveMs", "inactiveNotTried", "level", "msg", "reason", "time"}
 
 func TestHandlerLogsOneLine(t *testing.T) {
 	e := pgtest.New(t)
@@ -98,7 +98,7 @@ func TestHandlerLogsOneLine(t *testing.T) {
 		t.Error("fields:", got)
 	}
 	for name, want := range map[string]any{"msg": "sweep", "level": "INFO", "reason": "ok", "found": 1.0, "inactive": 1.0,
-		"expiredNonces": 1.0, "expiredFamilies": 0.0, "expiredRateCounters": 0.0, "expiredDeletionRecords": 0.0,
+		"expiredNonces": 1.0, "expiredFamilies": 0.0, "expiredRateCounters": 0.0, "expiredDeletionRecords": 0.0, "expiredWebSessions": 0.0,
 		"inactiveFailed": 0.0, "inactiveNotTried": 0.0, "expiredBatches": 1.0, "inactiveMs": 3000.0, "expiredMs": 5000.0} {
 		if line[name] != want {
 			t.Errorf("%s = %v, want %v", name, line[name], want)

@@ -1,5 +1,6 @@
-// Package pgstore stores the service's data in PostgreSQL (Aurora): users, token families, results, used
-// nonces, rate counters and deletion records. It only provides conditional operations; callers own the rules.
+// Package pgstore stores the service's data in PostgreSQL (Aurora): users, token families, results, days done, used
+// nonces, rate counters, website sessions and deletion records. It only provides conditional operations; callers own
+// the rules.
 // Every operation is one statement. It does not log, and its errors never carry SQL, values or database text.
 package pgstore
 

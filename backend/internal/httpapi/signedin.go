@@ -67,9 +67,8 @@ func (a *api) signedIn(next userHandler) handlerFunc {
 		if err := a.lookupError(ctx, userID, err); err != nil {
 			return response{}, err
 		}
-		if count > requestsPerMinute {
-			now := a.services.Clock()
-			return response{}, rateLimited(now.Truncate(time.Minute).Add(time.Minute).Sub(now))
+		if err := a.overLimit(count); err != nil {
+			return response{}, err
 		}
 
 		user, err := accounts.GetUser(ctx, userID)
@@ -78,6 +77,15 @@ func (a *api) signedIn(next userHandler) handlerFunc {
 		}
 		return next(r, user)
 	}
+}
+
+// overLimit is the 429 for a user's count of requests in this minute, or nil.
+func (a *api) overLimit(count int64) error {
+	if count <= requestsPerMinute {
+		return nil
+	}
+	now := a.services.Clock()
+	return rateLimited(now.Truncate(time.Minute).Add(time.Minute).Sub(now))
 }
 
 // seen records the use of the account before next. DELETE must not go through it.

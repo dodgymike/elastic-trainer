@@ -27,11 +27,14 @@ func adapt(h http.Handler) lambdaHandler {
 		w := &bufferWriter{header: http.Header{}, status: http.StatusOK}
 		h.ServeHTTP(w, toRequest(ctx, event))
 
+		// API Gateway takes cookies in a field of their own.
+		cookies := w.header.Values("Set-Cookie")
+		w.header.Del("Set-Cookie")
 		headers := make(map[string]string, len(w.header))
 		for name, values := range w.header {
 			headers[name] = strings.Join(values, ",")
 		}
-		return events.APIGatewayV2HTTPResponse{StatusCode: w.status, Headers: headers, Body: w.body.String()}, nil
+		return events.APIGatewayV2HTTPResponse{StatusCode: w.status, Headers: headers, Body: w.body.String(), Cookies: cookies}, nil
 	}
 }
 
@@ -68,6 +71,10 @@ func toRequest(ctx context.Context, event events.APIGatewayV2HTTPRequest) *http.
 	header := http.Header{}
 	for name, value := range event.Headers {
 		header.Add(name, value)
+	}
+	// API Gateway lists the request's cookies apart from its headers. A repeated one stays repeated.
+	if len(event.Cookies) > 0 {
+		header.Set("Cookie", strings.Join(event.Cookies, "; "))
 	}
 	body, length := requestBody(event)
 	r := &http.Request{

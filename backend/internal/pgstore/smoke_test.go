@@ -83,6 +83,20 @@ func everyOperation(t *testing.T, env *pgtest.Env, database db.DB) {
 	_, err = s.GetFamily(ctx, u.ID, family)
 	want(err, pgstore.ErrNotFound)
 
+	for i, applied := range []int64{2, 0} { // the second time after the clear
+		n, err := s.ApplyDayChanges(ctx, u.ID, "p", days(1, 2))
+		want(err, nil)
+		progress, err := s.GetProgress(ctx, u.ID)
+		want(err, nil)
+		if n != applied || len(progress) != 1 || len(progress[0].DaysDone) != int(applied) || progress[0].UpdatedAtEpochMs != int64(10+i) {
+			t.Fatalf("%d applied, progress %v", n, progress)
+		}
+		want(s.ClearProgress(ctx, u.ID, "p", 11), nil)
+	}
+	_, err = s.ApplyDayChanges(ctx, missing, "p", days(1))
+	want(err, pgstore.ErrUserNotActive)
+	want(s.ClearProgress(ctx, missing, "p", 11), pgstore.ErrUserNotActive)
+
 	hash := pgstore.NonceHash{1, 2, 3}
 	want(s.ConsumeNonce(ctx, hash, now.Add(time.Minute)), nil)
 	want(s.ConsumeNonce(ctx, hash, now.Add(time.Minute)), pgstore.ErrConditionLost)
@@ -118,6 +132,22 @@ func everyOperation(t *testing.T, env *pgtest.Env, database db.DB) {
 	put(u.ID, now.Add(time.Second), nil, other) // nothing of the refused batch was written
 	_, err = s.PutNew(ctx, missing, now, []pgstore.Result{r})
 	want(err, pgstore.ErrUserNotActive)
+
+	page, more, err := s.ListResults(ctx, u.ID, pgstore.ResultQuery{Limit: 1})
+	if err != nil || !more || len(page) != 1 || page[0].ResultID != min(r.ResultID, other.ResultID) {
+		t.Fatalf("page = %v, %v, %v", page, more, err)
+	}
+	web, newer := pgstore.WebSessionHash{1}, pgstore.WebSessionHash{2}
+	want(s.CreateWebSession(ctx, key, web, nil), nil)
+	want(s.CreateWebSession(ctx, key, newer, &web), nil)
+	want(s.CreateWebSession(ctx, env.GoogleKey(), web, nil), pgstore.ErrNotFound)
+	if id, err := s.UseWebSession(ctx, newer); err != nil || id != u.ID {
+		t.Fatalf("session of %q, %v", id, err)
+	}
+	_, err = s.UseWebSession(ctx, web)
+	want(err, pgstore.ErrNotFound)
+	want(s.EndWebSession(ctx, newer), nil)
+	want(s.EndWebSession(ctx, newer), pgstore.ErrNotFound)
 
 	now = now.Add(48 * time.Hour)
 	want(s.TouchLastSeen(ctx, u), nil)

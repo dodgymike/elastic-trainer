@@ -2,6 +2,7 @@ package deletion
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"regexp"
 	"strings"
@@ -160,7 +161,7 @@ func TestRestore(t *testing.T) {
 
 	dry, err := s.run(t.Context(), small, dryRun)
 	must(t, err)
-	want := RedeleteReport{Records: 5, Present: 4, FamiliesFound: families, RecordsMissing: 1}
+	want := RedeleteReport{Records: 5, Present: 4, FamiliesFound: families, WebSessionsFound: 2, RecordsMissing: 1}
 	if dry != want || families != 9 {
 		t.Fatalf("dry run: %+v, %d families", dry, families)
 	}
@@ -170,7 +171,7 @@ func TestRestore(t *testing.T) {
 	done, err := s.run(t.Context(), small, apply)
 	must(t, err)
 	want.Deleted, want.FamiliesDeleted, want.RecordsCopied = dry.Present, dry.FamiliesFound, dry.RecordsMissing
-	want.Wrote = true
+	want.Wrote, want.WebSessionsDeleted = true, dry.WebSessionsFound
 	if done != want {
 		t.Fatalf("delete run: %+v, want %+v", done, want)
 	}
@@ -181,7 +182,7 @@ func TestRestore(t *testing.T) {
 
 	unchanged(t, "live", liveBefore, dump(t, s.live))
 	onlyReads(t, s.liveSpy)
-	if count(t, s.copy, "trainer.families", nil) != 0 {
+	if count(t, s.copy, "trainer.families", nil)+count(t, s.copy, "trainer.web_sessions", nil) != 0 {
 		t.Error("a session is still in the copy")
 	}
 	noRecordForAnAccount(t, s.copy)
@@ -195,7 +196,8 @@ func TestRestore(t *testing.T) {
 			t.Errorf("an account: present = %v", !want)
 		}
 	}
-	if count(t, s.copy, "trainer.users", nil) != 3 || count(t, s.copy, "trainer.results", nil) != 1 {
+	if count(t, s.copy, "trainer.users", nil) != 3 || count(t, s.copy, "trainer.results", nil) != 1 ||
+		count(t, s.copy, "trainer.progress_days", nil) != 1 || count(t, s.copy, "trainer.progress_programmes", nil) != 1 {
 		t.Error("the copy's other rows changed")
 	}
 	// The live side's deletions answer "gone" on the copy, and nobody else does.
@@ -344,7 +346,14 @@ func TestRefusesACopyInUse(t *testing.T) {
 			must(t, storeAt(e.App, point.Add(24*time.Hour)).TouchLastSeen(t.Context(), u))
 		},
 		"a new session": func(t *testing.T, e *pgtest.Env, u pgstore.User) { family(t, e, u.ID, later, time.Hour) },
-		"a new result":  func(t *testing.T, e *pgtest.Env, u pgstore.User) { result(t, e, u.ID, later, "new") },
+		"a new website session": func(t *testing.T, e *pgtest.Env, u pgstore.User) {
+			// Dated the day before, so that only the session itself is late.
+			hash := webSession(t, e, u.ID, point.Add(-48*time.Hour))
+			owner(t, e, `UPDATE trainer.web_sessions SET created_at = to_timestamp(CAST(:at AS bigint)),
+				last_used_at = to_timestamp(CAST(:at AS bigint)) WHERE hash = CAST(:h AS text)`,
+				db.Args{"at": later.Unix(), "h": hex.EncodeToString(hash[:])})
+		},
+		"a new result": func(t *testing.T, e *pgtest.Env, u pgstore.User) { result(t, e, u.ID, later, "new") },
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := newSides(t)
@@ -436,6 +445,10 @@ func TestNewestActivity(t *testing.T) {
 		func() time.Time {
 			family(t, e, u.ID, date(2030, 2, 1).Add(time.Hour), time.Hour)
 			return date(2030, 2, 1).Add(time.Hour)
+		},
+		func() time.Time {
+			webSession(t, e, u.ID, date(2030, 2, 15).Add(time.Hour))
+			return date(2030, 2, 15).Add(time.Hour)
 		},
 		func() time.Time {
 			_, err := storeAt(e.App, now).PutNew(t.Context(), u.ID, date(2030, 3, 1).Add(time.Hour),

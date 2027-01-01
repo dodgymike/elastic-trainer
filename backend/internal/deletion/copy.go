@@ -43,10 +43,22 @@ WHERE NOT EXISTS (SELECT 1 FROM trainer.users AS u WHERE u.id = x.user_id)
 )
 SELECT CAST(pg_catalog.count(*) AS bigint) FROM d`
 
-	// Deletion records are left out on purpose: a restore run writes them.
+	sqlCountWebSessions = `SELECT CAST(pg_catalog.count(*) AS bigint) FROM trainer.web_sessions`
+
+	sqlDeleteWebSessions = `WITH c AS (
+    SELECT hash FROM trainer.web_sessions ORDER BY hash LIMIT CAST(:limit AS bigint)
+), d AS (
+    DELETE FROM trainer.web_sessions AS w USING c WHERE w.hash = c.hash
+    RETURNING w.hash
+)
+SELECT CAST(pg_catalog.count(*) AS bigint) FROM d`
+
+	// Deletion records are left out on purpose: a restore run writes them. So are the times of days done, which are
+	// the phone's and may be ahead; the request that sent them counted as being seen.
 	sqlNewestActivity = `SELECT CAST(extract(epoch FROM greatest(
     (SELECT pg_catalog.max(created_at) FROM trainer.users),
     (SELECT pg_catalog.max(created_at) FROM trainer.families),
+    (SELECT pg_catalog.max(created_at) FROM trainer.web_sessions),
     (SELECT pg_catalog.max(received_at) FROM trainer.results),
     CAST((SELECT pg_catalog.max(last_seen_on) FROM trainer.users) AS timestamp) AT TIME ZONE 'UTC')) AS bigint)`
 
@@ -107,8 +119,21 @@ func (x Extra) DeleteFamilies(ctx context.Context, limit int) (int64, error) {
 	return x.number(ctx, sqlDeleteFamilies, db.Args{"limit": int64(limit)})
 }
 
-// NewestActivity is the latest time an account or token family was made, a result received or an account
-// last seen (midnight UTC of that day), and false if there is none.
+// CountWebSessions returns how many website sessions there are, ended or not.
+func (x Extra) CountWebSessions(ctx context.Context) (int64, error) {
+	return x.number(ctx, sqlCountWebSessions, nil)
+}
+
+// DeleteWebSessions is DeleteFamilies for website sessions.
+func (x Extra) DeleteWebSessions(ctx context.Context, limit int) (int64, error) {
+	if limit < 1 || limit > maxFamilies {
+		return 0, pgstore.ErrInvalid
+	}
+	return x.number(ctx, sqlDeleteWebSessions, db.Args{"limit": int64(limit)})
+}
+
+// NewestActivity is the latest time an account, token family or website session was made, a result received or an
+// account last seen (midnight UTC of that day), and false if there is none.
 func (x Extra) NewestActivity(ctx context.Context) (time.Time, bool, error) {
 	return x.instant(ctx, sqlNewestActivity)
 }

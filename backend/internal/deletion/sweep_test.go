@@ -670,6 +670,12 @@ func expire(t *testing.T, e *pgtest.Env, kind string, userID string, n int) {
 			family(t, e, userID, now.Add(-48*time.Hour), time.Hour)
 		}
 		family(t, e, userID, now, time.Hour)
+	case "web_sessions":
+		for i := range n {
+			u := userSeen(t, e, now)
+			webSession(t, e, u.ID, now.Add(-pgstore.WebSessionIdle-time.Duration(i)*time.Hour))
+		}
+		webSession(t, e, userID, now.Add(-time.Hour))
 	case "nonces":
 		for i := range n {
 			must(t, storeAt(e.App, now.Add(-48*time.Hour)).ConsumeNonce(t.Context(), pgstore.NonceHash{byte(i)}, now.Add(-40*time.Hour)))
@@ -699,7 +705,7 @@ func TestSweepExpiredBatchesOfEveryKind(t *testing.T) {
 	parallel(t)
 	g := newRig(t)
 	empty := dump(t, g.e)
-	for _, kind := range []string{"families", "nonces", "rate_counters", "deletion_records"} {
+	for _, kind := range []string{"families", "nonces", "rate_counters", "deletion_records", "web_sessions"} {
 		for _, c := range []struct{ rows, batches int }{{0, 1}, {1, 1}, {2, 2}, {4, 3}, {5, 3}} {
 			load(t, g.e, empty)
 			u := userSeen(t, g.e, now)
@@ -711,6 +717,7 @@ func TestSweepExpiredBatchesOfEveryKind(t *testing.T) {
 			want := map[string]pgstore.Expired{
 				"families": {Families: int64(c.rows)}, "nonces": {Nonces: int64(c.rows)},
 				"rate_counters": {RateCounters: int64(c.rows)}, "deletion_records": {DeletionRecords: int64(c.rows)},
+				"web_sessions": {WebSessions: int64(c.rows)},
 			}[kind]
 			if r.Expired != want || r.ExpiredBatches != c.batches {
 				t.Errorf("%d %s: %+v", c.rows, kind, r)
@@ -727,7 +734,9 @@ func TestSweepLeavesLiveRowsAlone(t *testing.T) {
 	g := newRig(t)
 	u := userSeen(t, g.e, now)
 	family(t, g.e, u.ID, now, time.Hour)
+	webSession(t, g.e, u.ID, now.Add(-pgstore.WebSessionIdle+time.Second))
 	result(t, g.e, u.ID, now, "r1")
+	progress(t, g.e, u.ID, now)
 	must(t, storeAt(g.e.App, now).ConsumeNonce(t.Context(), pgstore.NonceHash{1}, now.Add(time.Minute)))
 	other := userSeen(t, g.e, now)
 	must(t, storeAt(g.e.App, now).DeleteUser(t.Context(), other.ID))
@@ -762,6 +771,8 @@ func everything(t *testing.T, e *pgtest.Env, userID string, at time.Time) {
 	family(t, e, userID, at, 30*24*time.Hour)
 	family(t, e, userID, at.Add(-48*time.Hour), time.Hour) // expired
 	result(t, e, userID, at, "r1")
+	progress(t, e, userID, at)
+	webSession(t, e, userID, at)
 	for _, table := range userTables(t, e) {
 		if count(t, e, "trainer."+table+" WHERE user_id = CAST(:u AS text)", db.Args{"u": userID}) == 0 {
 			t.Fatalf("this test makes no row in %s: add one to everything()", table)
@@ -792,6 +803,72 @@ func TestSweepLeavesNothingOfADeletedUser(t *testing.T) {
 	_, err := g.run(t.Context())
 	must(t, err)
 	nothingLeft(t, g.e, u.ID)
+}
+
+// One deletion of any kind takes an account's website sessions and its days done, and leaves another account's.
+func TestSessionsAndDaysGoTogether(t *testing.T) {
+	parallel(t)
+	held := func(e *pgtest.Env, userID string) [3]int64 {
+		args := db.Args{"u": userID}
+		const of = " WHERE user_id = CAST(:u AS text)"
+		return [3]int64{count(t, e, "trainer.web_sessions"+of, args), count(t, e, "trainer.progress_programmes"+of, args),
+			count(t, e, "trainer.progress_days"+of, args)}
+	}
+	s := newSides(t)
+	before := point.Add(-time.Hour)
+	for name, c := range map[string]struct {
+		at  time.Time // when the account was last used
+		run func(t *testing.T, userID string)
+		on  *pgtest.Env
+		// The re-delete signs everyone in the copy out, and keeps their days.
+		other [3]int64
+	}{
+		"the account is deleted": {before, func(t *testing.T, id string) {
+			must(t, storeAt(s.live.App, now).DeleteUser(t.Context(), id))
+		}, s.live, [3]int64{1, 1, 1}},
+		"the sweep": {longGone, func(t *testing.T, id string) {
+			g := newRig(t)
+			load(t, g.e, dump(t, s.live))
+			_, err := g.run(t.Context())
+			must(t, err)
+			load(t, s.live, dump(t, g.e))
+		}, s.live, [3]int64{1, 1, 1}},
+		"the re-delete": {before, func(t *testing.T, id string) {
+			load(t, s.copy, dump(t, s.live))
+			must(t, storeAt(s.live.App, now).DeleteUser(t.Context(), id))
+			if got := held(s.copy, id); got != [3]int64{1, 1, 1} {
+				t.Fatalf("the copy holds %v before", got)
+			}
+			_, err := s.run(t.Context(), small, forced)
+			must(t, err)
+		}, s.copy, [3]int64{0, 1, 1}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			empty := snapshot{}
+			for table := range dump(t, s.live) {
+				empty[table] = "[]"
+			}
+			load(t, s.live, empty)
+			goes, stays := userSeen(t, s.live, c.at), userSeen(t, s.live, before)
+			everything(t, s.live, goes.ID, c.at)
+			everything(t, s.live, stays.ID, before)
+			if name == "the sweep" { // whose clock is ahead of the scene's: keep this one's session live
+				owner(t, s.live, "UPDATE trainer.web_sessions SET created_at = to_timestamp(CAST(:at AS bigint)), last_used_at = to_timestamp(CAST(:at AS bigint)) WHERE user_id = CAST(:u AS text)",
+					db.Args{"at": now.Unix(), "u": stays.ID})
+			}
+			if got := held(s.live, goes.ID); got != [3]int64{1, 1, 1} {
+				t.Fatalf("held %v before", got)
+			}
+			c.run(t, goes.ID)
+			nothingLeft(t, c.on, goes.ID)
+			if got := held(c.on, goes.ID); got != [3]int64{} {
+				t.Errorf("left %v", got)
+			}
+			if got := held(c.on, stays.ID); got != c.other {
+				t.Errorf("the other account holds %v, want %v", got, c.other)
+			}
+		})
+	}
 }
 
 // manyDue makes work needing several batches of both parts.

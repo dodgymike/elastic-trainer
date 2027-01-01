@@ -24,6 +24,9 @@ locals {
     nonsensitive(length(var.origin_secrets)) > 1 ? { ORIGIN_SECRET_ALSO_ACCEPTED = var.origin_secrets[1] } : {},
   )
 
+  # As above: nothing at all while off.
+  web_environment = var.web_origin == "" ? {} : { WEB_ORIGIN = var.web_origin }
+
   account_id = data.aws_caller_identity.current.account_id
   region     = data.aws_region.current.region
 }

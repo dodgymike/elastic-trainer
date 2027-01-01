@@ -340,3 +340,24 @@ func TestAdapterNoContent(t *testing.T) {
 		t.Errorf("got %d %q %v", res.StatusCode, res.Body, res.Headers)
 	}
 }
+
+// API Gateway moves the request's cookies out of its headers, and takes the reply's in a list of their own.
+func TestAdapterCookies(t *testing.T) {
+	const set = "__Host-a=b; HttpOnly; Secure; SameSite=Strict; Path=/"
+	e := event(t)
+	e.Cookies = []string{"__Host-et_web=one", "b=2", "__Host-et_web=two"}
+	r, _, _ := capture(t, e)
+	if got := r.Header.Values("Cookie"); !slices.Equal(got, []string{"__Host-et_web=one; b=2; __Host-et_web=two"}) {
+		t.Errorf("request cookies %q", got)
+	}
+	if r, _, _ := capture(t, event(t)); r.Header.Values("Cookie") != nil {
+		t.Errorf("cookies from nowhere: %q", r.Header.Values("Cookie"))
+	}
+	res := invoke(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Set-Cookie", set)
+		w.WriteHeader(http.StatusNoContent)
+	}), event(t))
+	if _, joined := res.Headers["Set-Cookie"]; joined || !slices.Equal(res.Cookies, []string{set}) || res.StatusCode != 204 {
+		t.Errorf("%d, cookies %q, headers %v", res.StatusCode, res.Cookies, res.Headers)
+	}
+}

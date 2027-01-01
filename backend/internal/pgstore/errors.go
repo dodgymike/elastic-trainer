@@ -15,8 +15,10 @@ var (
 	ErrConditionLost = errors.New("pgstore: condition lost")
 	// ErrBusy means the database is resuming or overloaded: the outcome is unknown; try again later.
 	ErrBusy = errors.New("pgstore: busy")
-	// ErrUserNotActive means the user does not exist, so no result was written.
+	// ErrUserNotActive means the user does not exist, so nothing was written.
 	ErrUserNotActive = errors.New("pgstore: user is not active")
+	// ErrTooManyProgrammes means the account has days of as many programmes as it may, so no change was written.
+	ErrTooManyProgrammes = errors.New("pgstore: too many programmes")
 	// ErrInactiveLimit means that the day's maximum of inactive users has been deleted, so this one was not.
 	ErrInactiveLimit = errors.New("pgstore: the day's limit of inactive users is reached")
 	// ErrInvalid means an argument was refused before any request was made.

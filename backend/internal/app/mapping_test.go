@@ -70,8 +70,30 @@ func (s *scripted) DeleteUser(context.Context, string) error          { return s
 func (s *scripted) IsDeleted(context.Context, string) (bool, error) {
 	return s.deleted, s.call("IsDeleted")
 }
+func (s *scripted) ApplyDayChanges(context.Context, string, string, []pgstore.DayChange) (int64, error) {
+	return 1, s.call("ApplyDayChanges")
+}
+func (s *scripted) GetProgress(context.Context, string) ([]pgstore.Programme, error) {
+	return nil, s.call("GetProgress")
+}
+func (s *scripted) ClearProgress(context.Context, string, string, int64) error {
+	return s.call("ClearProgress")
+}
 func (s *scripted) PutNew(context.Context, string, time.Time, []pgstore.Result) ([]string, error) {
 	return nil, s.call("PutNew")
+}
+
+func (s *scripted) CreateWebSession(context.Context, string, pgstore.WebSessionHash, *pgstore.WebSessionHash) error {
+	return s.call("CreateWebSession")
+}
+func (s *scripted) UseWebSession(context.Context, pgstore.WebSessionHash) (string, error) {
+	return userID, s.call("UseWebSession")
+}
+func (s *scripted) EndWebSession(context.Context, pgstore.WebSessionHash) error {
+	return s.call("EndWebSession")
+}
+func (s *scripted) ListResults(context.Context, string, pgstore.ResultQuery) ([]pgstore.Result, bool, error) {
+	return []pgstore.Result{{ResultID: "r"}}, true, s.call("ListResults")
 }
 
 // flakyMAC fails once told to.
@@ -125,6 +147,12 @@ var flows = map[string]flow{
 	"refresh": {"POST", "/v1/auth/refresh", 1, 1, 200, []string{"GetFamily", "AdvanceFamily", "TouchLastSeen"}},
 	"reuse":   {"POST", "/v1/auth/refresh", 1, 3, 401, []string{"GetFamily", "RevokeFamily", "IsDeleted"}},
 	"logout":  {"POST", "/v1/auth/logout", 1, 1, 204, []string{"RevokeFamily"}},
+
+	"web sign-in":  {"POST", "/v1/web/session", 0, 1, 204, []string{"ConsumeNonce", "CreateWebSession"}},
+	"web session":  {"GET", "/v1/web/session", 0, 1, 200, []string{"UseWebSession", "IncrementRate"}},
+	"web sign-out": {"DELETE", "/v1/web/session", 0, 1, 204, []string{"EndWebSession"}},
+	"web results":  {"GET", "/v1/web/results", 0, 1, 200, []string{"UseWebSession", "IncrementRate", "ListResults"}},
+	"web progress": {"GET", "/v1/web/progress", 0, 1, 200, []string{"UseWebSession", "IncrementRate", "GetProgress"}},
 }
 
 func (w *world) send(t *testing.T, f flow, db *scripted) (*httptest.ResponseRecorder, string) {
@@ -136,7 +164,7 @@ func (w *world) send(t *testing.T, f flow, db *scripted) (*httptest.ResponseReco
 	db.family = pgstore.Family{UserID: userID, ID: familyID, Generation: f.familyAt, CreatedAt: time.Now()}
 	body := ""
 	switch {
-	case f.path == "/v1/auth/google":
+	case f.path == "/v1/auth/google" || f.path == "/v1/web/session" && f.method == "POST":
 		nonce, _, err := w.nonces.Issue(t.Context())
 		if err != nil {
 			t.Fatal(err)
@@ -150,6 +178,8 @@ func (w *world) send(t *testing.T, f flow, db *scripted) (*httptest.ResponseReco
 	}
 	r := httptest.NewRequest(f.method, f.path, strings.NewReader(body))
 	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Origin", c.WebOrigin)
+	r.Header.Set("Cookie", "__Host-et_web="+strings.Repeat("A", 43))
 	access := must(auth.NewAccessTokenIssuer(c.Signer, c.Issuer, c.Audience, c.Clock))
 	token, _, err := access.Mint(t.Context(), userID, familyID, 1)
 	if err != nil {
@@ -205,6 +235,9 @@ const (
 	refused = "refused" // the deletion record decides
 	signOut = "401"     // ordinary, without asking
 	carryOn = "ok"      // the failure does not fail the request
+
+	refusedGoogle = "invalid_token" // the website's words for it
+	noAccount     = "no_account"
 )
 
 // Every error of every store call on every route. What is not listed is a 503.
@@ -221,8 +254,14 @@ func TestStoreErrorMapping(t *testing.T) {
 		"refresh GetFamily not found": refused, "refresh GetFamily invalid": signOut,
 		"refresh AdvanceFamily not found": refused,
 		"reuse GetFamily not found":       refused, "reuse GetFamily invalid": signOut,
-		"reuse RevokeFamily not found":  refused,
-		"logout RevokeFamily not found": carryOn, "logout RevokeFamily invalid": carryOn,
+		"reuse RevokeFamily not found":            refused,
+		"web sign-in ConsumeNonce condition lost": refusedGoogle, "web sign-in ConsumeNonce invalid": refusedGoogle,
+		"web sign-in CreateWebSession not found": noAccount,
+		"web session UseWebSession not found":    signOut, "web session IncrementRate not found": signOut,
+		"web results UseWebSession not found": signOut, "web results IncrementRate not found": signOut,
+		"web progress UseWebSession not found": signOut, "web progress IncrementRate not found": signOut,
+		"web sign-out EndWebSession not found": carryOn,
+		"logout RevokeFamily not found":        carryOn, "logout RevokeFamily invalid": carryOn,
 	}
 	// The touch is only logged, apart from a vanished user on upload.
 	for name := range storeErrors {
@@ -262,6 +301,10 @@ func TestStoreErrorMapping(t *testing.T) {
 						status, code, cause = f.ok, "", ""
 					case signOut:
 						status, code, cause = 401, "unauthorized", ""
+					case refusedGoogle:
+						status, code, cause = 401, "invalid_token", ""
+					case noAccount:
+						status, code, cause = 403, "no_account", ""
 					case refused:
 						status, code, cause = 401, "unauthorized", ""
 						if deleted {
@@ -323,7 +366,7 @@ func TestSignInIgnoresDeletionRecords(t *testing.T) {
 // A key service failure is a 503 whose cause reaches the log, on the routes that go through session too.
 func TestKeyServiceFailureHasACause(t *testing.T) {
 	w := newWorld()
-	for _, route := range []string{"refresh", "logout"} {
+	for _, route := range []string{"refresh", "logout", "web sign-in"} {
 		// The token is made while the key still works.
 		w.down = func() { w.macDown = true }
 		rec, logs := w.send(t, flows[route], &scripted{})
