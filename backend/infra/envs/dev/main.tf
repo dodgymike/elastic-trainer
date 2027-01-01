@@ -57,7 +57,7 @@ module "edge" {
   api_endpoint        = module.service.api_endpoint
   api_validation_fqdn = module.domain.validation_fqdn
 
-  sign_in_limit               = var.edge_sign_in_limit
+  request_limit               = var.edge_request_limit
   origin_secret_version       = var.origin_secret_version
   origin_secret_also_accepted = var.origin_secret_also_accepted
 }

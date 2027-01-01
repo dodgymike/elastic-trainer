@@ -45,26 +45,16 @@ FLAGS = ("block_public_acls", "block_public_policy", "ignore_public_acls", "rest
 UNSAMPLED = [{"cloudwatch_metrics_enabled": True, "metric_name": OURS + "edge", "sampled_requests_enabled": False}]
 
 
-def match(text, field, constraint="EXACTLY", steps=None):
-    steps = steps or (["NONE"] if field == "method" else ["URL_DECODE", "NORMALIZE_PATH"])
-    return {"byte_match_statement": [{"search_string": text, "positional_constraint": constraint,
-                                      "text_transformation": [{"priority": i, "type": t} for i, t in enumerate(steps)],
-                                      "field_to_match": [{"method": [], "uri_path": []} | {field: [{}]}]}]}
-
-
-def rate_rule(paths=("/v1/auth/google", "/v1/auth/nonce", "/v1/web/session"), method="POST", action="block",
-              sampled=False, constraint="EXACTLY", method_steps=None, path_steps=None, **rate):
-    terms = [match(method, "method", steps=method_steps),
-             {"or_statement": [{"statement": [match(p, "uri_path", constraint, path_steps) for p in paths]}]}]
-    rate = {"aggregate_key_type": "IP", "evaluation_window_sec": 300, "limit": 60,
-            "scope_down_statement": [{"and_statement": [{"statement": terms}], "or_statement": []}]} | rate
-    return {"name": "sign-in-rate", "priority": 1, "action": [{"allow": [], "block": [], "count": []} | {action: [{}]}],
+def rate_rule(action="block", sampled=False, **rate):
+    rate = {"aggregate_key_type": "IP", "evaluation_window_sec": 300, "limit": 600, "scope_down_statement": []} | rate
+    return {"name": "request-rate", "priority": 1, "action": [{"allow": [], "block": [], "count": []} | {action: [{}]}],
             "statement": [{"rate_based_statement": [rate]}],
             "visibility_config": [UNSAMPLED[0] | {"sampled_requests_enabled": sampled}]}
 
 
 def web_acl_values(*rules, **values):
-    return {"name": OURS + "edge", "scope": "CLOUDFRONT", "rule": list(rules or [rate_rule()]), "visibility_config": UNSAMPLED} | values
+    return {"name": OURS + "edge", "scope": "CLOUDFRONT", "rule": list(rules or [rate_rule()]),
+            "default_action": [{"allow": [{}], "block": []}], "visibility_config": UNSAMPLED} | values
 
 
 THROTTLED = [f"POST /v1/{path}" for path in ("auth/google", "auth/logout", "auth/nonce", "auth/refresh", "web/session")]
@@ -394,7 +384,7 @@ class Case(Runner):
             for attr in values:
                 if rtype in ("aws_apigatewayv2_integration", "aws_apigatewayv2_route") or (
                         attr == "name" and rtype == "aws_apigatewayv2_stage") or attr in (
-                        *FLAGS, "policy", "route_settings", "rule", "scope", "visibility_config"):  # settings, see Edge
+                        *FLAGS, "default_action", "policy", "route_settings", "rule", "scope", "visibility_config"):  # settings, see Edge
                     continue
                 with self.subTest(rtype=rtype, attr=attr):
                     foreign = {"project": "elastic-trainer", "environment": "prod"}
@@ -1534,22 +1524,23 @@ class Edge(Runner):
         for attr in ("rule", "visibility_config"):
             self.edge_refused(not_yet_known(web_acl("update"), attr), "rule and visibility_config must be known")
 
-    def test_a_web_acl_limits_the_sign_in_calls(self):
-        message = "the only rule must be the blocking rate rule on exactly the sign-in calls"
-        paths = ["/v1/auth/google", "/v1/auth/nonce", "/v1/web/session"]
-        for rule in (rate_rule(paths[:2]), rate_rule([*paths, "/v1/results"]), rate_rule(method="GET"),
-                     rate_rule(action="count"), rate_rule(constraint="STARTS_WITH"), rate_rule(limit=None),
-                     rate_rule(aggregate_key_type="CONSTANT"), rate_rule(scope_down_statement=[]),
-                     rate_rule(evaluation_window_sec=60), rate_rule(limit=9), rate_rule(limit=10001),
-                     rate_rule(limit=True), rate_rule(limit=60.5), rate_rule(limit="60"),
-                     rate_rule(method_steps=["LOWERCASE"]), rate_rule(path_steps=["NONE"]),
-                     rate_rule(path_steps=["URL_DECODE"]), rate_rule(path_steps=["NORMALIZE_PATH", "URL_DECODE"]),
-                     rate_rule(path_steps=["URL_DECODE", "NORMALIZE_PATH", "LOWERCASE"])):
+    def test_a_web_acl_limits_every_request(self):
+        message = "the only rule must be the blocking rate rule on every request"
+        narrowed = [{"byte_match_statement": [{"search_string": "POST"}]}]
+        for rule in (rate_rule(action="count"), rate_rule(action="allow"), rate_rule(limit=None),
+                     rate_rule(aggregate_key_type="CONSTANT"), rate_rule(scope_down_statement=narrowed),
+                     rate_rule(evaluation_window_sec=60), rate_rule(limit=299), rate_rule(limit=10001),
+                     rate_rule(limit=True), rate_rule(limit=600.5), rate_rule(limit="600")):
             for change in everywhere(web_acl, rule):
                 self.edge_refused(change, message)
+        custom = rate_rule()
+        custom["action"] = [{"allow": [], "block": [{"custom_response": [{"response_code": 429}]}], "count": []}]
+        self.edge_refused(web_acl("update", custom), message)
+        for default in ([{"allow": [], "block": [{}]}], [{"allow": [], "block": []}], [], None):
+            self.edge_refused(web_acl("update", default_action=default), "default_action must be known and allow")
         self.edge_refused(web_acl("update", rule=[]), message)
         self.edge_refused(web_acl("update", rate_rule(), rate_rule()), message)
-        for limit in (10, 10000):
+        for limit in (300, 10000):
             self.edge_passes(web_acl("update", rate_rule(limit=limit)))
         for scope in ("REGIONAL", None):
             for change in everywhere(web_acl, scope=scope):

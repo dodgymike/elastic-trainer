@@ -104,9 +104,9 @@ variable "edge_enabled" {
   }
 }
 
-variable "edge_sign_in_limit" {
+variable "edge_request_limit" {
   type     = number
-  default  = 60
+  default  = 600
   nullable = false
 }
 

@@ -318,10 +318,10 @@ outlives the user. `schema_migrations` records which schema files were applied.
   Gateway's own may not.
 - HTTPS only, TLS 1.2 or later.
 - **CloudFront** (`infra/modules/edge`, built and off by default) can stand in front of the API, with an AWS WAF limit
-  per address on the sign-in calls (POST) only. A refused call gets CloudFront's own 403. We turn on no CloudFront or
-  WAF request logs, and no WAF samples. AWS WAF counts addresses briefly for the limit, and CloudFront and WAF keep
-  totals for AWS's own reports. CloudFront adds a secret header, and `internal/originlock` can refuse requests without
-  it, before any other work.
+  per address on all requests together, 600 in 5 minutes. A refused call gets CloudFront's own 403. We turn on no
+  CloudFront or WAF request logs, and no WAF samples. AWS WAF counts addresses briefly for the limit, and CloudFront
+  and WAF keep totals for AWS's own reports. CloudFront adds a secret header, and `internal/originlock` can refuse
+  requests without it, before any other work.
 - Alarms go to the owner by email. The address is not in git.
 - Deploys run from a trusted machine with the owner's own credentials. No cloud keys go in GitHub.
 
