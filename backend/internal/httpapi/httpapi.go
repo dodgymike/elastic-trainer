@@ -24,8 +24,22 @@ type response struct {
 // handlerFunc never sees the ResponseWriter, so a panic cannot leave a half-written reply.
 type handlerFunc func(r *http.Request) (response, error)
 
-// routeTable maps an exact wire path to its handlers by method.
+// routeTable maps an exact wire path to its handlers by method. Only under progressPrefix does a path hold an id.
 type routeTable map[string]map[string]handlerFunc
+
+const progressPrefix = "/v1/progress/"
+
+// match returns the table's own path for a wire path, or "" if it has none, and the id in it, still escaped.
+func (t routeTable) match(path string) (route, programmeID string) {
+	if rest, ok := strings.CutPrefix(path, progressPrefix); ok {
+		id, action, _ := strings.Cut(rest, "/")
+		path, programmeID = progressPrefix+"{programmeId}/"+action, id
+	}
+	if t[path] == nil {
+		return "", ""
+	}
+	return path, programmeID
+}
 
 // apiError is an error whose code and message are safe to send to the client.
 type apiError struct {
@@ -61,10 +75,11 @@ var (
 	errRateLimited      = &apiError{http.StatusTooManyRequests, "rate_limited", "too many requests"}
 	errUnavailable      = &apiError{http.StatusServiceUnavailable, "unavailable", "try again later"}
 	// Every ordinary 401 is this one, whatever the reason.
-	errUnauthorized  = &apiError{http.StatusUnauthorized, "unauthorized", "sign in again"}
-	errAccountGone   = &apiError{http.StatusUnauthorized, "account_gone", "this account no longer exists"}
-	errMalformedJSON = &apiError{http.StatusBadRequest, "malformed_json", "the request body is not valid"}
-	errStorageFull   = &apiError{http.StatusForbidden, "storage_full", "this account cannot hold more results"}
+	errUnauthorized      = &apiError{http.StatusUnauthorized, "unauthorized", "sign in again"}
+	errAccountGone       = &apiError{http.StatusUnauthorized, "account_gone", "this account no longer exists"}
+	errMalformedJSON     = &apiError{http.StatusBadRequest, "malformed_json", "the request body is not valid"}
+	errStorageFull       = &apiError{http.StatusForbidden, "storage_full", "this account cannot hold more results"}
+	errTooManyProgrammes = &apiError{http.StatusForbidden, "too_many_programmes", "this account cannot hold more programmes"}
 )
 
 // retryUnavailable is the Retry-After of every 503, in seconds.
@@ -101,8 +116,10 @@ func New(log *slog.Logger, services Services) http.Handler {
 		"/v1/auth/refresh": {http.MethodPost: a.refresh},
 		"/v1/auth/logout":  {http.MethodPost: a.logout},
 		// Signed in.
-		"/v1/me":      {http.MethodDelete: a.signedIn(a.deleteMe)},
-		"/v1/results": {http.MethodPost: a.signedIn(a.seen(a.upload))},
+		"/v1/me":                                 {http.MethodDelete: a.signedIn(a.deleteMe)},
+		"/v1/results":                            {http.MethodPost: a.signedIn(a.seen(a.upload))},
+		progressPrefix + "{programmeId}/changes": {http.MethodPost: a.signedIn(a.seen(a.changeDays))},
+		progressPrefix + "{programmeId}/clear":   {http.MethodPost: a.signedIn(a.seen(a.clearDays))},
 	}
 	return a
 }
@@ -120,12 +137,12 @@ func (a *api) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Only the table's own path is logged, never the client's.
-	path := r.URL.EscapedPath()
-	methods, known := a.routes[path]
-	route := "unmatched"
-	if known {
-		route = path
+	route, programmeID := a.routes.match(r.URL.EscapedPath())
+	methods, known := a.routes[route]
+	if !known {
+		route = "unmatched"
 	}
+	r.SetPathValue("programmeId", programmeID)
 
 	var handle handlerFunc
 	switch h, ok := methods[r.Method]; {

@@ -74,7 +74,11 @@ func (*fakeDB) GetUser(context.Context, string) (pgstore.User, error) {
 }
 func (*fakeDB) IncrementRate(context.Context, string) (int64, error) { return 0, errStore }
 func (*fakeDB) RevokeFamily(context.Context, string, string) error   { return errStore }
-func (*fakeDB) DeleteUser(context.Context, string) error             { return errStore }
+func (*fakeDB) ApplyDayChanges(context.Context, string, string, []pgstore.DayChange) (int64, error) {
+	return 0, errStore
+}
+func (*fakeDB) ClearProgress(context.Context, string, string, int64) error { return errStore }
+func (*fakeDB) DeleteUser(context.Context, string) error                   { return errStore }
 func (*fakeDB) AdvanceFamily(context.Context, string, string, int64, time.Time) error {
 	return errStore
 }

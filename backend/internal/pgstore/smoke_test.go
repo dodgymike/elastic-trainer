@@ -83,6 +83,20 @@ func everyOperation(t *testing.T, env *pgtest.Env, database db.DB) {
 	_, err = s.GetFamily(ctx, u.ID, family)
 	want(err, pgstore.ErrNotFound)
 
+	for i, applied := range []int64{2, 0} { // the second time after the clear
+		n, err := s.ApplyDayChanges(ctx, u.ID, "p", days(1, 2))
+		want(err, nil)
+		progress, err := s.GetProgress(ctx, u.ID)
+		want(err, nil)
+		if n != applied || len(progress) != 1 || len(progress[0].DaysDone) != int(applied) || progress[0].UpdatedAtEpochMs != int64(10+i) {
+			t.Fatalf("%d applied, progress %v", n, progress)
+		}
+		want(s.ClearProgress(ctx, u.ID, "p", 11), nil)
+	}
+	_, err = s.ApplyDayChanges(ctx, missing, "p", days(1))
+	want(err, pgstore.ErrUserNotActive)
+	want(s.ClearProgress(ctx, missing, "p", 11), pgstore.ErrUserNotActive)
+
 	hash := pgstore.NonceHash{1, 2, 3}
 	want(s.ConsumeNonce(ctx, hash, now.Add(time.Minute)), nil)
 	want(s.ConsumeNonce(ctx, hash, now.Add(time.Minute)), pgstore.ErrConditionLost)

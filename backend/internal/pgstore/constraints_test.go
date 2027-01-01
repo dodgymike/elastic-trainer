@@ -43,11 +43,14 @@ var rows = map[string][]column{
 	"results": {{"user_id", "'" + markerUser + "'"}, {"id", "'r2'"}, {"session_id", "'s'"}, {"programme_id", "'p'"},
 		{"started_at_epoch_ms", "0"}, {"finished_at_epoch_ms", "0"}, {"active_seconds", "0"}, {"completed", "true"}, {"activity", "'post_run'"},
 		{"exercises", "jsonb_build_array()"}, {"received_at", "now()"}},
+	"progress_programmes": {{"user_id", "'" + markerUser + "'"}, {"id", "'q'"}, {"cleared_at_epoch_ms", "-1"}},
+	"progress_days": {{"user_id", "'" + markerUser + "'"}, {"programme_id", "'p'"}, {"day", "0"}, {"done", "false"},
+		{"changed_at_epoch_ms", "0"}},
 	"nonces":             {{"hash", "'" + strings.Repeat("a", 64) + "'"}, {"expires_at", "now()"}},
 	"deletion_records":   {{"user_id", "'" + strings.Repeat("a", 32) + "'"}, {"deleted_at", "to_timestamp(10)"}, {"expires_at", "to_timestamp(11)"}},
 	"rate_counters":      {{"user_id", "'" + markerUser + "'"}, {"minute", "1"}, {"count", "1"}},
 	"inactive_deletions": {{"day", "current_date"}, {"count", "1"}},
-	"schema_migrations":  {{"version", "3"}, {"checksum", "'x'"}, {"applied_at", "now()"}},
+	"schema_migrations":  {{"version", "4"}, {"checksum", "'x'"}, {"applied_at", "now()"}},
 }
 
 func insert(table string, change map[string]string) string {
@@ -79,6 +82,10 @@ func TestEveryConstraintRefuses(t *testing.T) {
 		return server
 	}
 	if _, err := conn.Exec(ctx, insert("users", map[string]string{"id": "'" + markerUser + "'", "google_key": "'2." + strings.Repeat("B", 43) + "'"})); err != nil {
+		t.Fatal(err)
+	}
+	// The programme that the good row of progress_days belongs to.
+	if _, err := conn.Exec(ctx, insert("progress_programmes", map[string]string{"id": "'p'"})); err != nil {
 		t.Fatal(err)
 	}
 	for table := range rows {
@@ -131,6 +138,17 @@ func TestEveryConstraintRefuses(t *testing.T) {
 		{"results", "results_exercises_check", map[string]string{"exercises": elements(results.MaxExercises + 1)}},
 		{"results", "results_check", map[string]string{"started_at_epoch_ms": "2", "finished_at_epoch_ms": "1"}},
 		{"results", "results_user_id_fkey", map[string]string{"user_id": quote(strings.Repeat("9", 32))}},
+		{"progress_programmes", "progress_programmes_id_check", map[string]string{"id": long}},
+		{"progress_programmes", "progress_programmes_id_check", map[string]string{"id": "'a b'"}},
+		{"progress_programmes", "progress_programmes_cleared_at_epoch_ms_check", map[string]string{"cleared_at_epoch_ms": "-2"}},
+		{"progress_programmes", "progress_programmes_cleared_at_epoch_ms_check", map[string]string{"cleared_at_epoch_ms": over(results.MaxInteger)}},
+		{"progress_programmes", "progress_programmes_user_id_fkey", map[string]string{"user_id": quote(strings.Repeat("9", 32))}},
+		{"progress_days", "progress_days_day_check", map[string]string{"day": "-1"}},
+		{"progress_days", "progress_days_day_check", map[string]string{"day": over(results.MaxDay)}},
+		{"progress_days", "progress_days_changed_at_epoch_ms_check", map[string]string{"changed_at_epoch_ms": "-1"}},
+		{"progress_days", "progress_days_changed_at_epoch_ms_check", map[string]string{"changed_at_epoch_ms": over(results.MaxInteger)}},
+		{"progress_days", "progress_days_user_id_programme_id_fkey", map[string]string{"programme_id": "'other'"}},
+		{"progress_days", "progress_days_user_id_programme_id_fkey", map[string]string{"user_id": quote(strings.Repeat("9", 32))}},
 		{"nonces", "nonces_hash_check", map[string]string{"hash": "'ab'"}},
 		{"deletion_records", "deletion_records_user_id_check", map[string]string{"user_id": "'x'"}},
 		{"deletion_records", "deletion_records_check", map[string]string{"expires_at": "to_timestamp(10)"}},
@@ -145,7 +163,7 @@ func TestEveryConstraintRefuses(t *testing.T) {
 		covered[c.constraint] = true
 	}
 	// The primary keys not tried above.
-	for _, table := range []string{"families", "results", "nonces", "deletion_records", "rate_counters", "inactive_deletions", "schema_migrations"} {
+	for _, table := range []string{"families", "results", "progress_programmes", "progress_days", "nonces", "deletion_records", "rate_counters", "inactive_deletions", "schema_migrations"} {
 		change := map[string]string(nil)
 		if table == "schema_migrations" {
 			change = map[string]string{"version": "1"}
@@ -197,7 +215,7 @@ func TestEveryConstraintRefuses(t *testing.T) {
 	}
 
 	// A deleted user takes every row with them.
-	for _, table := range []string{"families", "results", "rate_counters"} {
+	for _, table := range []string{"families", "results", "progress_days", "rate_counters"} {
 		_, err := conn.Exec(ctx, insert(table, nil))
 		want(t, err, nil)
 	}
@@ -205,6 +223,7 @@ func TestEveryConstraintRefuses(t *testing.T) {
 	want(t, err, nil)
 	var left int
 	want(t, conn.QueryRow(ctx, `SELECT (SELECT count(*) FROM trainer.families) + (SELECT count(*) FROM trainer.results)
+		+ (SELECT count(*) FROM trainer.progress_programmes) + (SELECT count(*) FROM trainer.progress_days)
 		+ (SELECT count(*) FROM trainer.rate_counters)`).Scan(&left), nil)
 	if left != 0 {
 		t.Errorf("%d rows did not cascade", left)

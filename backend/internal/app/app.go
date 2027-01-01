@@ -17,6 +17,7 @@ type Store interface {
 	signInStore
 	httpapi.AccountStore
 	resultWriter
+	httpapi.ProgressStore
 	session.Store
 }
 
@@ -82,6 +83,7 @@ func New(c Config) (http.Handler, error) {
 		Sessions: sessions,
 		Accounts: c.Store,
 		Results:  resultStore{c.Store},
+		Progress: c.Store,
 		Clock:    c.Clock,
 	}), nil
 }

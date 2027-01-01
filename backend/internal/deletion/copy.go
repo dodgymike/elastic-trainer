@@ -43,7 +43,8 @@ WHERE NOT EXISTS (SELECT 1 FROM trainer.users AS u WHERE u.id = x.user_id)
 )
 SELECT CAST(pg_catalog.count(*) AS bigint) FROM d`
 
-	// Deletion records are left out on purpose: a restore run writes them.
+	// Deletion records are left out on purpose: a restore run writes them. So are the times of days done, which are
+	// the phone's and may be ahead; the request that sent them counted as being seen.
 	sqlNewestActivity = `SELECT CAST(extract(epoch FROM greatest(
     (SELECT pg_catalog.max(created_at) FROM trainer.users),
     (SELECT pg_catalog.max(created_at) FROM trainer.families),

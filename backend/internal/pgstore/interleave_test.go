@@ -35,6 +35,13 @@ var userWrites = []struct {
 		_, err := s.PutNew(e.ctx, x.u.ID, e.now, batch("a"))
 		return err
 	}},
+	{"ApplyDayChanges", pgstore.ErrUserNotActive, true, pgstore.ErrUserNotActive, func(e *env, s *pgstore.Store, x *subject) error {
+		_, err := s.ApplyDayChanges(e.ctx, x.u.ID, "p", days(1, 2))
+		return err
+	}},
+	{"ClearProgress", pgstore.ErrUserNotActive, true, pgstore.ErrUserNotActive, func(e *env, s *pgstore.Store, x *subject) error {
+		return s.ClearProgress(e.ctx, x.u.ID, "p", 1)
+	}},
 	{"CreateFamily", pgstore.ErrNotFound, true, pgstore.ErrNotFound, func(e *env, s *pgstore.Store, x *subject) error {
 		_, err := s.CreateFamily(e.ctx, x.u.ID, newID(), e.now.Add(time.Hour))
 		return err
@@ -139,6 +146,10 @@ func TestDeleteInactiveSkipsBusyUsers(t *testing.T) {
 		{"signing in", func(s *pgstore.Store, x *subject) error { _, err := s.FindOrCreateUser(e.ctx, x.key); return err }, 0},
 		{"uploading", func(s *pgstore.Store, x *subject) error {
 			_, err := s.PutNew(e.ctx, x.u.ID, e.now, batch("a"))
+			return err
+		}, 1},
+		{"marking days", func(s *pgstore.Store, x *subject) error {
+			_, err := s.ApplyDayChanges(e.ctx, x.u.ID, "p", days(1))
 			return err
 		}, 1},
 		{"revoking", func(s *pgstore.Store, x *subject) error { return s.RevokeFamily(e.ctx, x.u.ID, x.f.ID) }, 1},

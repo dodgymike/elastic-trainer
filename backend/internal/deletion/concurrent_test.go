@@ -53,7 +53,7 @@ func behind(t *testing.T, e *pgtest.Env, first func(tx db.DB) error, second func
 }
 
 // held counts a user's rows.
-type held struct{ users, families, results, records int64 }
+type held struct{ users, families, results, records, programmes int64 }
 
 func holds(t *testing.T, e *pgtest.Env, id string) held {
 	t.Helper()
@@ -63,6 +63,7 @@ func holds(t *testing.T, e *pgtest.Env, id string) held {
 		count(t, e, "trainer.families WHERE user_id = CAST(:u AS text)", args),
 		count(t, e, "trainer.results WHERE user_id = CAST(:u AS text)", args),
 		count(t, e, "trainer.deletion_records WHERE user_id = CAST(:u AS text)", args),
+		count(t, e, "trainer.progress_programmes WHERE user_id = CAST(:u AS text)", args),
 	}
 }
 
@@ -91,6 +92,13 @@ var actions = map[string]func(context.Context, *pgstore.Store, returning) error{
 	"refresh": func(ctx context.Context, s *pgstore.Store, r returning) error {
 		return s.AdvanceFamily(ctx, r.u.ID, r.family, 1, now.Add(time.Hour))
 	},
+	"mark a day": func(ctx context.Context, s *pgstore.Store, r returning) error {
+		_, err := s.ApplyDayChanges(ctx, r.u.ID, "p", []pgstore.DayChange{{Day: 1, Done: true, ChangedAtEpochMs: 1}})
+		return err
+	},
+	"clear": func(ctx context.Context, s *pgstore.Store, r returning) error {
+		return s.ClearProgress(ctx, r.u.ID, "p", 1)
+	},
 	"upload": func(ctx context.Context, s *pgstore.Store, r returning) error {
 		_, err := s.PutNew(ctx, r.u.ID, now, []pgstore.Result{{ResultID: "r2", SessionID: "s", ProgrammeID: "p", Activity: "training"}})
 		return err
@@ -112,11 +120,15 @@ func TestSweepWhileAUserComesBack(t *testing.T) {
 			got := holds(t, g.e, r.u.ID)
 			switch name {
 			case "sign in", "touch": // seen today: kept whole
-				if blocked || report.Inactive != 0 || got != (held{1, 1, 1, 0}) {
+				if blocked || report.Inactive != 0 || got != (held{1, 1, 1, 0, 0}) {
 					t.Errorf("blocked %v, %+v, %+v", blocked, report, got)
 				}
 			case "upload": // in use: skipped until the next run
-				if blocked || report.Inactive != 0 || got != (held{1, 1, 2, 0}) {
+				if blocked || report.Inactive != 0 || got != (held{1, 1, 2, 0, 0}) {
+					t.Errorf("blocked %v, %+v, %+v", blocked, report, got)
+				}
+			case "mark a day", "clear": // the same
+				if blocked || report.Inactive != 0 || got != (held{1, 1, 1, 0, 1}) {
 					t.Errorf("blocked %v, %+v, %+v", blocked, report, got)
 				}
 			case "refresh": // not seen: the deletion waits for it, then takes everything
@@ -146,7 +158,7 @@ func TestActionWhileASweepDeletes(t *testing.T) {
 			// pgstore's second look in touch and refresh still sees the row as it was when the statement began,
 			// so they answer "done" and "moved on" rather than "not found"; neither writes anything.
 			want := map[string]error{"sign in": nil, "touch": nil, "refresh": pgstore.ErrConditionLost,
-				"upload": pgstore.ErrUserNotActive}[name]
+				"upload": pgstore.ErrUserNotActive, "mark a day": pgstore.ErrUserNotActive, "clear": pgstore.ErrUserNotActive}[name]
 			if !blocked || !errors.Is(err, want) {
 				t.Errorf("blocked %v, %v", blocked, err)
 			}

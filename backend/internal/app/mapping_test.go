@@ -70,6 +70,12 @@ func (s *scripted) DeleteUser(context.Context, string) error          { return s
 func (s *scripted) IsDeleted(context.Context, string) (bool, error) {
 	return s.deleted, s.call("IsDeleted")
 }
+func (s *scripted) ApplyDayChanges(context.Context, string, string, []pgstore.DayChange) (int64, error) {
+	return 1, s.call("ApplyDayChanges")
+}
+func (s *scripted) ClearProgress(context.Context, string, string, int64) error {
+	return s.call("ClearProgress")
+}
 func (s *scripted) PutNew(context.Context, string, time.Time, []pgstore.Result) ([]string, error) {
 	return nil, s.call("PutNew")
 }

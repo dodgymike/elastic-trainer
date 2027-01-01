@@ -465,8 +465,8 @@ func TestRaceMigrate(t *testing.T) {
 		}) {
 			want(t, err, nil)
 		}
-		if applied[0]+applied[1] != 2 || applied[0]*applied[1] != 0 {
-			t.Fatalf("round %d: applied %v, want both files once", round, applied)
+		if applied[0]+applied[1] != 3 || applied[0]*applied[1] != 0 {
+			t.Fatalf("round %d: applied %v, want all files once", round, applied)
 		}
 		checks, err := schema.Verify(ctx, e.Owner, e.AppLogin)
 		want(t, err, nil)

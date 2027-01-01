@@ -40,7 +40,8 @@ func TestEveryOtherRouteIsSignedIn(t *testing.T) {
 		}
 	}
 	slices.Sort(signedIn)
-	if want := []string{"DELETE /v1/me", "POST /v1/results"}; !slices.Equal(signedIn, want) {
+	if want := []string{"DELETE /v1/me", "POST /v1/progress/{programmeId}/changes",
+		"POST /v1/progress/{programmeId}/clear", "POST /v1/results"}; !slices.Equal(signedIn, want) {
 		t.Errorf("signed-in routes %q, want %q", signedIn, want)
 	}
 }

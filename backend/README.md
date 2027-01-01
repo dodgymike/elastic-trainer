@@ -13,6 +13,7 @@ The Go service that the Android app signs in to and uploads results to. Only `de
 | `POST /v1/auth/nonce`, `POST /v1/auth/google` | built |
 | `POST /v1/auth/refresh`, `POST /v1/auth/logout` | built |
 | `POST /v1/results` | built |
+| `POST /v1/progress/{programmeId}/changes`, `/clear` | built |
 | `DELETE /v1/me` | built |
 
 Storage is PostgreSQL (Aurora). A second Lambda, `cmd/sweep`, runs daily and deletes unused accounts and expired rows.
@@ -184,7 +185,7 @@ python3 backend/scripts/check-no-secrets.py
 - `internal/app`: joins the packages below into the one handler both commands serve.
 - `internal/httpapi`: routes, the signed-in checks and replies.
 - `internal/auth`: nonces, Google sign-in checks and our tokens.
-- `internal/results`: decoding, validating and storing uploads.
+- `internal/results`: decoding, validating and storing uploads, and decoding days done.
 - `internal/pgstore`: the PostgreSQL storage, its schema and its two drivers.
 - `internal/session`: refresh and logout.
 - `internal/deletion`: the daily clean-up, and repeating deletions on a restored copy.

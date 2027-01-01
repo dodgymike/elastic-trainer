@@ -32,6 +32,8 @@ func TestAppLoginCannot(t *testing.T) {
 		"CREATE INDEX i ON trainer.users (created_at)",
 		"UPDATE trainer.results SET completed = true",
 		"DELETE FROM trainer.results",
+		"UPDATE trainer.progress_days SET day = 1",
+		"UPDATE trainer.progress_programmes SET id = 'x'",
 		"UPDATE trainer.users SET google_key = 'x'",
 		"UPDATE trainer.users SET id = 'x'",
 		"UPDATE trainer.families SET user_id = 'x'",
@@ -43,7 +45,7 @@ func TestAppLoginCannot(t *testing.T) {
 	} {
 		refused(sql)
 	}
-	for _, table := range []string{"users", "families", "results", "nonces", "rate_counters", "deletion_records", "inactive_deletions", "schema_migrations"} {
+	for _, table := range []string{"users", "families", "results", "progress_programmes", "progress_days", "nonces", "rate_counters", "deletion_records", "inactive_deletions", "schema_migrations"} {
 		refused("TRUNCATE trainer." + table)
 	}
 	// GRANT without the grant option is a warning, not an error: nothing is given.

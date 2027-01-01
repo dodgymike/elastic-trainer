@@ -195,7 +195,8 @@ func TestRestore(t *testing.T) {
 			t.Errorf("an account: present = %v", !want)
 		}
 	}
-	if count(t, s.copy, "trainer.users", nil) != 3 || count(t, s.copy, "trainer.results", nil) != 1 {
+	if count(t, s.copy, "trainer.users", nil) != 3 || count(t, s.copy, "trainer.results", nil) != 1 ||
+		count(t, s.copy, "trainer.progress_days", nil) != 1 || count(t, s.copy, "trainer.progress_programmes", nil) != 1 {
 		t.Error("the copy's other rows changed")
 	}
 	// The live side's deletions answer "gone" on the copy, and nobody else does.

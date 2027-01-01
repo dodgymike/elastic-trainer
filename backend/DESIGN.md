@@ -153,7 +153,17 @@ built. So that key is never deleted.
    sign-in removes the oldest beyond that, and a removed one has to sign in again.
 9. `activity` says which kind of activity a result is of. It is optional, so an app that doesn't send it keeps working,
    and it has a fixed list of values, so it can't hold free text.
-10. `GET /v1/results` is left out of version 1. When it is added, it should page by the time the server received a
+10. Days done (contract section 5a) merge by time: for each day the newest change wins, and "not done" wins a tie. A day
+    that is no longer done keeps its row, or an older "done" arriving late would bring it back. So a programme whose
+    days are all "not done" is still a stored programme: it counts towards the 50, and the website's view lists it with
+    no days. Only a clear takes it out of the count.
+11. `applied` counts the changes that are now their day's stored change, so sending a request again gives the same
+    answer. The rest are `ignored`. One bad change refuses the whole request: `in_future` if the only fault is a time more
+    than 24 hours ahead, and otherwise `invalid_request` or the JSON codes of uploads.
+12. An account keeps the clear times of at most 50 programmes without days. A clear past that still drops the days, and
+    its time is not kept, also when the programme had days until then. The limits are `MaxProgrammes` and
+    `MaxEmptyClears` in `internal/pgstore/progress.go`, and both are exact when requests arrive at once.
+13. `GET /v1/results` is left out of version 1. When it is added, it should page by the time the server received a
     result, not `startedAtEpochMs`; otherwise a late upload is missed.
 
 ## 5. Data
@@ -166,13 +176,16 @@ The tables are in the schema `trainer`. The full definition is the files in
 | `users` | `id`; `google_key` is unique | `created_at`, `last_seen_on` (a date) | On deletion, or after 24 months unused, at most 50 a day |
 | `families` | `user_id`, `id` | `generation`, `used`, `revoked`, `created_at`, `expires_at`, `advanced_at` | Once expired, or once 20 are newer |
 | `results` | `user_id`, `id` (the `resultId`) | The upload fields, with `exercises` as `jsonb`, and `received_at` | With the user |
+| `progress_programmes` | `user_id`, `id` (the programme's) | `cleared_at_epoch_ms`, the newest clear; -1 is never | With the user, or by a clear past the limit in section 4 |
+| `progress_days` | `user_id`, `programme_id`, `day` | `done`, `changed_at_epoch_ms`: the day's newest change | With the programme, or by a clear |
 | `rate_counters` | `user_id` | `minute`, `count`: one row per user, reused each minute | Once over an hour old |
 | `nonces` | `hash` (SHA-256 of the nonce's random part) | `expires_at`, an hour after the nonce itself expires | Once expired |
 | `deletion_records` | `user_id` | `deleted_at`, `expires_at` (14 days later) | Once expired |
 | `inactive_deletions` | `day` | `count`: how many accounts the sweep deleted that day, and nothing about them | After two days |
 
-`families`, `results` and `rate_counters` have a foreign key to `users` with `ON DELETE CASCADE`. `deletion_records` has
-none, because it outlives the user. `schema_migrations` records which schema files were applied.
+`families`, `results`, `progress_programmes` and `rate_counters` have a foreign key to `users` with `ON DELETE CASCADE`,
+and `progress_days` has one to `progress_programmes`. `deletion_records` has none, because it outlives the user.
+`schema_migrations` records which schema files were applied.
 
 - **Ended sessions:** logout or revocation marks the family as revoked, and it is refused from then on. The row stays
   until it would have expired, at most 60 days after its last use, so that a delayed request can't start it again. It
@@ -181,6 +194,12 @@ none, because it outlives the user. `schema_migrations` records which schema fil
 - **Races:** every store operation is one SQL statement with its conditions inside it, so there is no gap between a
   check and a write. Creating a family, storing results and counting a request first lock the user's row. They wait for
   a deletion in progress and then find no user, so they can't recreate data.
+- **Days done take turns:** the functions have no right to open a transaction, and one statement can't count rows that
+  another is still writing. So each change or clear also rewrites the user's row, with the same values, on condition that
+  its version (`xmin`) is the one the statement began with. If another write of the account got in first, nothing is
+  written and the statement is sent again, up to 10 times, and then the reply is a 503. Uploads don't wait for this.
+- **Reading days done:** `GetProgress` returns the merged view in one statement. With every limit full it is about
+  210 KB, and a Data API reply may be 1 MiB.
 - **Lost replies:** if the database is resuming or a call fails, the outcome is unknown and the API replies 503. It is
   never reported as a success or as a refused token. Repeating the request is safe, though a sign-in may then need a new
   nonce.
@@ -196,7 +215,8 @@ none, because it outlives the user. `schema_migrations` records which schema fil
 
 - Stored about a person: a random user id, a keyed hash of the Google account id, the date the account was made and the
   day it was last used, a record of each sign-in (random id, state, when it was made, last refreshed and expires), a
-  request count for the last active minute and the uploaded results. No name, email, IP address or device identifier.
+  request count for the last active minute, the uploaded results, and the days done: per programme each day's newest
+  change and the newest clear time, both by the phone's clock. No name, email, IP address or device identifier.
 - **Logs** hold the request id, route, status, duration and error code. A 503 may add `cause`: fixed text, or an
   operation name with the service's error code and request id. If the last-seen date can't be written, a warning holds
   the request id and a cause. A failed start logs a fixed reason or the names of missing settings, never values. The
@@ -209,9 +229,9 @@ none, because it outlives the user. `schema_migrations` records which schema fil
   size, latency and error code, with no IP address or user agent. Terraform creates every log group, kept for 14 days.
   Tracing is off, and no user id is used in metrics. A test checks that tokens and request bodies never reach the logs,
   including after a crash.
-- **Deletion:** `DELETE /v1/me` is one transaction. It deletes the user, and with it their results, families and
-  counter, and writes a deletion record: the random user id and the dates. It either all happens or none of it does. The
-  record is kept for 14 days, for restores and for `account_gone`. Used nonces are not linked to a user.
+- **Deletion:** `DELETE /v1/me` is one transaction. It deletes the user, and with it their results, days done,
+  families and counter, and writes a deletion record: the random user id and the dates. It either all happens or none of
+  it does. The record is kept for 14 days, for restores and for `account_gone`. Used nonces are not linked to a user.
 - **Backups:** they are kept for 7 days, so deleted data remains recoverable for up to 7 days. The privacy notice must
   say so.
 - **Restoring:** a restored copy only knows about deletions made before the restore point. So:

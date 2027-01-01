@@ -45,6 +45,12 @@ type Sessions interface {
 	Logout(ctx context.Context, refreshToken string) error
 }
 
+// ProgressStore is what the days-done routes need of *pgstore.Store.
+type ProgressStore interface {
+	ApplyDayChanges(ctx context.Context, userID, programmeID string, changes []pgstore.DayChange) (applied int64, err error)
+	ClearProgress(ctx context.Context, userID, programmeID string, clearedAtEpochMs int64) error
+}
+
 // Services is what the routes use. Every field is required by the routes that need it.
 type Services struct {
 	Nonces   NonceIssuer
@@ -53,6 +59,7 @@ type Services struct {
 	Sessions Sessions
 	Accounts AccountStore
 	Results  results.Store // reports a user that does not exist as results.ErrUserNotActive
+	Progress ProgressStore
 	Clock    func() time.Time
 }
 
@@ -151,19 +158,30 @@ func (s *recordingStore) PutNew(ctx context.Context, userID string, receivedAt t
 	return existing, err
 }
 
-func (a *api) upload(r *http.Request, user pgstore.User) (response, error) {
+// parseBody reads the body and parses it with a parser of package results.
+func parseBody[T any](r *http.Request, now time.Time, parse func([]byte, time.Time) (T, error)) (T, error) {
+	var zero T
 	body, err := readBody(r)
 	if errors.Is(err, errInvalidBody) {
-		return response{}, errMalformedJSON
+		return zero, errMalformedJSON
 	}
 	if err != nil {
-		return response{}, err
+		return zero, err
 	}
-	now := a.services.Clock()
-	batch, err := results.Parse(body, now)
+	parsed, err := parse(body, now)
 	if refused, ok := errors.AsType[*results.RequestError](err); ok {
-		return response{}, &apiError{http.StatusBadRequest, string(refused.Code), errInvalidBody.message}
+		return zero, refusedRequest(refused.Code)
 	}
+	return parsed, err
+}
+
+func refusedRequest(code results.Code) error {
+	return &apiError{http.StatusBadRequest, string(code), errInvalidBody.message}
+}
+
+func (a *api) upload(r *http.Request, user pgstore.User) (response, error) {
+	now := a.services.Clock()
+	batch, err := parseBody(r, now, results.Parse)
 	if err != nil {
 		return response{}, err
 	}

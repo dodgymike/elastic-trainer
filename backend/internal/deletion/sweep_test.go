@@ -728,6 +728,7 @@ func TestSweepLeavesLiveRowsAlone(t *testing.T) {
 	u := userSeen(t, g.e, now)
 	family(t, g.e, u.ID, now, time.Hour)
 	result(t, g.e, u.ID, now, "r1")
+	progress(t, g.e, u.ID, now)
 	must(t, storeAt(g.e.App, now).ConsumeNonce(t.Context(), pgstore.NonceHash{1}, now.Add(time.Minute)))
 	other := userSeen(t, g.e, now)
 	must(t, storeAt(g.e.App, now).DeleteUser(t.Context(), other.ID))
@@ -762,6 +763,7 @@ func everything(t *testing.T, e *pgtest.Env, userID string, at time.Time) {
 	family(t, e, userID, at, 30*24*time.Hour)
 	family(t, e, userID, at.Add(-48*time.Hour), time.Hour) // expired
 	result(t, e, userID, at, "r1")
+	progress(t, e, userID, at)
 	for _, table := range userTables(t, e) {
 		if count(t, e, "trainer."+table+" WHERE user_id = CAST(:u AS text)", db.Args{"u": userID}) == 0 {
 			t.Fatalf("this test makes no row in %s: add one to everything()", table)
