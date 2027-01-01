@@ -1063,6 +1063,29 @@ Numbered, dated, append-only.
     given-up days stay on the server; the account-delete dialog (`account_delete_body`) does not mention days done;
     after a give-up the phone's last-sent record assumes the server was cleared, so old server days are never sent
     as not done.
+  - Clear stamp floor (ET-96, 2027-01-01). A Delete all clear is stamped max(phone now, floor) on the first try (before,
+    the floor applied only to re-stamps after a 400). Why: a phone clock that ran fast and was then corrected would
+    stamp the clear below changes already stored, and the server (newest time wins) keeps them. Floor = newest change
+    or clear stamp this phone has sent for that programme, including sent with no answer (a lost reply may hide a
+    stored change). The in-flight batch's newest stamp (`sendingMs`) is saved before the request goes out; when a
+    different batch goes out the previous one moves to `unansweredMs` (a resend of the same batch does not); a 2xx
+    counts it, a 400 or 403 `too_many_programmes` takes it back.
+  - Two floors. Answered (`floorMs`, `sentMaxMs`, `clearedMs`): stamps answered 2xx, never capped, as the server
+    stored them within its allowance. Unanswered (`PendingClear.unansweredFloorMs`/`sentMs`,
+    `DaysDoneRecord.sendingMs`/`unansweredMs`): capped at best known server time + 24 h (`SERVER_AHEAD_MS`, matching
+    the server's future allowance); at Delete all the base is max(saved server time, phone now), at a re-stamp the
+    run's server time. Deliberate limit: an unanswered stamp from a clock over 24 h fast that the server did store is
+    capped, so a clear may go below it; accepted against a clear refused `in_future` and held forever.
+  - An accepted clear's stamp (`clearedMs`, and into `sentMaxMs`) floors the next clear; a given-up clear hands its
+    floors back (`sentMaxMs`, capped `unansweredMs`) so the next Delete all is still floored. Pending changes at or
+    before a waiting clear's floor, or after an accepted clear's stamp, are moved to that value + 1 (`Long.MAX`
+    guarded). When a re-stamp lowers a clear to S, pending changes the old floor had lifted (stamped in
+    (S, old floor + 1]) come down to S + 1; later ones keep their stamps.
+  - Retention: after an accepted Delete all the phone keeps a small per-account, per-programme record holding only
+    the newest accepted stamp(s) (no days) in the no-backup days-done file, until the next Delete all, sign-out or
+    account removal. A later Delete all therefore also sends a clear for each programme cleared before (harmless;
+    it carries the floor). Request bodies are unchanged; new fields are local only; old files still load (fields
+    default null).
 
 - **D47 (2026-12-28) The website scaffold (`web/`).**
   - Carries out D45's website: the scaffold only. The site is built to static files; hosting is owned by the backend session (D45).

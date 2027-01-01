@@ -229,7 +229,7 @@ class DaysDoneGiveUpTest {
         assertEquals(0, c.refusals); assertNull(c.firstRefusedMs); assertNull(c.notBeforeEpochMs)
         assertEquals(setOf("u1"), givenUp()) // the notice stays while nothing is answered
         run() // the fake server now accepts it
-        assertNull(rec())
+        assertEquals(emptyList<PendingClear>(), rec()?.clears.orEmpty()) // only the floor of the next clear stays
         assertEquals(emptySet<String>(), givenUp())
     }
 
@@ -352,14 +352,14 @@ class DaysDoneGiveUpTest {
         assertEquals(mapOf("u1" to setOf("p28")), store.state()!!.clearGivenUp)
         now += 3 * 3_600_000L
         run() // p29's held clear goes out and is answered 2xx
-        assertNull(rec("p29"))
+        assertEquals(emptyList<PendingClear>(), rec("p29")?.clears.orEmpty()) // only the floor of the next clear stays
         assertEquals(mapOf("u1" to setOf("p28")), store.state()!!.clearGivenUp)
         val c = coordinator(flag = true)
         c.refresh(); c.flush()
         assertTrue(c.status.value.daysDoneClearGivenUp)
         clearAll("p28")
         run()
-        assertNull(rec("p28"))
+        assertEquals(emptyList<PendingClear>(), rec("p28")?.clears.orEmpty()) // only the floor of the next clear stays
         assertEquals(emptyMap<String, Set<String>>(), store.state()!!.clearGivenUp)
         c.refresh(); c.flush()
         assertFalse(c.status.value.daysDoneClearGivenUp)
@@ -402,7 +402,7 @@ class DaysDoneGiveUpTest {
         run()
         // Not dropped unsent: the replacement (new stamp) went out in the same run and was answered 2xx.
         assertEquals(listOf("clear", "clear"), sent.map { it.split(" ")[0] })
-        assertNull(rec())
+        assertEquals(emptyList<PendingClear>(), rec()?.clears.orEmpty()) // only the floor of the next clear stays
         assertEquals(emptySet<String>(), givenUp())
         assertTrue(logs.none { it.contains("given_up") })
     }
@@ -430,7 +430,7 @@ class DaysDoneGiveUpTest {
         clearP1("B") // a new Delete all: the same programme now maps to path B
         run() // the clear of B is answered 2xx
         assertEquals("clear B", sent.last().split(" ").take(2).joinToString(" "))
-        assertNull(rec("p1"))
+        assertEquals(emptyList<PendingClear>(), rec("p1")?.clears.orEmpty()) // only the floor of the next clear stays
         assertEquals(mapOf("u1" to setOf("A")), store.state()!!.clearGivenUp)
         c.refresh(); c.flush()
         assertTrue(c.status.value.daysDoneClearGivenUp)

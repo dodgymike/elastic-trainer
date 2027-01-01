@@ -187,8 +187,9 @@ stamped with the phone time it noticed the change.
 - Example: `docs/examples/progress-changes.json`.
 - Each day is stamped with the time this phone first noticed it done or not done. The sign-in or agreement time is
   used only for days with no stored time, so an old phone cannot bring back days cleared on another phone.
-  Exception: after a clear is re-stamped (below), a pending change stamped at or before the new clear time S is sent
-  as S + 1, so the server's time for that day is S + 1.
+  Exception (phone side, ET-96): a pending change stamped at or before a waiting clear's floor, or after an accepted
+  clear's stamp, is sent as that value + 1. When a re-stamp lowers a clear to S, changes the old floor had lifted come
+  down to S + 1; later ones keep their stamps.
 - Backfill: at the account's first agreement and at every agreed sign-in, the app sends `done: true` for each day
   already done and `done: false` for each day it saw become not done, each stamped as above (the agreement or
   sign-in time only when no time is stored). Backfill never sends a clear.
@@ -204,8 +205,12 @@ stamped with the phone time it noticed the change.
   progress" while signed in sends one whatever the upload switch or agreement says, for every day-based programme and
   every programme sent before. It is queued and retried until it goes through, the account is gone, the user signs
   out (owner decision 2026-12-28) or the app gives up on it (below). Clears go before changes.
+- The app stamps a Delete all clear max(phone now, floor) on the first try. The floor is the newest change or clear
+  stamp this phone has sent for that programme, including sent with no answer (a lost reply may hide a stored change).
+  Stamps the server answered 2xx are never capped; unanswered ones are capped at best known server time + 24 h. An
+  accepted clear's stamp floors the next clear. Request bodies are unchanged.
 - If the server refuses a clear with 400 (usually a phone clock over a day fast), the app re-stamps it using the server
-  `Date` (never below the newest change the server had accepted from this phone) and retries with backoff: at once
+  `Date` (never below that floor) and retries with backoff: at once
   for a new reason, otherwise held 1 h, doubling, up to 24 h. That programme's pending changes go after the clear; any
   stamped at or before the new time are moved to just above it. The app never gives up on the error code `in_future`.
   When the clear endpoint is built it must answer a clear stamped more than 24 h ahead with 400 and body

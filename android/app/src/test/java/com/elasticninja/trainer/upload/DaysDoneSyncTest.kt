@@ -244,7 +244,8 @@ class DaysDoneSyncTest {
         assertEquals(listOf(PendingClear("swap-p28", now, floorMs = now)), r.clears)
         c.runNow()
         assertEquals(listOf("""clear swap-p28 {"clearedAtEpochMs":$now}"""), sent)
-        assertEquals(DaysDoneState(), store.state())
+        assertEquals(emptyList<PendingClear>(), rec()!!.clears) // the accepted clear stays as the floor of the next
+        assertEquals(now, rec()!!.clearedMs)
     }
 
     @Test fun clearAllWithTheSwitchOffSendsTheClearButNoResultsOrChanges() = runBlocking {
@@ -278,7 +279,7 @@ class DaysDoneSyncTest {
         assertEquals(listOf(PendingClear("p28", now)), rec()!!.clears)
         c.runNow()
         assertEquals(listOf("""clear p28 {"clearedAtEpochMs":$now}"""), sent)
-        assertNull(rec())
+        assertEquals(emptyList<PendingClear>(), rec()?.clears.orEmpty()) // the accepted clear stays only as the next floor
     }
 
     @Test fun clearAllSignedOutQueuesNoClear() = runBlocking {

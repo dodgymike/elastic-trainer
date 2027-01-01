@@ -207,7 +207,7 @@ class DaysDoneRunnerTest {
         assertEquals(DaysDoneStop.Drained, run().stop)
         assertEquals(listOf("upload: days_done_clear_refused stamp_too_far", "upload: days_done_clear_restamped"), logs)
         assertEquals(2, sent.size) // the retry went in the same run
-        assertNull(rec())
+        assertEquals(emptyList<PendingClear>(), rec()?.clears.orEmpty()) // only the floor of the next clear stays
         run()
         assertEquals(2, sent.size)
     }
@@ -223,7 +223,7 @@ class DaysDoneRunnerTest {
         replies += UploadHttpReply(200, "{}", null, date)
         assertEquals(DaysDoneStop.Drained, run().stop)
         assertEquals(listOf(now, date), sent.map { clearBody(it) })
-        assertNull(rec())
+        assertEquals(emptyList<PendingClear>(), rec()?.clears.orEmpty()) // only the floor of the next clear stays
         assertEquals(date, store.state()!!.serverSeenMs)
     }
 
@@ -239,7 +239,8 @@ class DaysDoneRunnerTest {
         clearAll("p28")
         replies += err("stamp_too_far")
         run()
-        assertEquals(listOf(now, now - 48 * 3_600_000L), sent.map { clearBody(it) })
+        // The first clear was accepted at `saved`, so the re-stamp may not go below it (now - 48 h is under the floor).
+        assertEquals(listOf(now, saved), sent.map { clearBody(it) })
     }
 
     @Test fun aRepeated400HoldsTheClearWithADoublingBackoffAndOtherProgrammesGoOn() = runBlocking {
@@ -247,7 +248,7 @@ class DaysDoneRunnerTest {
         replies += err("stamp_too_far"); replies += err("stamp_too_far") // p28 twice
         assertEquals(DaysDoneStop.Drained, run().stop)
         assertEquals(listOf("clear p28", "clear p28", "clear p29"), sent.map { it.split(" ").take(2).joinToString(" ") })
-        assertNull(rec("p29"))
+        assertEquals(emptyList<PendingClear>(), rec("p29")?.clears.orEmpty()) // only the floor of the next clear stays
         assertEquals(now + 3_600_000L, rec("p28")!!.clears.single().notBeforeEpochMs)
         sent.clear()
         val early = run()
@@ -358,7 +359,7 @@ class DaysDoneRunnerTest {
         assertFalse(DaysDone.due(c.copy(notBeforeEpochMs = now + over), now))
         assertEquals(DaysDoneStop.Drained, run().stop)
         assertEquals(1, sent.size)
-        assertNull(rec())
+        assertEquals(emptyList<PendingClear>(), rec()?.clears.orEmpty()) // only the floor of the next clear stays
     }
 
     private suspend fun editClear(p: String = "p28", f: (PendingClear) -> PendingClear) {
@@ -384,7 +385,7 @@ class DaysDoneRunnerTest {
         assertEquals(DaysDoneStop.Drained, run().stop)
         // Same code, but the real Date gives an earlier stamp: re-stamped to it and accepted.
         assertEquals(listOf(heldStamp, realServer), sent.map { clearBody(it) })
-        assertNull(rec())
+        assertEquals(emptyList<PendingClear>(), rec()?.clears.orEmpty()) // only the floor of the next clear stays
         assertEquals(realServer, store.state()!!.serverSeenMs)
     }
 
@@ -420,11 +421,13 @@ class DaysDoneRunnerTest {
         run()
         assertEquals(listOf(now, saved), sent.map { clearBody(it) })
         assertEquals(saved, store.state()!!.serverSeenMs)
-        // The exact minimum is plausible.
+        // The exact minimum is plausible: used for the re-stamp (no floor left from earlier accepted clears) and saved.
+        store.apply { it.copy(records = emptyList()) }
         sent.clear(); clearAll("p28")
         replies += err("stamp_too_far", DaysDone.MIN_SERVER_MS)
         run()
-        assertEquals(DaysDone.MIN_SERVER_MS, sent.map { clearBody(it) }.last())
+        assertEquals(listOf(now, DaysDone.MIN_SERVER_MS), sent.map { clearBody(it) })
+        assertEquals(DaysDone.MIN_SERVER_MS, store.state()!!.serverSeenMs)
     }
 
     @Test fun aCorruptRefusalCountStillHoldsBetweenOneAndTwentyFourHours() = runBlocking {
@@ -449,7 +452,7 @@ class DaysDoneRunnerTest {
         replies += err("stamp_too_far")
         assertEquals(DaysDoneStop.Drained, run().stop)
         assertEquals(2, sent.size) // the newer clear was re-stamped and retried, not held
-        assertNull(rec())
+        assertEquals(emptyList<PendingClear>(), rec()?.clears.orEmpty()) // only the floor of the next clear stays
         assertTrue(logs.contains("upload: days_done_clear_restamped"))
     }
 
@@ -555,7 +558,7 @@ class DaysDoneRunnerTest {
         queue("p28", 1)
         assertEquals(DaysDoneStop.Drained, run().stop) // switch off: the clear still goes
         assertEquals(listOf("clear p28 t-u1 {\"clearedAtEpochMs\":$now}"), sent)
-        assertEquals(listOf(PendingDay(1, true, now)), rec()!!.pending) // the change waits, unsent
+        assertEquals(listOf(PendingDay(1, true, now + 1)), rec()!!.pending) // the change waits, unsent, stamped after the accepted clear
         assertEquals(DaysDoneStop.NotAllowed, run().stop)
         assertEquals(1, sent.size)
     }
@@ -585,7 +588,7 @@ class DaysDoneRunnerTest {
         now += Outbox.MAX_RETRY_AFTER_MS
         assertEquals(DaysDoneStop.Drained, run().stop)
         assertEquals(3, sent.size)
-        assertNull(rec())
+        assertEquals(emptyList<PendingClear>(), rec()?.clears.orEmpty()) // only the floor of the next clear stays
     }
 
     @Test fun tooManyProgrammesDropsOnlyThatProgrammeAndIsNeverLooped() = runBlocking {
@@ -666,7 +669,7 @@ class DaysDoneRunnerTest {
         path = { "swap-2" }
         assertEquals(DaysDoneStop.Drained, run().stop)
         assertEquals(
-            listOf("clear swap-1 t-u1 {\"clearedAtEpochMs\":$now}", "changes swap-2 t-u1 {\"changes\":[{\"day\":4,\"done\":true,\"changedAtEpochMs\":$now}]}"),
+            listOf("clear swap-1 t-u1 {\"clearedAtEpochMs\":$now}", "changes swap-2 t-u1 {\"changes\":[{\"day\":4,\"done\":true,\"changedAtEpochMs\":${now + 1}}]}"),
             sent,
         )
         assertEquals(setOf(4), store.state()!!.records.single().sent)
