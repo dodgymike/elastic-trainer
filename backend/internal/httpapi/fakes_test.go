@@ -65,6 +65,9 @@ type fakes struct {
 	refreshErr error
 	logoutErr  error
 	presented  string // the refresh token
+	// The website's.
+	web       webFakes
+	webOrigin string
 	// hang makes TouchLastSeen wait for its context to end.
 	hang bool
 }
@@ -77,6 +80,8 @@ func newFakes() *fakes {
 		users:    []userReply{{}},
 		count:    1,
 		now:      time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC),
+
+		webOrigin: testOrigin, web: webFakes{userID: "u1", newID: "new-id", cursors: testCursors},
 	}
 }
 
@@ -187,6 +192,7 @@ func (f *fakes) api(logs *bytes.Buffer) http.Handler {
 	a := New(slog.New(slog.NewJSONHandler(logs, nil)), Services{
 		Nonces: f, SignIn: f, Tokens: f, Sessions: f, Accounts: f, Results: f, Progress: f,
 		Clock: func() time.Time { return f.now },
+		Web:   Web{Origin: f.webOrigin, Sessions: &f.web, Results: &f.web, Cursors: f.web.cursors, Progress: &f.web},
 	}).(*api)
 	// As the upload route: signed in and seen.
 	a.routes["/v1/probe"] = map[string]handlerFunc{http.MethodGet: a.signedIn(a.seen(func(_ *http.Request, u pgstore.User) (response, error) {

@@ -23,8 +23,8 @@ func TestEveryOtherRouteIsSignedIn(t *testing.T) {
 	var signedIn []string
 	for path, methods := range routes {
 		for method := range methods {
-			if slices.Contains(open, method+" "+path) || path == "/v1/probe" {
-				continue
+			if slices.Contains(open, method+" "+path) || path == "/v1/probe" || strings.HasPrefix(path, "/v1/web/") {
+				continue // TestWebRoutesTakeOnlyTheCookie has the website's
 			}
 			signedIn = append(signedIn, method+" "+path)
 			f := newFakes()
@@ -140,4 +140,11 @@ func TestSignInRoutes(t *testing.T) {
 		t.Errorf("%d sign-in routes and %d in api.tf, want 4 of each", found, n)
 	}
 	checkReply(t, serve(h, request("POST", "/v1/auth/other", "")), 404, bodyNotFound)
+	// The website's sign-in has one too. Its path takes other methods, which go through the default route.
+	if h.(*api).routes["/v1/web/session"][http.MethodPost] == nil || !strings.Contains(string(terraform), `"POST /v1/web/session"`) {
+		t.Error("POST /v1/web/session is missing here or in api.tf")
+	}
+	if n := strings.Count(string(terraform), `"POST /v1/`); n != found+1 {
+		t.Errorf("%d routes of their own in api.tf, want the %d sign-in routes and the website's", n, found)
+	}
 }

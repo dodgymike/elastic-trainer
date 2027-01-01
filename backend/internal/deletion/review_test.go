@@ -316,3 +316,48 @@ func TestRestoreReadsTheDatabaseClock(t *testing.T) {
 		}
 	}
 }
+
+// Website sessions go in batches as families do, ended ones too.
+func TestRestoreWebSessionBatches(t *testing.T) {
+	parallel(t)
+	s := newSides(t)
+	u := userSeen(t, s.copy, point.Add(-72*time.Hour))
+	for i := range 5 {
+		webSession(t, s.copy, u.ID, point.Add(-time.Duration(i+1)*13*time.Hour))
+	}
+	r, err := s.run(t.Context(), small, forced)
+	must(t, err)
+	if r.WebSessionsFound != 5 || r.WebSessionsDeleted != 5 || len(s.copySpy.calls("deleteWebSessions")) != 3 ||
+		count(t, s.copy, "trainer.web_sessions", nil) != 0 {
+		t.Errorf("%+v, %v", r, s.copySpy.kinds())
+	}
+}
+
+// stubbornWeb is stubborn for website sessions.
+type stubbornWeb struct{ database }
+
+func (stubbornWeb) DeleteWebSessions(context.Context, int) (int64, error) { return 0, nil }
+
+func TestRestoreWebSessionsThatStay(t *testing.T) {
+	parallel(t)
+	s := newSides(t)
+	u := userSeen(t, s.copy, point.Add(-time.Hour))
+	webSession(t, s.copy, u.ID, point.Add(-time.Hour))
+	w := &waits{}
+	d := small
+	d.Wait = w.wait
+	_, err := d.Redelete(t.Context(), side(s.liveSpy, now), stubbornWeb{side(s.copySpy, now)}, forced)
+	if !errors.Is(err, ErrWebSessionsLeft) || err.Error() != "deletion: web sessions: WebSessionsLeft" || w.seconds() != "1 2 5" {
+		t.Errorf("waited %q, %v", w.seconds(), err)
+	}
+	// One made while the run was under way is seen at its end.
+	s.liveSpy.before = func(_ context.Context, c sent) error {
+		if c.kind == "list" {
+			webSession(t, s.copy, u.ID, point.Add(-time.Hour))
+		}
+		return nil
+	}
+	if _, err := s.run(t.Context(), small, forced); !errors.Is(err, ErrWebSessionsLeft) {
+		t.Error(err)
+	}
+}

@@ -74,18 +74,37 @@ func NewSignInService(google *GoogleVerifier, nonces *Nonces, access *AccessToke
 	return &SignInService{google, nonces, access, refresh, account, store, clock, random}, nil
 }
 
-// SignIn verifies the ID token, spends its nonce and starts a token family.
-func (s *SignInService) SignIn(ctx context.Context, idToken string) (Session, error) {
+// Identify verifies the ID token, spends its nonce and returns the key of the Google account. It neither needs nor
+// makes an account of ours. The key must not leave the service.
+func (s *SignInService) Identify(ctx context.Context, idToken string) (string, error) {
+	sub, err := s.spend(ctx, idToken)
+	if err != nil {
+		return "", err
+	}
+	return googleKey(ctx, s.account, sub)
+}
+
+// spend verifies the ID token, spends its nonce and returns its sub.
+func (s *SignInService) spend(ctx context.Context, idToken string) (string, error) {
 	sub, nonce, err := s.google.verify(ctx, idToken)
 	if err != nil {
-		return Session{}, err
+		return "", err
 	}
 	hash, nonceExpiry, err := s.nonces.Verify(ctx, nonce)
 	if err != nil {
-		return Session{}, err
+		return "", err
 	}
 	if err := s.store.UseNonce(ctx, hash, nonceExpiry); err != nil {
-		return Session{}, storeError("use nonce failed", err)
+		return "", storeError("use nonce failed", err)
+	}
+	return sub, nil
+}
+
+// SignIn verifies the ID token, spends its nonce and starts a token family.
+func (s *SignInService) SignIn(ctx context.Context, idToken string) (Session, error) {
+	sub, err := s.spend(ctx, idToken)
+	if err != nil {
+		return Session{}, err
 	}
 	newUserID, err := s.newID()
 	if err != nil {

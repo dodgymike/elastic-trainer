@@ -23,6 +23,7 @@ type Expired struct {
 	Nonces          int64
 	RateCounters    int64
 	DeletionRecords int64
+	WebSessions     int64
 }
 
 const (
@@ -90,11 +91,21 @@ SELECT CAST((SELECT pg_catalog.count(*) FROM rec) AS bigint), CAST((SELECT pg_ca
     DELETE FROM trainer.deletion_records AS t USING cd
     WHERE t.user_id = cd.user_id AND t.expires_at <= pg_catalog.to_timestamp(CAST(:now AS bigint))
     RETURNING t.user_id
+), cw AS (
+    SELECT hash FROM trainer.web_sessions WHERE created_at <= pg_catalog.to_timestamp(CAST(:oldest_start AS bigint) / 1000.0)
+        OR last_used_at <= pg_catalog.to_timestamp(CAST(:oldest_use AS bigint) / 1000.0)
+    ORDER BY last_used_at LIMIT CAST(:limit AS bigint) FOR UPDATE SKIP LOCKED
+), dw AS (
+    DELETE FROM trainer.web_sessions AS t USING cw
+    WHERE t.hash = cw.hash AND (t.created_at <= pg_catalog.to_timestamp(CAST(:oldest_start AS bigint) / 1000.0)
+        OR t.last_used_at <= pg_catalog.to_timestamp(CAST(:oldest_use AS bigint) / 1000.0))
+    RETURNING t.hash
 ), di AS (
     DELETE FROM trainer.inactive_deletions WHERE day < CAST(CAST(:oldest_day AS text) AS date)
 )
 SELECT CAST((SELECT pg_catalog.count(*) FROM df) AS bigint), CAST((SELECT pg_catalog.count(*) FROM dn) AS bigint),
-    CAST((SELECT pg_catalog.count(*) FROM dr) AS bigint), CAST((SELECT pg_catalog.count(*) FROM dd) AS bigint)`
+    CAST((SELECT pg_catalog.count(*) FROM dr) AS bigint), CAST((SELECT pg_catalog.count(*) FROM dd) AS bigint),
+    CAST((SELECT pg_catalog.count(*) FROM dw) AS bigint)`
 
 	sqlIsDeleted = `SELECT CAST(pg_catalog.count(*) AS bigint) FROM trainer.deletion_records
 WHERE user_id = CAST(:user AS text) AND expires_at > pg_catalog.to_timestamp(CAST(:now AS bigint))`
@@ -180,14 +191,15 @@ func (s *Store) DeleteExpired(ctx context.Context, limit int) (Expired, error) {
 	if !validLimit(limit) || !validTime(now) {
 		return Expired{}, ErrInvalid
 	}
-	n, err := s.counts(ctx, op, 4, sqlDeleteExpired, db.Args{
+	n, err := s.counts(ctx, op, 5, sqlDeleteExpired, db.Args{
 		"now": now.Unix(), "oldest_minute": now.Unix()/60 - 60, "limit": int64(limit),
 		"oldest_day": day(now).AddDate(0, 0, -2).Format(time.DateOnly),
+		"oldest_use": now.Add(-WebSessionIdle).UnixMilli(), "oldest_start": now.Add(-WebSessionLife).UnixMilli(),
 	})
 	if err != nil {
 		return Expired{}, err
 	}
-	return Expired{Families: n[0], Nonces: n[1], RateCounters: n[2], DeletionRecords: n[3]}, nil
+	return Expired{Families: n[0], Nonces: n[1], RateCounters: n[2], DeletionRecords: n[3], WebSessions: n[4]}, nil
 }
 
 // IsDeleted reports whether there is a live record that this account was deleted.

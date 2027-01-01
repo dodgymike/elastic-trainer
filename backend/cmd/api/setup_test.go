@@ -61,9 +61,19 @@ func TestMissingSettingsAreNamedWithoutValues(t *testing.T) {
 	s, err := readSettings(environment())
 	want := settings{
 		"VALUE-of-DB_CLUSTER_ARN", "VALUE-of-DB_SECRET_ARN", "VALUE-of-DB_NAME", "VALUE-of-SIGNING_KEY_ID", "VALUE-of-MAC_KEY_ID", "VALUE-of-ACCOUNT_MAC_KEY_ID",
-		"VALUE-of-GOOGLE_CLIENT_ID", "VALUE-of-TOKEN_ISSUER", "VALUE-of-TOKEN_AUDIENCE",
+		"VALUE-of-GOOGLE_CLIENT_ID", "VALUE-of-TOKEN_ISSUER", "VALUE-of-TOKEN_AUDIENCE", "",
 	}
 	if err != nil || s != want {
+		t.Errorf("%+v, %v", s, err)
+	}
+	// The website's origin is not required, and is taken as it is when set.
+	s, err = readSettings(func(name string) string {
+		if name == "WEB_ORIGIN" {
+			return "VALUE-of-WEB_ORIGIN"
+		}
+		return environment()(name)
+	})
+	if want.webOrigin = "VALUE-of-WEB_ORIGIN"; err != nil || s != want {
 		t.Errorf("%+v, %v", s, err)
 	}
 }

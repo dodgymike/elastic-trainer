@@ -32,6 +32,11 @@ type fakeDB struct {
 	userID   string
 	received time.Time
 	batch    []pgstore.Result
+
+	webErr   error
+	web      pgstore.WebSessionHash
+	replaced *pgstore.WebSessionHash
+	page     []pgstore.Result
 }
 
 func (f *fakeDB) ConsumeNonce(_ context.Context, hash pgstore.NonceHash, expiresAt time.Time) error {
@@ -77,10 +82,33 @@ func (*fakeDB) RevokeFamily(context.Context, string, string) error   { return er
 func (*fakeDB) ApplyDayChanges(context.Context, string, string, []pgstore.DayChange) (int64, error) {
 	return 0, errStore
 }
+func (*fakeDB) GetProgress(context.Context, string) ([]pgstore.Programme, error) {
+	return nil, errStore
+}
 func (*fakeDB) ClearProgress(context.Context, string, string, int64) error { return errStore }
 func (*fakeDB) DeleteUser(context.Context, string) error                   { return errStore }
 func (*fakeDB) AdvanceFamily(context.Context, string, string, int64, time.Time) error {
 	return errStore
+}
+
+func (f *fakeDB) CreateWebSession(_ context.Context, key string, session pgstore.WebSessionHash, replaced *pgstore.WebSessionHash) error {
+	f.key, f.web, f.replaced = key, session, replaced
+	return f.webErr
+}
+
+func (f *fakeDB) UseWebSession(_ context.Context, session pgstore.WebSessionHash) (string, error) {
+	f.web = session
+	return "store-user", f.webErr
+}
+
+func (f *fakeDB) EndWebSession(_ context.Context, session pgstore.WebSessionHash) error {
+	f.web = session
+	return f.webErr
+}
+
+func (f *fakeDB) ListResults(_ context.Context, userID string, _ pgstore.ResultQuery) ([]pgstore.Result, bool, error) {
+	f.userID = userID
+	return f.page, true, f.webErr
 }
 
 var at = time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)

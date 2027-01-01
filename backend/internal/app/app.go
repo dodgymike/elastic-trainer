@@ -18,10 +18,13 @@ type Store interface {
 	httpapi.AccountStore
 	resultWriter
 	httpapi.ProgressStore
+	httpapi.WebProgress
+	resultReader
+	webStore
 	session.Store
 }
 
-// Config is what the service is built from. Every field is required.
+// Config is what the service is built from. Every field but WebOrigin is required.
 type Config struct {
 	Log            *slog.Logger
 	Store          Store       // built with the same Clock
@@ -33,6 +36,7 @@ type Config struct {
 	Audience       string            // of our access tokens
 	Transport      http.RoundTripper // fetches Google's keys
 	Clock          func() time.Time
+	WebOrigin      string // the website's, as browsers send it; "" turns its routes off
 }
 
 // New builds the service handler.
@@ -44,6 +48,8 @@ func New(c Config) (http.Handler, error) {
 		return nil, errors.New("app: store is required")
 	case c.Clock == nil:
 		return nil, errors.New("app: clock is required")
+	case !validOrigin(c.WebOrigin):
+		return nil, errors.New("app: WEB_ORIGIN must be empty or an https origin without a path")
 	}
 	keys, err := auth.NewMACKeys(c.MAC)
 	if err != nil {
@@ -76,6 +82,10 @@ func New(c Config) (http.Handler, error) {
 	if _, err := signIn.service(&authStore{db: c.Store}); err != nil {
 		return nil, err
 	}
+	cursors, err := auth.NewCursors(keys)
+	if err != nil {
+		return nil, err
+	}
 	return httpapi.New(c.Log, httpapi.Services{
 		Nonces:   nonces,
 		SignIn:   signIn,
@@ -85,5 +95,12 @@ func New(c Config) (http.Handler, error) {
 		Results:  resultStore{c.Store},
 		Progress: c.Store,
 		Clock:    c.Clock,
+		Web: httpapi.Web{
+			Origin:   c.WebOrigin,
+			Sessions: &webSessions{signIn, c.Store},
+			Results:  webResults{c.Store},
+			Cursors:  cursors,
+			Progress: c.Store,
+		},
 	}), nil
 }

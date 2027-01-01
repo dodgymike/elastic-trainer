@@ -87,7 +87,7 @@ func (e *env) n(sql string, args db.Args) int64 {
 }
 
 // held is what a user has in each table.
-type held struct{ users, families, results, rates, records, programmes, days int64 }
+type held struct{ users, families, results, rates, webSessions, records, programmes, days int64 }
 
 func (e *env) held(userID string) held {
 	e.t.Helper()
@@ -97,6 +97,7 @@ func (e *env) held(userID string) held {
 		(SELECT count(*) FROM trainer.results WHERE user_id = CAST(:u AS text)),
 		(SELECT count(*) FROM trainer.rate_counters WHERE user_id = CAST(:u AS text)),
 		(SELECT count(*) FROM trainer.deletion_records WHERE user_id = CAST(:u AS text)),
+		(SELECT count(*) FROM trainer.web_sessions WHERE user_id = CAST(:u AS text)),
 		(SELECT count(*) FROM trainer.progress_programmes WHERE user_id = CAST(:u AS text)),
 		(SELECT count(*) FROM trainer.progress_days WHERE user_id = CAST(:u AS text))`, db.Args{"u": userID})[0]
 	var h held
@@ -105,8 +106,9 @@ func (e *env) held(userID string) held {
 	h.results, _ = r.Int(2)
 	h.rates, _ = r.Int(3)
 	h.records, _ = r.Int(4)
-	h.programmes, _ = r.Int(5)
-	h.days, _ = r.Int(6)
+	h.webSessions, _ = r.Int(5)
+	h.programmes, _ = r.Int(6)
+	h.days, _ = r.Int(7)
 	return h
 }
 
@@ -119,7 +121,8 @@ func (e *env) total() int64 {
 	return e.n(`SELECT CAST((SELECT count(*) FROM trainer.users) + (SELECT count(*) FROM trainer.families)
 		+ (SELECT count(*) FROM trainer.results) + (SELECT count(*) FROM trainer.rate_counters)
 		+ (SELECT count(*) FROM trainer.progress_programmes) + (SELECT count(*) FROM trainer.progress_days)
-		+ (SELECT count(*) FROM trainer.nonces) + (SELECT count(*) FROM trainer.deletion_records) AS bigint)`, nil)
+		+ (SELECT count(*) FROM trainer.nonces) + (SELECT count(*) FROM trainer.deletion_records)
+		+ (SELECT count(*) FROM trainer.web_sessions) AS bigint)`, nil)
 }
 
 func want(t testing.TB, got, expected error) {

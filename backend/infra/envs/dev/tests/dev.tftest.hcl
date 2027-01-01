@@ -121,6 +121,7 @@ run "dev_environment_and_outputs" {
       for n in [
         "access_logs_enabled", "alarm_email", "api_reserved_concurrency", "api_zip_path", "db_cluster_arn", "db_name",
         "disable_execute_api_endpoint", "google_client_id", "origin_lock_mode", "sweep_reserved_concurrency", "sweep_zip_path",
+        "web_origin",
       ] : n => n
     })
     error_message = "A variable is not passed to the module under its own name."

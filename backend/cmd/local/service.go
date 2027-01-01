@@ -15,6 +15,9 @@ import (
 	"github.com/dodgymike/elastic-trainer/backend/internal/pgstore/db"
 )
 
+// localWebOrigin is the website's own, so that a page's calls can be repeated here with curl.
+const localWebOrigin = "https://trainer.elasticninja.com"
+
 var errNotLoopback = errors.New("only a loopback IP address is allowed")
 
 func isLoopback(host string) bool {
@@ -58,7 +61,7 @@ func newService(database db.DB, clock func() time.Time, logs io.Writer) (*servic
 		Log: slog.New(slog.NewJSONHandler(logs, nil)), Store: pgstore.New(database, pgstore.WithClock(clock)),
 		Signer: signer, MAC: mac, AccountMAC: accountMAC,
 		GoogleClientID: localClientID, Issuer: "local-issuer", Audience: "local-audience",
-		Transport: google, Clock: clock,
+		Transport: google, Clock: clock, WebOrigin: localWebOrigin,
 	})
 	if err != nil {
 		return nil, err

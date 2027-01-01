@@ -214,7 +214,7 @@ func config() Config {
 		Log: slog.New(slog.DiscardHandler), Store: &fakeDB{},
 		Signer: must(localkeys.NewSigner()), MAC: mac, AccountMAC: must(localkeys.NewMAC()),
 		GoogleClientID: "client", Issuer: "i", Audience: "a", Transport: issuer{},
-		Clock: time.Now,
+		Clock: time.Now, WebOrigin: "https://site.example.invalid",
 	}
 }
 
@@ -228,7 +228,8 @@ func TestNewRequiresEverySetting(t *testing.T) {
 		"MAC":    func(c *Config) { c.MAC = nil }, "AccountMAC": func(c *Config) { c.AccountMAC = nil },
 		"GoogleClientID": func(c *Config) { c.GoogleClientID = "" }, "Issuer": func(c *Config) { c.Issuer = "" },
 		"Audience": func(c *Config) { c.Audience = "" }, "Transport": func(c *Config) { c.Transport = nil },
-		"Clock": func(c *Config) { c.Clock = nil },
+		"Clock":            func(c *Config) { c.Clock = nil },
+		"a good WebOrigin": func(c *Config) { c.WebOrigin += "/" },
 	} {
 		c := config()
 		clear(&c)

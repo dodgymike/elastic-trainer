@@ -232,9 +232,10 @@ func TestAccountLife(t *testing.T) {
 		t.Errorf("an old result survived: %s", got)
 	}
 	l.days(back, "programme-one")
+	l.webCall("POST", "/v1/web/session", "", idTokenBody(l.webToken("erin")), 204, ok)
 	rows := l.storage.about(back.userID)
 	slices.Sort(rows)
-	want := []string{"trainer.families", "trainer.progress_days", "trainer.progress_programmes", "trainer.rate_counters", "trainer.results", "trainer.users"}
+	want := []string{"trainer.families", "trainer.progress_days", "trainer.progress_programmes", "trainer.rate_counters", "trainer.results", "trainer.users", "trainer.web_sessions"}
 	if !slices.Equal(rows, want) {
 		t.Errorf("new user's rows %v", rows)
 	}

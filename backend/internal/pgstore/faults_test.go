@@ -66,6 +66,14 @@ var writeOps = []operation{
 	{"ClearProgress", func(c context.Context, s *pgstore.Store) error {
 		return s.ClearProgress(c, markerUser, "MARKERprogramme", 1)
 	}},
+	{"CreateWebSession", func(c context.Context, s *pgstore.Store) error {
+		return s.CreateWebSession(c, markerKey, pgstore.WebSessionHash{7}, &pgstore.WebSessionHash{8})
+	}},
+	{"UseWebSession", func(c context.Context, s *pgstore.Store) error {
+		id, err := s.UseWebSession(c, pgstore.WebSessionHash{7})
+		return zeroOnError(id, err)
+	}},
+	{"EndWebSession", func(c context.Context, s *pgstore.Store) error { return s.EndWebSession(c, pgstore.WebSessionHash{7}) }},
 	{"DeleteUser", func(c context.Context, s *pgstore.Store) error { return s.DeleteUser(c, markerUser) }},
 	{"DeleteInactive", func(c context.Context, s *pgstore.Store) error {
 		n, err := s.DeleteInactive(c, markerUser, testNow, testNow, 1000)
@@ -101,6 +109,13 @@ var allOps = append([]operation{
 		ids, err := s.ListInactive(c, testNow, 10)
 		if err != nil && ids != nil {
 			return errors.New("ids returned with an error")
+		}
+		return err
+	}},
+	{"ListResults", func(c context.Context, s *pgstore.Store) error {
+		r, more, err := s.ListResults(c, markerUser, pgstore.ResultQuery{Limit: 10, After: &pgstore.ResultPosition{ResultID: "MARKERresult"}})
+		if err != nil && (r != nil || more) {
+			return errors.New("results returned with an error")
 		}
 		return err
 	}},
@@ -356,6 +371,39 @@ func TestLostReplyThenRetry(t *testing.T) {
 				}
 			},
 		},
+		"CreateWebSession": {
+			run: func(l *pgstore.Store, s *subject) error {
+				key := e.GoogleKey()
+				s.u = e.signIn(key)
+				want(e.t, e.s.CreateWebSession(ctx, key, pgstore.WebSessionHash{30}, nil), nil)
+				return l.CreateWebSession(ctx, key, pgstore.WebSessionHash{31}, nil)
+			},
+			check: func(s *subject) {
+				if n := e.held(s.u.ID).webSessions; n != 2 {
+					e.t.Errorf("%d website sessions, want the earlier one and the new one", n)
+				}
+			},
+		},
+		"UseWebSession": {run: func(l *pgstore.Store, s *subject) error {
+			key := e.GoogleKey()
+			s.u = e.signIn(key)
+			want(e.t, e.s.CreateWebSession(ctx, key, pgstore.WebSessionHash{32}, nil), nil)
+			e.now = e.now.Add(time.Hour)
+			id, err := l.UseWebSession(ctx, pgstore.WebSessionHash{32})
+			if id != s.u.ID {
+				e.t.Error("another user's session")
+			}
+			return err
+		}},
+		"EndWebSession": {
+			run: func(l *pgstore.Store, s *subject) error {
+				key := e.GoogleKey()
+				s.u = e.signIn(key)
+				want(e.t, e.s.CreateWebSession(ctx, key, pgstore.WebSessionHash{33}, nil), nil)
+				return l.EndWebSession(ctx, pgstore.WebSessionHash{33})
+			},
+			want: pgstore.ErrNotFound,
+		},
 		"DeleteUser": {
 			run:  func(l *pgstore.Store, s *subject) error { return l.DeleteUser(ctx, s.u.ID) },
 			want: pgstore.ErrNotFound,
@@ -501,7 +549,8 @@ func TestInvalidArgumentsSendNothing(t *testing.T) {
 		broken := pgstore.New(f, pgstore.WithClock(func() time.Time { return at }))
 		for _, op := range allOps {
 			switch op.name {
-			case "GetUser", "RevokeFamily", "PutNew", "ListInactive", "ApplyDayChanges", "ClearProgress", "GetProgress":
+			case "GetUser", "RevokeFamily", "PutNew", "ListInactive", "EndWebSession", "ListResults",
+				"ApplyDayChanges", "ClearProgress", "GetProgress":
 			default:
 				calls = append(calls, op.run(ctx, broken))
 			}
@@ -550,6 +599,12 @@ func TestMalformedReplies(t *testing.T) {
 		"ClearProgress": {nil, {{}}, one(int64(1)), one(int64(1), "1")},
 		"GetProgress": {{{}}, one("p", "1", nil), one("p", nil, int64(1)), one("a b", "1", int64(1)), one("p", "1,", int64(1)),
 			one("p", "1000", int64(1)), one("p", "x", int64(1)), one("p", "-1", int64(1))},
+		"CreateWebSession": {nil, one(int64(1)), one("1", int64(1)), one(int64(1), nil)},
+		"UseWebSession":    {{{}}, one(int64(1)), one("bad"), one(nil)},
+		"EndWebSession":    {{{}}},
+		"ListResults": {{{}}, one("r", "s", "p", int64(1), int64(2), int64(3), true, "training", "[]"),
+			one("r", "s", "p", int64(1), int64(2), int64(3), true, "training", "{", false),
+			one("r", "s", "p", "1", int64(2), int64(3), true, "training", "[]", false)},
 		"DeleteUser":          {{{}}},
 		"DeleteInactive":      {nil, one("1")},
 		"ListInactive":        {{{}}, one(int64(1)), one("bad"), one(nil)},

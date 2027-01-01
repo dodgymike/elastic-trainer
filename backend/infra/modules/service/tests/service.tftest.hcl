@@ -533,7 +533,7 @@ run "defaults" {
       aws_apigatewayv2_api.main.disable_execute_api_endpoint == false &&
       aws_apigatewayv2_stage.default.name == "$default" &&
       aws_apigatewayv2_route.default.route_key == "$default" &&
-      jsonencode({ for k, r in aws_apigatewayv2_route.auth : k => r.route_key }) == jsonencode({ for p in ["google", "logout", "nonce", "refresh"] : p => "POST /v1/auth/${p}" }) &&
+      jsonencode({ for k, r in aws_apigatewayv2_route.auth : k => r.route_key }) == jsonencode(merge({ for p in ["google", "logout", "nonce", "refresh"] : p => "POST /v1/auth/${p}" }, { web = "POST /v1/web/session" })) &&
       aws_apigatewayv2_route.default.target == "integrations/integration-id" &&
       alltrue([for r in aws_apigatewayv2_route.auth : r.target == "integrations/integration-id" && r.api_id == "api-id"]) &&
       aws_apigatewayv2_integration.api.integration_uri == "arn:aws:apigateway:eu-west-1:lambda:path/api"
@@ -544,7 +544,7 @@ run "defaults" {
   assert {
     condition = (
       jsonencode([for s in aws_apigatewayv2_stage.default.default_route_settings : [s.throttling_rate_limit, s.throttling_burst_limit]]) == jsonencode([[50, 100]]) &&
-      jsonencode([for s in aws_apigatewayv2_stage.default.route_settings : [s.route_key, s.throttling_rate_limit, s.throttling_burst_limit]]) == jsonencode([for p in ["google", "logout", "nonce", "refresh"] : ["POST /v1/auth/${p}", 5, 10]])
+      jsonencode([for s in aws_apigatewayv2_stage.default.route_settings : [s.route_key, s.throttling_rate_limit, s.throttling_burst_limit]]) == jsonencode([for p in ["auth/google", "auth/logout", "auth/nonce", "auth/refresh", "web/session"] : ["POST /v1/${p}", 5, 10]])
     )
     error_message = "Throttle defaults are wrong."
   }
@@ -710,7 +710,7 @@ run "options_set" {
   assert {
     condition = (
       jsonencode([for s in aws_apigatewayv2_stage.default.default_route_settings : [s.throttling_rate_limit, s.throttling_burst_limit]]) == jsonencode([[100, 200]]) &&
-      jsonencode([for s in aws_apigatewayv2_stage.default.route_settings : [s.route_key, s.throttling_rate_limit, s.throttling_burst_limit]]) == jsonencode([for p in ["google", "logout", "nonce", "refresh"] : ["POST /v1/auth/${p}", 100, 200]])
+      jsonencode([for s in aws_apigatewayv2_stage.default.route_settings : [s.route_key, s.throttling_rate_limit, s.throttling_burst_limit]]) == jsonencode([for p in ["auth/google", "auth/logout", "auth/nonce", "auth/refresh", "web/session"] : ["POST /v1/${p}", 100, 200]])
     )
     error_message = "Throttle limits at the upper bound were not applied."
   }
@@ -1149,4 +1149,41 @@ run "origin_lock_unknown_mode" {
   }
 
   expect_failures = [var.origin_lock_mode]
+}
+
+run "web_origin" {
+  command = plan
+
+  variables {
+    web_origin = "https://site.example.org"
+  }
+
+  assert {
+    condition = (
+      aws_lambda_function.api.environment[0].variables["WEB_ORIGIN"] == "https://site.example.org" &&
+      length(aws_lambda_function.api.environment[0].variables) == 10 &&
+      !contains(keys(aws_lambda_function.sweep.environment[0].variables), "WEB_ORIGIN")
+    )
+    error_message = "Only the API function must get the website's origin, next to its other settings."
+  }
+}
+
+run "web_origin_with_a_path" {
+  command = plan
+
+  variables {
+    web_origin = "https://site.example.org/"
+  }
+
+  expect_failures = [var.web_origin]
+}
+
+run "web_origin_without_https" {
+  command = plan
+
+  variables {
+    web_origin = "http://site.example.org"
+  }
+
+  expect_failures = [var.web_origin]
 }

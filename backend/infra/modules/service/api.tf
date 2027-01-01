@@ -4,6 +4,7 @@ locals {
     logout  = "POST /v1/auth/logout"
     nonce   = "POST /v1/auth/nonce"
     refresh = "POST /v1/auth/refresh"
+    web     = "POST /v1/web/session"
   }
 }
 

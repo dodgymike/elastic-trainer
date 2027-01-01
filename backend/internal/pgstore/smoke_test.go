@@ -133,6 +133,22 @@ func everyOperation(t *testing.T, env *pgtest.Env, database db.DB) {
 	_, err = s.PutNew(ctx, missing, now, []pgstore.Result{r})
 	want(err, pgstore.ErrUserNotActive)
 
+	page, more, err := s.ListResults(ctx, u.ID, pgstore.ResultQuery{Limit: 1})
+	if err != nil || !more || len(page) != 1 || page[0].ResultID != min(r.ResultID, other.ResultID) {
+		t.Fatalf("page = %v, %v, %v", page, more, err)
+	}
+	web, newer := pgstore.WebSessionHash{1}, pgstore.WebSessionHash{2}
+	want(s.CreateWebSession(ctx, key, web, nil), nil)
+	want(s.CreateWebSession(ctx, key, newer, &web), nil)
+	want(s.CreateWebSession(ctx, env.GoogleKey(), web, nil), pgstore.ErrNotFound)
+	if id, err := s.UseWebSession(ctx, newer); err != nil || id != u.ID {
+		t.Fatalf("session of %q, %v", id, err)
+	}
+	_, err = s.UseWebSession(ctx, web)
+	want(err, pgstore.ErrNotFound)
+	want(s.EndWebSession(ctx, newer), nil)
+	want(s.EndWebSession(ctx, newer), pgstore.ErrNotFound)
+
 	now = now.Add(48 * time.Hour)
 	want(s.TouchLastSeen(ctx, u), nil)
 	if got, err = s.GetUser(ctx, u.ID); err != nil || !got.LastSeen.After(u.LastSeen) {

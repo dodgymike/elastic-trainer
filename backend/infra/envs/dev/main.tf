@@ -21,6 +21,7 @@ module "service" {
   disable_execute_api_endpoint = var.disable_execute_api_endpoint
   db_cluster_arn               = var.db_cluster_arn
   db_name                      = var.db_name
+  web_origin                   = var.web_origin
   origin_lock_mode             = var.origin_lock_mode
   origin_secrets               = var.edge_enabled ? module.edge[0].origin_secrets : []
 }

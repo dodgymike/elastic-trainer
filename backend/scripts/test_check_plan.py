@@ -67,7 +67,7 @@ def web_acl_values(*rules, **values):
     return {"name": OURS + "edge", "scope": "CLOUDFRONT", "rule": list(rules or [rate_rule()]), "visibility_config": UNSAMPLED} | values
 
 
-THROTTLED = [f"POST /v1/auth/{name}" for name in ("google", "logout", "nonce", "refresh")]
+THROTTLED = [f"POST /v1/{path}" for path in ("auth/google", "auth/logout", "auth/nonce", "auth/refresh", "web/session")]
 OLD_ROUTE = "ANY /v1/auth/{proxy+}"
 
 
@@ -1348,13 +1348,23 @@ class Edge(Runner):
 
     def test_step_0_replaces_the_sign_in_route(self):
         route = "module.service.aws_apigatewayv2_route.auth"
-        new = [rc("aws_apigatewayv2_route", values={"route_key": f"POST /v1/auth/{name}"}, address=f'{route}["{name}"]')
-               for name in ("google", "logout", "nonce", "refresh")]
+        new = [rc("aws_apigatewayv2_route", values={"route_key": key}, address=f'{route}["{key}"]') for key in THROTTLED]
         old = rc("aws_apigatewayv2_route", "delete", values={"route_key": "ANY /v1/auth/{proxy+}"}, address=route)
         stage, code = rc("aws_apigatewayv2_stage", "update"), rc("aws_lambda_function", "update")
         data = domain_plan(*new, old, stage, code, *in_place())
-        self.assertIn("create: 4, update: 2, delete: 1", self.passes(data, "--allow-delete", route))
+        self.assertIn("create: 5, update: 2, delete: 1", self.passes(data, "--allow-delete", route))
         self.refused(data, "delete needs --allow-delete")
+
+    def test_the_website_sign_in_route_is_added_without_flags(self):
+        route = "module.service.aws_apigatewayv2_route.auth"
+        others = [rc("aws_apigatewayv2_route", "no-op", values={"route_key": key}, address=f'{route}["{key}"]')
+                  for key in THROTTLED[:4]]
+        new = rc("aws_apigatewayv2_route", values={"route_key": THROTTLED[4]}, address=f'{route}["web"]')
+        stage = rc("aws_apigatewayv2_stage", "update")
+        stage["change"]["before"] = stage["change"]["before"] | {"route_settings": throttles(keys=THROTTLED[:4])}
+        self.assertIn("create: 1, update: 1, delete: 0", self.passes(plan(*others, new, stage)))
+        stage["change"]["after"] = stage["change"]["after"] | {"route_settings": throttles(keys=THROTTLED[:4])}
+        self.refused(plan(*others, new, stage), "each sign-in route must have its own throttle")
 
     def test_step_1_creates_everything(self):
         out = self.passes(domain_plan(*edge_step1()), *EDGE)
@@ -1578,7 +1588,7 @@ class Edge(Runner):
 
     def test_the_stage_throttles_each_sign_in_route(self):
         message = "each sign-in route must have its own throttle"
-        for wrong in ([], throttles(keys=THROTTLED[:3]), throttles(keys=[OLD_ROUTE]), throttles(rate=101),
+        for wrong in ([], throttles(keys=THROTTLED[:3]), throttles(keys=THROTTLED[:4]), throttles(keys=[OLD_ROUTE]), throttles(rate=101),
                       throttles(burst=201), throttles(rate=0), throttles(rate=5.5), throttles(burst=True),
                       throttles(rate=None), throttles() + throttles(keys=THROTTLED[:1])):
             for change in everywhere(stage, route_settings=wrong):
@@ -1586,7 +1596,7 @@ class Edge(Runner):
         self.passes(plan(stage("update", route_settings=throttles(100, 200))))
         self.refused(plan(not_yet_known(stage("update"), "route_settings")), message)
         new = stage("create")
-        new["change"]["after_unknown"] = {"route_settings": [{"logging_level": True}] * 4}
+        new["change"]["after_unknown"] = {"route_settings": [{"logging_level": True}] * 5}
         self.passes(plan(new))
 
     def test_the_access_log_holds_only_the_listed_fields(self):
@@ -1617,7 +1627,7 @@ class Edge(Runner):
 
         allowed = ("--allow-delete", address)
         self.passes(plan(old(), *new), *allowed)  # a second try, once the new routes exist
-        self.refused(plan(old(), *new[:3]), message, *allowed)
+        self.refused(plan(old(), *new[:4]), message, *allowed)
         for change in (old(key="$default"), old(key=THROTTLED[0]), old("replace"), old("forget")):
             self.refused(plan(change, *new), message, *allowed)
         moved = old("update", "$default")

@@ -61,6 +61,7 @@ type Services struct {
 	Results  results.Store // reports a user that does not exist as results.ErrUserNotActive
 	Progress ProgressStore
 	Clock    func() time.Time
+	Web      Web // its zero value leaves the website's routes out
 }
 
 type nonceReply struct {

@@ -61,6 +61,7 @@ var appGrants = []grant{
 	{"rate_counters", []string{"SELECT", "INSERT", "UPDATE(minute)", "UPDATE(count)", "DELETE"}},
 	{"deletion_records", []string{"SELECT", "INSERT", "UPDATE(deleted_at)", "UPDATE(expires_at)", "DELETE"}},
 	{"inactive_deletions", []string{"SELECT", "INSERT", "UPDATE(count)", "DELETE"}},
+	{"web_sessions", []string{"SELECT", "INSERT", "UPDATE(last_used_at)", "DELETE"}},
 }
 
 // Migrate applies the missing schema files and resets the app login's rights, in one transaction.

@@ -70,6 +70,7 @@ const (
 	nonceDomain   = "et-nonce-v1"
 	refreshDomain = "et-refresh-v1"
 	subjectDomain = "et-google-sub-v1"
+	cursorDomain  = "et-web-cursor-v1"
 )
 
 // macInput joins a prefix and encoded fields with "|", refusing a field that holds a separator.

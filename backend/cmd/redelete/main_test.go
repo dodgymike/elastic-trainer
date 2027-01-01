@@ -129,7 +129,7 @@ func (w *world) moveOn() { w.newcomer = w.user(point.Add(2*time.Hour), false) }
 func everyRow(t *testing.T, e *pgtest.Env) string {
 	t.Helper()
 	out := ""
-	for _, table := range []string{"users", "families", "results", "nonces", "rate_counters", "deletion_records"} {
+	for _, table := range []string{"users", "families", "results", "nonces", "rate_counters", "web_sessions", "deletion_records"} {
 		rows, err := e.Owner.Query(t.Context(), "SELECT CAST(x AS text) FROM trainer."+table+" AS x ORDER BY 1", nil)
 		if err != nil {
 			t.Fatal(err)
@@ -162,11 +162,13 @@ func (w *world) command(args []string) (int, string, string) {
 	return code, stdout.String(), stderr.String()
 }
 
+// counts is what a run prints. The website sessions found and deleted come last in n, and are 0 when left out.
 func counts(mode string, n ...int) string {
+	n = append(n, 0, 0)
 	return fmt.Sprintf("%s\ndeletion records on the live side: %d\nof those, present in the copy: %d\n"+
 		"deleted from the copy: %d\nfailed: %d\ntoken families found in the copy: %d\n"+
-		"token families deleted: %d\ndeletion records to copy: %d\ndeletion records copied: %d\n",
-		mode, n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[7])
+		"token families deleted: %d\nweb sessions found in the copy: %d\nweb sessions deleted: %d\ndeletion records to copy: %d\ndeletion records copied: %d\n",
+		mode, n[0], n[1], n[2], n[3], n[4], n[5], n[8], n[9], n[6], n[7])
 }
 
 const (
@@ -395,10 +397,10 @@ func TestQuietCopy(t *testing.T) {
 	empty := newWorld(t)
 	empty.moveOn()
 	empty.expect(arguments(nil), counts(dry, 0, 0, 0, 0, 0, 0, 0, 0)+
-		"warning: the copy has no account, token family or result; check that it is the restored copy, restored to "+
+		"warning: the copy has no account, sign-in or result; check that it is the restored copy, restored to "+
 		"-restored-to; -delete will need -copy-is-quiet\n"+noRecords)
 	code, stdout, stderr = empty.command(arguments(nil, "-delete"))
-	want = "redelete: refused, nothing was changed: the copy has no account, token family or result; check that it " +
+	want = "redelete: refused, nothing was changed: the copy has no account, sign-in or result; check that it " +
 		"is the restored copy, restored to -restored-to, then add -copy-is-quiet\ndeletion: copy: CopyIsQuiet\n"
 	if code != 1 || stdout != "" || stderr != want {
 		t.Error(code, stdout, stderr)
@@ -497,6 +499,22 @@ func TestUncountedFamiliesAreAChange(t *testing.T) {
 		return nil
 	}
 	w.expect(arguments(nil, "-delete"), counts(written, 1, 0, 0, 0, 1, 0, 0, 0)+noneThere)
+}
+
+// A website session in the copy is counted, and goes.
+func TestWebSessionsInTheCopy(t *testing.T) {
+	w := restored(t)
+	w.moveOn()
+	w.deleteCopy(w.gone)
+	hash := strings.Repeat("ab", 32)
+	w.copy.Marker(hash)
+	if _, err := w.copy.Owner.Query(t.Context(), `INSERT INTO trainer.web_sessions (hash, user_id, created_at, last_used_at)
+		SELECT CAST(:h AS text), id, created_at, created_at FROM trainer.users`, db.Args{"h": hash}); err != nil {
+		t.Fatal(err)
+	}
+	w.expect(arguments(nil), counts(dry, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0)+noneThere)
+	w.expect(arguments(nil, "-delete"), counts(written, 1, 0, 0, 0, 1, 1, 0, 0, 1, 1)+noneThere)
+	w.expect(arguments(nil), counts(dry, 1, 0, 0, 0, 0, 0, 0, 0)+noneThere)
 }
 
 func (w *world) deleteCopy(u pgstore.User) {

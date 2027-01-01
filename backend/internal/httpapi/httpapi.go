@@ -121,6 +121,10 @@ func New(log *slog.Logger, services Services) http.Handler {
 		progressPrefix + "{programmeId}/changes": {http.MethodPost: a.signedIn(a.seen(a.changeDays))},
 		progressPrefix + "{programmeId}/clear":   {http.MethodPost: a.signedIn(a.seen(a.clearDays))},
 	}
+	// The website's. Without its origin they don't exist, so they answer 404.
+	if services.Web.Origin != "" {
+		maps.Copy(a.routes, a.webRoutes())
+	}
 	return a
 }
 
@@ -195,6 +199,10 @@ func render(header http.Header, handle handlerFunc, r *http.Request) (status int
 		}
 	}()
 	res, err := handle(r)
+	if cookie, ok := res.body.(setCookie); ok && err == nil && res.status == http.StatusNoContent {
+		header.Set("Set-Cookie", string(cookie))
+		return res.status, nil, "", nil
+	}
 	switch {
 	case err != nil:
 		if caused, ok := errors.AsType[*causedError](err); ok {

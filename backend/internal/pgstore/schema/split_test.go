@@ -12,7 +12,7 @@ func TestSplitAndLoginNames(t *testing.T) {
 		t.Fatalf("split = %q", got)
 	}
 	m, err := migrations()
-	if err != nil || len(m) != 3 || len(m[0].statements) != 17 || len(m[1].statements) != 6 || len(m[2].statements) != 4 {
+	if err != nil || len(m) != 4 || len(m[0].statements) != 17 || len(m[1].statements) != 6 || len(m[2].statements) != 4 || len(m[3].statements) != 4 {
 		t.Fatalf("%d migrations, %v", len(m), err)
 	}
 	// Applied on a live database, so these files may never change.
@@ -24,7 +24,7 @@ func TestSplitAndLoginNames(t *testing.T) {
 			t.Errorf("schema file %d has changed", i+1)
 		}
 	}
-	for _, s := range slices.Concat(m[0].statements, m[1].statements, m[2].statements) {
+	for _, s := range slices.Concat(m[0].statements, m[1].statements, m[2].statements, m[3].statements) {
 		if strings.Contains(s, ";") || !strings.HasPrefix(s, "CREATE ") && !strings.HasPrefix(s, "ALTER TABLE ") {
 			t.Errorf("statement %q", s)
 		}

@@ -87,6 +87,7 @@ func handler(sweeper *deletion.Sweeper, log *slog.Logger) func(context.Context) 
 			slog.Int64("expiredNonces", r.Expired.Nonces),
 			slog.Int64("expiredRateCounters", r.Expired.RateCounters),
 			slog.Int64("expiredDeletionRecords", r.Expired.DeletionRecords),
+			slog.Int64("expiredWebSessions", r.Expired.WebSessions),
 			slog.Int("expiredBatches", r.ExpiredBatches),
 			slog.Int64("inactiveMs", r.InactiveTime.Milliseconds()),
 			slog.Int64("expiredMs", r.ExpiredTime.Milliseconds()),

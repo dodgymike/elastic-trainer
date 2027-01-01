@@ -95,19 +95,23 @@ func TestRestoreFailureOfEachCall(t *testing.T) {
 	}{
 		{"newest", false, "copy", RedeleteReport{}},
 		{"newest", true, "live", RedeleteReport{}},
-		{"countFamilies", false, "families", RedeleteReport{Wrote: true, Records: 5, Present: 4, Deleted: 4, FamiliesDeleted: 9,
+		{"countFamilies", false, "families", RedeleteReport{Wrote: true, WebSessionsFound: 2, WebSessionsDeleted: 2, Records: 5, Present: 4, Deleted: 4, FamiliesDeleted: 9,
 			RecordsMissing: 1, RecordsCopied: 1}},
-		{"deleteFamilies", false, "families", RedeleteReport{Wrote: true, Records: 5, Present: 4, Deleted: 4, FamiliesFound: 9,
+		{"deleteFamilies", false, "families", RedeleteReport{Wrote: true, WebSessionsFound: 2, WebSessionsDeleted: 2, Records: 5, Present: 4, Deleted: 4, FamiliesFound: 9,
 			RecordsMissing: 1, RecordsCopied: 1}},
-		{"list", true, "live", RedeleteReport{Wrote: true, FamiliesFound: 9, FamiliesDeleted: 9}},
-		{"getUser", false, "copy", RedeleteReport{Wrote: true, Records: 5, Failed: 5, FamiliesFound: 9, FamiliesDeleted: 9,
+		{"list", true, "live", RedeleteReport{Wrote: true, WebSessionsFound: 2, WebSessionsDeleted: 2, FamiliesFound: 9, FamiliesDeleted: 9}},
+		{"getUser", false, "copy", RedeleteReport{Wrote: true, WebSessionsFound: 2, WebSessionsDeleted: 2, Records: 5, Failed: 5, FamiliesFound: 9, FamiliesDeleted: 9,
 			RecordsMissing: 1, RecordsCopied: 1}},
-		{"deleteUser", false, "copy", RedeleteReport{Wrote: true, Records: 5, Present: 4, Failed: 4, FamiliesFound: 9, FamiliesDeleted: 9,
+		{"deleteUser", false, "copy", RedeleteReport{Wrote: true, WebSessionsFound: 2, WebSessionsDeleted: 2, Records: 5, Present: 4, Failed: 4, FamiliesFound: 9, FamiliesDeleted: 9,
 			RecordsMissing: 1, RecordsCopied: 1}},
-		{"countMissing", false, "records", RedeleteReport{Wrote: true, Records: 5, Present: 4, Deleted: 4, FamiliesFound: 9,
+		{"countMissing", false, "records", RedeleteReport{Wrote: true, WebSessionsFound: 2, WebSessionsDeleted: 2, Records: 5, Present: 4, Deleted: 4, FamiliesFound: 9,
 			FamiliesDeleted: 9, RecordsCopied: 1}},
-		{"import", false, "records", RedeleteReport{Wrote: true, Records: 5, Present: 4, Deleted: 4, FamiliesFound: 9,
+		{"import", false, "records", RedeleteReport{Wrote: true, WebSessionsFound: 2, WebSessionsDeleted: 2, Records: 5, Present: 4, Deleted: 4, FamiliesFound: 9,
 			FamiliesDeleted: 9, RecordsMissing: 1}},
+		{"countWebSessions", false, "web sessions", RedeleteReport{Wrote: true, WebSessionsDeleted: 2, Records: 5, Present: 4,
+			Deleted: 4, FamiliesFound: 9, FamiliesDeleted: 9, RecordsMissing: 1, RecordsCopied: 1}},
+		{"deleteWebSessions", false, "web sessions", RedeleteReport{Wrote: true, WebSessionsFound: 2, Records: 5, Present: 4,
+			Deleted: 4, FamiliesFound: 9, FamiliesDeleted: 9, RecordsMissing: 1, RecordsCopied: 1}},
 	} {
 		what := c.statement + " " + c.part
 		s, h := restoreScene(t)
@@ -148,7 +152,7 @@ func TestRestoreOneFailedAccountDoesNotStopTheRest(t *testing.T) {
 		return nil
 	}
 	r, err := s.run(t.Context(), small, apply)
-	want := RedeleteReport{Wrote: true, Records: 5, Present: 4, Deleted: 3, Failed: 1, FamiliesFound: 9, FamiliesDeleted: 9,
+	want := RedeleteReport{Wrote: true, WebSessionsFound: 2, WebSessionsDeleted: 2, Records: 5, Present: 4, Deleted: 3, Failed: 1, FamiliesFound: 9, FamiliesDeleted: 9,
 		RecordsMissing: 1, RecordsCopied: 1}
 	if err == nil || err.Error() != "deletion: copy: 42501 (request req-1)" || r != want {
 		t.Errorf("%+v, %v", r, err)
@@ -171,7 +175,7 @@ func TestRestoreEveryPartFails(t *testing.T) {
 	_, err := s.run(t.Context(), small, apply)
 	// Each part says its line once, though counting and writing both fail.
 	var want []string
-	for _, part := range []string{"families", "copy", "records"} {
+	for _, part := range []string{"families", "web sessions", "copy", "records"} {
 		want = append(want, "deletion: "+part+": 42501 (request req-1)")
 	}
 	// Each of the three pages of records adds only the first failure.
@@ -204,7 +208,7 @@ func TestRestoreRetriesBusyCalls(t *testing.T) {
 	unchanged(t, "busy", end, dump(t, s.copy))
 
 	// Replies lost after the work was done: not found counts as done, and the counts are "at least".
-	for _, statement := range []string{"deleteUser", "deleteFamilies", "import"} {
+	for _, statement := range []string{"deleteUser", "deleteFamilies", "deleteWebSessions", "import"} {
 		load(t, s.copy, start)
 		lost := false
 		s.liveSpy.before, s.copySpy.before = nil, nil
@@ -221,6 +225,8 @@ func TestRestoreRetriesBusyCalls(t *testing.T) {
 		switch statement {
 		case "deleteFamilies":
 			want.FamiliesDeleted -= 2
+		case "deleteWebSessions":
+			want.WebSessionsDeleted -= 2
 		case "import":
 			// The one record to copy is on the page that holds it; its reply may be any page's.
 			want.RecordsCopied = r.RecordsCopied
@@ -460,6 +466,9 @@ func TestImportDeletionRecords(t *testing.T) {
 		if _, err := x.DeleteFamilies(t.Context(), limit); !errors.Is(err, pgstore.ErrInvalid) {
 			t.Error(limit, err)
 		}
+		if _, err := x.DeleteWebSessions(t.Context(), limit); !errors.Is(err, pgstore.ErrInvalid) {
+			t.Error(limit, err)
+		}
 	}
 	if len(s.copySpy.sent) != 0 {
 		t.Error("a refused argument was sent", s.copySpy.kinds())
@@ -482,7 +491,8 @@ func TestExtraMalformedReplies(t *testing.T) {
 		_, a := x.CountFamilies(t.Context())
 		_, _, b := x.NewestActivity(t.Context())
 		_, c := x.Clock(t.Context())
-		for _, err := range []error{a, b, c} {
+		_, d := x.CountWebSessions(t.Context())
+		for _, err := range []error{a, b, c, d} {
 			var failed *db.Error
 			if !errors.As(err, &failed) || failed.Code != "MalformedReply" {
 				t.Errorf("%v: %v", rows, err)

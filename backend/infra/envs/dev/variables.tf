@@ -85,6 +85,13 @@ variable "db_name" {
   default = null
 }
 
+# The website's origin. Empty turns the website's routes off.
+variable "web_origin" {
+  type     = string
+  default  = ""
+  nullable = false
+}
+
 # CloudFront and AWS WAF in front of the API. The four steps are in ../../README.md, "Putting CloudFront in front".
 variable "edge_enabled" {
   type     = bool

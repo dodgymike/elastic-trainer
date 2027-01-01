@@ -2,12 +2,14 @@ package deletion
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -79,6 +81,18 @@ func family(t *testing.T, e *pgtest.Env, userID string, at time.Time, life time.
 	_, err := storeAt(e.App, at).CreateFamily(t.Context(), userID, id, at.Add(life))
 	must(t, err)
 	return id
+}
+
+var webCounter atomic.Int64
+
+// webSession signs the user in on the website at at.
+func webSession(t *testing.T, e *pgtest.Env, userID string, at time.Time) pgstore.WebSessionHash {
+	t.Helper()
+	key, _ := owner(t, e, `SELECT google_key FROM trainer.users WHERE id = CAST(:u AS text)`, db.Args{"u": userID})[0].Text(0)
+	hash := pgstore.WebSessionHash{1}
+	binary.BigEndian.PutUint64(hash[8:], uint64(webCounter.Add(1)))
+	must(t, storeAt(e.App, at).CreateWebSession(t.Context(), key, hash, nil))
+	return hash
 }
 
 // result uploads one result and counts one request.
@@ -206,6 +220,10 @@ func kind(sql string) string {
 		return "countFamilies"
 	case sql == sqlDeleteFamilies:
 		return "deleteFamilies"
+	case sql == sqlCountWebSessions:
+		return "countWebSessions"
+	case sql == sqlDeleteWebSessions:
+		return "deleteWebSessions"
 	case sql == sqlNewestActivity:
 		return "newest"
 	case sql == sqlLastSeen:

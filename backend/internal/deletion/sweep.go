@@ -283,8 +283,9 @@ func (s *Sweeper) expired(ctx context.Context, r *Report) error {
 		r.Expired.Nonces += n.Nonces
 		r.Expired.RateCounters += n.RateCounters
 		r.Expired.DeletionRecords += n.DeletionRecords
+		r.Expired.WebSessions += n.WebSessions
 		r.ExpiredBatches++
-		if max(n.Families, n.Nonces, n.RateCounters, n.DeletionRecords) < size {
+		if max(n.Families, n.Nonces, n.RateCounters, n.DeletionRecords, n.WebSessions) < size {
 			return nil
 		}
 	}

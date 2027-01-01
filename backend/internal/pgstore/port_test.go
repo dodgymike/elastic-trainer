@@ -554,6 +554,7 @@ func TestStoredAttributes(t *testing.T) {
 		"deletion_records":    "deleted_at expires_at user_id",
 		"inactive_deletions":  "count day",
 		"schema_migrations":   "applied_at checksum version",
+		"web_sessions":        "created_at hash last_used_at user_id",
 	}
 	if !maps.Equal(got, expected) {
 		t.Fatalf("columns = %v", got)
@@ -786,7 +787,7 @@ func TestPlannerKeepsNoKeys(t *testing.T) {
 	_, err := e.s.IncrementRate(e.ctx, x.u.ID)
 	want(t, err, nil)
 	analyze := func() {
-		for _, table := range []string{"users", "families", "results", "nonces", "deletion_records", "rate_counters", "inactive_deletions", "schema_migrations"} {
+		for _, table := range []string{"users", "families", "results", "nonces", "deletion_records", "rate_counters", "inactive_deletions", "web_sessions", "schema_migrations"} {
 			e.sql("ANALYZE trainer."+table, nil)
 		}
 	}

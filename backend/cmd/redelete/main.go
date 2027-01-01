@@ -30,10 +30,10 @@ const usage = `usage: redelete -live-cluster-arn ARN -live-secret-arn ARN -live-
 
 const help = usage + `
 
-Makes a restored copy ready for use. On the copy it deletes every token family, so that everyone is signed
-out and no revoked session comes back; deletes again the accounts that were deleted on the live side; and
-copies in the live side's other deletion records, keeping their dates. An account deleted again in the copy
-gets a new record, kept for 14 days from that run. -restored-to is the RFC 3339 time the copy
+Makes a restored copy ready for use. On the copy it deletes every token family and website session, so that
+everyone is signed out and no revoked session comes back; deletes again the accounts that were deleted on the
+live side; and copies in the live side's other deletion records, keeping their dates. An account deleted again
+in the copy gets a new record, kept for 14 days from that run. -restored-to is the RFC 3339 time the copy
 was restored to: it must be the time used for the restore itself, not typed from memory, as an older copy
 can hold accounts whose deletion records are already gone. Without -delete it only counts (a dry run).
 
@@ -48,7 +48,7 @@ What must be true first:
 
 It refuses, writing nothing, if this computer's clock and either database's differ by more than 1 hour.
 
-It also refuses if the copy has an account, token family or result more than 5 minutes later than
+It also refuses if the copy has an account, sign-in or result more than 5 minutes later than
 -restored-to, or an account last seen on a later day (counted from midnight UTC): live and copy may be
 swapped, or the copy is in use. If the live side has none of these that late either, the two cannot be told
 apart this way: check the arguments, then add -no-activity-since to -delete.
@@ -212,16 +212,20 @@ func (p program) run(ctx context.Context, args []string) int {
 		fmt.Fprintln(p.stdout, "dry run: nothing was changed")
 	case err != nil:
 		fmt.Fprintln(p.stdout, "delete run: the copy may have been changed")
-	// Families or records found but not counted as done, as after a lost reply, were still a change.
-	case r.Deleted == 0 && r.FamiliesFound == 0 && r.FamiliesDeleted == 0 && r.RecordsMissing == 0 && r.RecordsCopied == 0:
+	// Sign-ins or records found but not counted as done, as after a lost reply, were still a change.
+	case r.Deleted == 0 && r.FamiliesFound == 0 && r.FamiliesDeleted == 0 && r.WebSessionsFound == 0 &&
+		r.WebSessionsDeleted == 0 && r.RecordsMissing == 0 && r.RecordsCopied == 0:
 		fmt.Fprintln(p.stdout, "delete run: there was nothing to change")
 	default:
 		fmt.Fprintln(p.stdout, "delete run: the copy was written to")
 	}
 	fmt.Fprintf(p.stdout, "deletion records on the live side: %d\nof those, present in the copy: %d\n"+
 		"deleted from the copy: %d\nfailed: %d\ntoken families found in the copy: %d\n"+
-		"token families deleted: %d\ndeletion records to copy: %d\ndeletion records copied: %d\n",
-		r.Records, r.Present, r.Deleted, r.Failed, r.FamiliesFound, r.FamiliesDeleted, r.RecordsMissing, r.RecordsCopied)
+		"token families deleted: %d\n"+
+		"web sessions found in the copy: %d\nweb sessions deleted: %d\n"+
+		"deletion records to copy: %d\ndeletion records copied: %d\n",
+		r.Records, r.Present, r.Deleted, r.Failed, r.FamiliesFound, r.FamiliesDeleted,
+		r.WebSessionsFound, r.WebSessionsDeleted, r.RecordsMissing, r.RecordsCopied)
 	p.note(r)
 	if err != nil {
 		fmt.Fprintf(p.stderr, "redelete: not finished, counts are at least; run it again\n%v\n", err)
@@ -249,7 +253,7 @@ func (p program) run(ctx context.Context, args []string) int {
 // quiet says why the copy looks older than -restored-to, and what to check.
 func quiet(r deletion.RedeleteReport) string {
 	if r.CopyEmpty {
-		return "the copy has no account, token family or result; check that it is the restored copy, restored to -restored-to"
+		return "the copy has no account, sign-in or result; check that it is the restored copy, restored to -restored-to"
 	}
 	return gap(r) + "; check that the copy was restored to that time, as an older copy can hold accounts whose " +
 		"deletion records are already gone"

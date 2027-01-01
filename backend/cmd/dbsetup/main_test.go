@@ -132,7 +132,7 @@ func TestDefaultsAndTargets(t *testing.T) {
 	} {
 		f := &fake{reply: emptyDatabase}
 		o := start(f, nil, env, c.args...)
-		if o.status != 0 || o.stderr != "" || o.stdout != "migrated: 3 schema files applied, rights set\n" || f.begun != 1 || f.commits != 1 || f.rolled != 0 {
+		if o.status != 0 || o.stderr != "" || o.stdout != "migrated: 4 schema files applied, rights set\n" || f.begun != 1 || f.commits != 1 || f.rolled != 0 {
 			t.Fatalf("%+v, %d %d %d", o, f.begun, f.commits, f.rolled)
 		}
 		clean(t, o)

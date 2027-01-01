@@ -13,6 +13,7 @@ db_cluster_arn   = "REPLACE_WITH_DB_CLUSTER_ARN"
 # disable_execute_api_endpoint = false
 # custom_domain_enabled        = false
 # db_name                      = null
+# web_origin                   = "" # the website's origin, such as "https://trainer.elasticninja.com"
 
 # CloudFront in front of the API: change these one step at a time (see ../../README.md).
 # edge_enabled                 = false

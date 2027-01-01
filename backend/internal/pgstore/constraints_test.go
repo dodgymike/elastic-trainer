@@ -50,7 +50,8 @@ var rows = map[string][]column{
 	"deletion_records":   {{"user_id", "'" + strings.Repeat("a", 32) + "'"}, {"deleted_at", "to_timestamp(10)"}, {"expires_at", "to_timestamp(11)"}},
 	"rate_counters":      {{"user_id", "'" + markerUser + "'"}, {"minute", "1"}, {"count", "1"}},
 	"inactive_deletions": {{"day", "current_date"}, {"count", "1"}},
-	"schema_migrations":  {{"version", "4"}, {"checksum", "'x'"}, {"applied_at", "now()"}},
+	"web_sessions":       {{"hash", "'" + strings.Repeat("a", 64) + "'"}, {"user_id", "'" + markerUser + "'"}, {"created_at", "now()"}, {"last_used_at", "now()"}},
+	"schema_migrations":  {{"version", "999"}, {"checksum", "'x'"}, {"applied_at", "now()"}},
 }
 
 func insert(table string, change map[string]string) string {
@@ -154,6 +155,10 @@ func TestEveryConstraintRefuses(t *testing.T) {
 		{"deletion_records", "deletion_records_check", map[string]string{"expires_at": "to_timestamp(10)"}},
 		{"rate_counters", "rate_counters_count_check", map[string]string{"count": "0"}},
 		{"inactive_deletions", "inactive_deletions_count_check", map[string]string{"count": "0"}},
+		{"web_sessions", "web_sessions_hash_check", map[string]string{"hash": quote(strings.Repeat("A", 64))}},
+		{"web_sessions", "web_sessions_hash_check", map[string]string{"hash": quote(strings.Repeat("a", 63))}},
+		{"web_sessions", "web_sessions_check", map[string]string{"last_used_at": "now() - interval '1 second'"}},
+		{"web_sessions", "web_sessions_user_id_fkey", map[string]string{"user_id": quote(strings.Repeat("9", 32))}},
 		{"rate_counters", "rate_counters_user_id_fkey", map[string]string{"user_id": quote(strings.Repeat("9", 32))}},
 	} {
 		e := exec(insert(c.table, c.change))
@@ -163,7 +168,7 @@ func TestEveryConstraintRefuses(t *testing.T) {
 		covered[c.constraint] = true
 	}
 	// The primary keys not tried above.
-	for _, table := range []string{"families", "results", "progress_programmes", "progress_days", "nonces", "deletion_records", "rate_counters", "inactive_deletions", "schema_migrations"} {
+	for _, table := range []string{"families", "results", "progress_programmes", "progress_days", "nonces", "deletion_records", "rate_counters", "inactive_deletions", "web_sessions", "schema_migrations"} {
 		change := map[string]string(nil)
 		if table == "schema_migrations" {
 			change = map[string]string{"version": "1"}
@@ -215,7 +220,7 @@ func TestEveryConstraintRefuses(t *testing.T) {
 	}
 
 	// A deleted user takes every row with them.
-	for _, table := range []string{"families", "results", "progress_days", "rate_counters"} {
+	for _, table := range []string{"families", "results", "progress_days", "rate_counters", "web_sessions"} {
 		_, err := conn.Exec(ctx, insert(table, nil))
 		want(t, err, nil)
 	}
@@ -224,7 +229,7 @@ func TestEveryConstraintRefuses(t *testing.T) {
 	var left int
 	want(t, conn.QueryRow(ctx, `SELECT (SELECT count(*) FROM trainer.families) + (SELECT count(*) FROM trainer.results)
 		+ (SELECT count(*) FROM trainer.progress_programmes) + (SELECT count(*) FROM trainer.progress_days)
-		+ (SELECT count(*) FROM trainer.rate_counters)`).Scan(&left), nil)
+		+ (SELECT count(*) FROM trainer.rate_counters) + (SELECT count(*) FROM trainer.web_sessions)`).Scan(&left), nil)
 	if left != 0 {
 		t.Errorf("%d rows did not cascade", left)
 	}

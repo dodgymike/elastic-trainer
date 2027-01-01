@@ -129,7 +129,7 @@ func TestVerifyReportsDrift(t *testing.T) {
 		{"grant option on the schema", []string{"GRANT USAGE ON SCHEMA trainer TO APP WITH GRANT OPTION"}, []string{checkPassOn}, false},
 		{"grant option on the database", []string{"GRANT CONNECT ON DATABASE DB TO APP WITH GRANT OPTION"}, []string{checkPassOn}, false},
 		{"changed checksum", []string{"UPDATE trainer.schema_migrations SET checksum = 'changed'"}, []string{checkVersion}, false},
-		{"newer version", []string{"INSERT INTO trainer.schema_migrations (version, checksum) VALUES (4, 'x')"}, []string{checkVersion}, false},
+		{"newer version", []string{"INSERT INTO trainer.schema_migrations (version, checksum) VALUES (999, 'x')"}, []string{checkVersion}, false},
 		{"no version recorded", []string{"DELETE FROM trainer.schema_migrations"}, []string{checkVersion}, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -220,7 +220,7 @@ func TestMigrateRefuses(t *testing.T) {
 	run(t, env.Owner, "GRANT UPDATE ON trainer.results TO "+env.AppLogin,
 		"UPDATE trainer.schema_migrations SET checksum = 'changed'")
 	refused(env.AppLogin, schema.ErrChanged)
-	run(t, env.Owner, "INSERT INTO trainer.schema_migrations (version, checksum) VALUES (4, 'x')")
+	run(t, env.Owner, "INSERT INTO trainer.schema_migrations (version, checksum) VALUES (999, 'x')")
 	refused(env.AppLogin, schema.ErrNewer)
 	if got, _ := failed(t, env, env.AppLogin); !slices.Equal(got, []string{checkVersion, checkRights}) {
 		t.Fatalf("not ok: %q", got)
@@ -396,7 +396,7 @@ func TestMigrateAndVerifyFixTheSearchPath(t *testing.T) {
 		`CREATE OPERATOR public.= (LEFTARG = name, RIGHTARG = text, FUNCTION = public.no)`,
 		`CREATE OPERATOR public.= (LEFTARG = name, RIGHTARG = name, FUNCTION = public.no)`)
 	owner := &inTransactions{DB: env.Owner}
-	if n, err := schema.Migrate(t.Context(), owner, env.AppLogin); err != nil || n != 3 {
+	if n, err := schema.Migrate(t.Context(), owner, env.AppLogin); err != nil || n != 4 {
 		t.Fatalf("Migrate = %d, %v", n, err)
 	}
 	checks, err := schema.Verify(t.Context(), owner, env.AppLogin)

@@ -130,7 +130,7 @@ func TestThroughTheDataAPIDriver(t *testing.T) {
 		real.Now = time.Now // the database's clock is really read here
 		r, err := real.Redelete(t.Context(), side(live, now), side(copied, now), o)
 		must(t, err)
-		if r.Records != 5 || r.Present != 4 || r.RecordsMissing != 1 || r.FamiliesFound != 9 {
+		if r.Records != 5 || r.Present != 4 || r.RecordsMissing != 1 || r.FamiliesFound != 9 || r.WebSessionsFound != 2 {
 			t.Errorf("%+v", r)
 		}
 	}
@@ -154,7 +154,7 @@ func TestThroughTheDataAPIDriver(t *testing.T) {
 	_, err := sweeper.Run(t.Context())
 	must(t, err)
 	for _, k := range []string{"now", "countInactive", "listInactive", "deleteInactive", "deleteExpired", "list", "newest", "lastSeen",
-		"countFamilies", "deleteFamilies", "getUser", "deleteUser", "countMissing", "import"} {
+		"countFamilies", "deleteFamilies", "countWebSessions", "deleteWebSessions", "getUser", "deleteUser", "countMissing", "import"} {
 		if !seen[k] {
 			t.Error("not run:", k)
 		}
@@ -297,7 +297,7 @@ func TestSQLFunctionsAreQualified(t *testing.T) {
 		}
 	}
 	all := statements(t)
-	if len(all) != 8 {
+	if len(all) != 10 {
 		t.Fatalf("found %d statements: change this count with the statements", len(all))
 	}
 	for where, sql := range all {
@@ -328,6 +328,7 @@ func TestPlantedFunctionsHaveNoEffect(t *testing.T) {
 	e := pgtest.New(t)
 	u := userSeen(t, e, point)
 	family(t, e, u.ID, point, time.Hour)
+	webSession(t, e, u.ID, point)
 	name, _ := owner(t, e, "SELECT CAST(current_database() AS text)", nil)[0].Text(0)
 	for _, sql := range append([]string{"ALTER DATABASE " + name + " SET search_path = public, pg_catalog"}, planted...) {
 		_, err := e.Admin.Query(t.Context(), sql, nil)
@@ -362,6 +363,7 @@ func TestPlantedFunctionsHaveNoEffect(t *testing.T) {
 		{"missing", func() (int64, error) { return x.CountMissingRecords(t.Context(), gone) }},
 		{"imported", func() (int64, error) { return x.ImportDeletionRecords(t.Context(), gone) }},
 		{"families", func() (int64, error) { return x.CountFamilies(t.Context()) }},
+		{"web sessions", func() (int64, error) { return x.CountWebSessions(t.Context()) }},
 		{"candidates", func() (int64, error) {
 			return x.number(t.Context(), sqlCountInactive, db.Args{"before": "2031-01-01"})
 		}},
@@ -376,11 +378,14 @@ func TestPlantedFunctionsHaveNoEffect(t *testing.T) {
 	if n, err := x.DeleteFamilies(t.Context(), 10); n != 1 || err != nil {
 		t.Error("deleted", n, err)
 	}
+	if n, err := x.DeleteWebSessions(t.Context(), 10); n != 1 || err != nil {
+		t.Error("deleted web sessions", n, err)
+	}
 }
 
 func TestSQLRules(t *testing.T) {
 	all := statements(t)
-	if len(all) != 8 {
+	if len(all) != 10 {
 		t.Fatalf("found %d statements: change this count with the statements", len(all))
 	}
 	for where, sql := range all {
