@@ -1112,7 +1112,7 @@ Numbered, dated, append-only.
       change the server already holds (a gap the kept floors of ET-98 narrow, below).
     - Delete all re-sends clears: see the ET-96 retention bullet above.
     - Floors are dropped at sign-out in ET-97 builds (`dropAccount`). Kept across sign-out from ET-98: see the next bullet.
-  - Kept floors (ET-98, 2027-01-01). Owner decision: keep the floors through sign-out. Without them, after sign-out
+  - Kept floors (ET-98, 2027-01-01). Owner decision: keep the floors through sign-out. Owner confirmed 2027-01-01 (given directly in the Android session) the three kept times per account and plan, the 30 days counted from the latest sign-out, and the README line for what the phone keeps after sign-out (added with ET-80). Without them, after sign-out
     and back in, a Delete all or backfill could be stamped below a change the server holds, and days stayed on the
     server and website.
     - Supersedes the sign-out parts of the ET-93 "Per-account fields go at sign-out" and ET-96 "Retention" bullets
