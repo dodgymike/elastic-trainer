@@ -62,6 +62,9 @@ func (h lambdaHandler) Invoke(ctx context.Context, payload []byte) ([]byte, erro
 	return json.Marshal(res)
 }
 
+// sentCookie is overwritten by API Gateway in every request with cookies. Without cookies, it may be the caller's own.
+const sentCookie = "X-Sent-Cookie"
+
 // toRequest builds the request by hand: the parsing constructors fail with errors quoting client data.
 func toRequest(ctx context.Context, event events.APIGatewayV2HTTPRequest) *http.Request {
 	path, err := url.PathUnescape(event.RawPath)
@@ -72,9 +75,13 @@ func toRequest(ctx context.Context, event events.APIGatewayV2HTTPRequest) *http.
 	for name, value := range event.Headers {
 		header.Add(name, value)
 	}
-	// API Gateway lists the request's cookies apart from its headers. A repeated one stays repeated.
-	if len(event.Cookies) > 0 {
-		header.Set("Cookie", strings.Join(event.Cookies, "; "))
+	// API Gateway tidies up the names in event.Cookies, which can turn another cookie into ours. So they show only that
+	// there are cookies, and the header that infra/modules/service/api.tf copies has them as sent.
+	sent := header.Values(sentCookie)
+	header.Del(sentCookie)
+	header.Del("Cookie")
+	if len(event.Cookies) > 0 && len(sent) == 1 {
+		header.Set("Cookie", sent[0])
 	}
 	body, length := requestBody(event)
 	r := &http.Request{

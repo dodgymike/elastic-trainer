@@ -412,6 +412,7 @@ run "defaults" {
   assert {
     condition = (
       aws_apigatewayv2_integration.api.payload_format_version == "2.0" &&
+      aws_apigatewayv2_integration.api.request_parameters == tomap({ "overwrite:header.x-sent-cookie" = "$request.header.cookie" }) &&
       aws_apigatewayv2_stage.default.name == "$default" && aws_apigatewayv2_stage.default.auto_deploy == true
     )
     error_message = "Payload format or stage is wrong."

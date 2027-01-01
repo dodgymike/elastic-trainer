@@ -130,6 +130,8 @@ The website's sign-in, from contract section 5b. The code is in `internal/httpap
   times, and after that replies 503. Every sign-in changes the row, so they take turns.
 - The routes exist only if `WEB_ORIGIN` is set; otherwise they answer 404. `POST` and `DELETE` check `Origin`, then
   `Content-Type`, before anything else. Two session cookies in one request are refused with a 401.
+- API Gateway tidies up cookie names in its event, so it also copies the `Cookie` header as sent into `X-Sent-Cookie`,
+  overwriting a caller's own, and `cmd/api` reads cookies only from there.
 - Web routes read only the cookie and the other routes only the bearer token. A deleted account gets a plain 401.
 - Reads count towards the same limit per user as the app's requests. Signing out doesn't, and it also works without a
   live session, like the app's logout. Only signing in counts as using the account.
