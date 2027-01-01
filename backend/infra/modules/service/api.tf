@@ -23,6 +23,11 @@ resource "aws_apigatewayv2_integration" "api" {
   payload_format_version = "2.0"
   # The maximum. AWS says a resume takes about 15 s, longer after a long pause; the code answers 503 before this.
   timeout_milliseconds = 30000
+
+  # The Cookie header as it was sent: the event's own list has the cookies' names tidied up. cmd/api reads only this.
+  request_parameters = {
+    "overwrite:header.x-sent-cookie" = "$request.header.cookie"
+  }
 }
 
 resource "aws_apigatewayv2_route" "default" {

@@ -341,17 +341,33 @@ func TestAdapterNoContent(t *testing.T) {
 	}
 }
 
-// API Gateway moves the request's cookies out of its headers, and takes the reply's in a list of their own.
+// The cookies are read as the browser sent them, and not from API Gateway's list, whose names are tidied up. The reply's
+// go in a list of their own.
 func TestAdapterCookies(t *testing.T) {
 	const set = "__Host-a=b; HttpOnly; Secure; SameSite=Strict; Path=/"
-	e := event(t)
-	e.Cookies = []string{"__Host-et_web=one", "b=2", "__Host-et_web=two"}
-	r, _, _ := capture(t, e)
-	if got := r.Header.Values("Cookie"); !slices.Equal(got, []string{"__Host-et_web=one; b=2; __Host-et_web=two"}) {
-		t.Errorf("request cookies %q", got)
-	}
-	if r, _, _ := capture(t, event(t)); r.Header.Values("Cookie") != nil {
-		t.Errorf("cookies from nowhere: %q", r.Header.Values("Cookie"))
+	sent := "\u2000__Host-et_web=one; b=2; __Host-et_web=two"
+	listed := []string{"__Host-et_web=one", "b=2", "__Host-et_web=two"}
+	for name, c := range map[string]struct {
+		listed  []string
+		headers map[string]string
+		want    []string
+	}{
+		"as sent":              {listed, map[string]string{"x-sent-cookie": sent}, []string{sent}},
+		"not copied":           {listed, nil, nil},
+		"copied twice":         {listed, map[string]string{"x-sent-cookie": sent, "X-Sent-Cookie": sent}, nil},
+		"the caller's own":     {nil, map[string]string{"x-sent-cookie": sent}, nil},
+		"an unexpected header": {nil, map[string]string{"cookie": sent}, nil},
+		"none":                 {nil, nil, nil},
+	} {
+		e := event(t)
+		e.Cookies, e.Headers = c.listed, c.headers
+		r, _, _ := capture(t, e)
+		if got := r.Header.Values("Cookie"); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+		if got := r.Header.Values("X-Sent-Cookie"); got != nil {
+			t.Errorf("%s: the copy is left: %q", name, got)
+		}
 	}
 	res := invoke(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Set-Cookie", set)
