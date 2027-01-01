@@ -26,6 +26,7 @@ export const PAIRS: Pair[] = [
   t("done/surface-high (graphics)", "done", "surface-high", 3),
   t("accent/track (graphics)", "accent", "track", 3),
   ...[1, 2, 3, 4].map((w) => t(`week-${w}/surface`, `week-${w}`, "surface", 3)),
+  // Stats chart marks rely on accent-fill/surface and rest/surface (4.5 above) and axes on outline/surface (graphics).
   // Trail map: markers and lines on the mountain, ticks on done markers, the rider inside its white outline.
   ...[1, 2, 3, 4].flatMap((w) => [
     t(`week-${w}/map-snow (trail)`, `week-${w}`, "map-snow", 3),

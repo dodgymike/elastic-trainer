@@ -205,3 +205,87 @@ a:focus-visible, button:focus-visible { outline: 3px solid var(--color-rest); ou
   .card.history { padding: 16px; }
   .seg-btn { padding: 0 14px; }
 }
+
+/* Stats and exercise detail (Stats.tsx, ExerciseDetail.tsx, BarChart.tsx, Sparkline.tsx). Plots scale with their viewBox;
+   axis text is HTML in rem so it follows text zoom. */
+.text-link { color: var(--color-accent-fill); font-weight: 600; }
+.text-link:focus-visible { outline: 3px solid var(--color-rest); outline-offset: 2px; }
+.stats > .card > h3 { font-size: var(--fs-title); }
+.stats-sub { margin: 24px 0 8px; font-family: var(--font-condensed); font-weight: 700; font-size: var(--fs-label); color: var(--color-text); }
+.stats-note { margin-bottom: 8px; font-size: 1rem; }
+/* Stats tiles stack when large text leaves no room for three across (the Progress tiles keep their own rules). */
+.tiles.stats-tiles { grid-template-columns: repeat(auto-fit, minmax(min(100%, 5.25rem), 1fr)); }
+.back { margin-bottom: 12px; }
+.back-link { display: inline-flex; align-items: center; gap: 4px; min-height: var(--tap); }
+.exercise-link { display: flex; flex-direction: column; justify-content: center; gap: 4px; min-height: var(--tap); padding-block: 8px; }
+.exercise-activity + .exercise-activity { margin-top: 24px; }
+.chart-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; margin-top: 16px; }
+@media (min-width: 720px) {
+  .chart-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.chart { margin: 0; min-width: 0; }
+.chart-wide { margin-bottom: 16px; }
+.chart-caption { color: var(--color-text); font-weight: 600; font-size: 1rem; margin-bottom: 4px; }
+/* Unit above, tick numbers left of the plot, date labels and axis title below; end padding leaves room for the last date. */
+.chart-plot { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 8px; padding-inline-end: 1.25rem; }
+.chart-wide .chart-plot { max-width: 48rem; }
+.chart-unit, .chart-y, .chart-x, .chart-x-title { color: var(--color-text-muted); font-size: 0.875rem; }
+.chart-unit { grid-column: 1 / -1; margin-bottom: 1rem; font-weight: 600; }
+.chart-y {
+  grid-column: 1; display: flex; flex-direction: column-reverse; justify-content: space-between;
+  margin-block: -0.75em; line-height: 1.5em; text-align: right; font-variant-numeric: tabular-nums;
+}
+.chart-svg { grid-column: 2; display: block; width: 100%; height: auto; overflow: visible; }
+/* The plot is at least 1.75rem per tick gap (a label is 1.3125rem), so the labels never outgrow it and stay on their lines. */
+.chart-ticks-2 .chart-svg { min-height: 1.75rem; }
+.chart-ticks-3 .chart-svg { min-height: 3.5rem; }
+.chart-ticks-4 .chart-svg { min-height: 5.25rem; }
+.chart-ticks-5 .chart-svg { min-height: 7rem; }
+.chart-ticks-6 .chart-svg { min-height: 8.75rem; }
+.chart-svg line, .chart-svg polyline { vector-effect: non-scaling-stroke; }
+.chart-x { grid-column: 2; margin-top: 4px; line-height: 1.5; white-space: nowrap; container-type: inline-size; }
+.chart-x-bars { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+.chart-x-bars > span { display: flex; justify-content: center; }
+.chart-x-trend { display: flex; justify-content: space-between; gap: 8px; }
+.chart-x-single { justify-content: center; }
+/* Narrow plots (large text or small screens): drop the middle dates, then the oldest, so labels never overlap. */
+@container (max-width: 17em) { .chart-x-bars .chart-x-mid { visibility: hidden; } }
+@container (max-width: 7em) { .chart-x-bars .chart-x-first { visibility: hidden; } }
+@container (max-width: 13em) { .chart-x-trend .chart-x-mid { display: none; } }
+@container (max-width: 8em) { .chart-x-trend .chart-x-first { display: none; } }
+.chart-x-trend:not(.chart-x-single) .chart-x-last { margin-inline-start: auto; }
+.chart-x-title { grid-column: 2; text-align: center; }
+.chart-grid { stroke: var(--color-track); stroke-width: 1; }
+.chart-axis { stroke: var(--color-outline); stroke-width: 1.5; }
+/* Training marks in the accent fill, after-run marks in the rest blue; the section headings carry the meaning. */
+.chart-training { --chart-mark: var(--color-accent-fill); }
+.chart-after-run { --chart-mark: var(--color-rest); }
+.chart-bar { fill: var(--chart-mark); }
+.chart-line { fill: none; stroke: var(--chart-mark); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.chart-dot { fill: var(--chart-mark); }
+.chart-point { stroke: var(--chart-mark); stroke-width: 8; stroke-linecap: round; }
+/* Decoration in px, so it does not widen the table as text grows. */
+.sparkline { display: block; width: 96px; height: auto; }
+.data-table .cell-sub { display: block; color: var(--color-text-muted); font-size: 1rem; font-weight: 400; }
+/* A cell that only holds visually hidden words (the trend), so it takes no room. */
+.data-table .sr-cell { width: 0; padding: 0; border-bottom: 0; }
+.chart-note { margin: 4px 0 0; color: var(--color-text-muted); font-size: 1rem; }
+.data-table { width: 100%; border-collapse: collapse; font-size: 1rem; }
+.data-table th, .data-table td { padding: 8px 6px; text-align: left; vertical-align: middle; border-bottom: 1px solid var(--color-track); }
+.data-table thead th { color: var(--color-text-muted); font-weight: 600; }
+.data-table tbody th { color: var(--color-text); font-weight: 600; }
+/* Very large text on a phone (card under 10rem wide): headings and names may break inside words rather than the table
+   scrolling sideways; value cells keep their words whole (no-break spaces inside values), session dates wrap at spaces. */
+.stats .card, .exercise-detail { container-type: inline-size; }
+@container (max-width: 10rem) {
+  .data-table th { overflow-wrap: anywhere; hyphens: auto; }
+  .data-table tbody th.num { overflow-wrap: normal; }
+}
+.data-table td { color: var(--color-text); }
+.data-table .num { text-align: right; }
+.data-table tbody th.num { text-align: left; }
+@media (max-width: 719px) {
+  .data-table th, .data-table td { padding: 8px 4px; }
+  .data-table .sr-cell { padding: 0; }
+  .sparkline { width: 72px; }
+}
