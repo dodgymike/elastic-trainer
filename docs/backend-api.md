@@ -252,9 +252,9 @@ stamped with the phone time it noticed the change.
   app then drops only that programme's pending changes and clears, keeps its last-sent record, logs a code and carries
   on with results and its other programmes.
 - A clear is never refused with `too_many_programmes` and always gets 204. The server keeps its clear time so an older
-  change arriving later stays ignored. The server keeps the clear times of at most 50 programmes without days: today a
-  further clear is still 204 but its time isn't kept; from the next server release the oldest such clear time goes
-  instead. Agreed with the backend session 2026-12-28 and 2027-01-01 (bus 4882).
+  change arriving later stays ignored. The server keeps the clear times of at most 50 programmes without days. Past that, a
+  clear is still 204 and its own time is kept; the oldest of the others is forgotten. Live on dev from backend
+  ee7f161. Agreed with the backend session 2026-12-28 and 2027-01-01 (bus 4882, 4903).
 - 400 `invalid_request` covers a repeated day, 0 or more than 400 changes, any bad value and a bad programme id.
   400 `in_future` applies only when nothing else is wrong. Malformed JSON and unknown or repeated fields keep the
   upload codes (section 4).
