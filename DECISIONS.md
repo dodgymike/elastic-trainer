@@ -1086,6 +1086,37 @@ Numbered, dated, append-only.
     account removal. A later Delete all therefore also sends a clear for each programme cleared before (harmless;
     it carries the floor). Request bodies are unchanged; new fields are local only; old files still load (fields
     default null).
+  - Floor hardening (ET-97, 2027-01-01). Phone side only; request bodies and the server are unchanged.
+    - In-flight stamp kept apart: a clear queued while a changes batch is in flight keeps that batch's stamp in
+      `PendingClear.sendingFloorMs`, apart from `unansweredFloorMs`. Only that batch's answer or refusal removes it;
+      older unanswered stamps stay. Clears saved by an ET-96 build keep the merged stamp in `unansweredFloorMs` after
+      upgrade: it errs high, is still capped and cannot wedge a clear.
+    - Cap: unanswered floors are capped at server time + 24 h - 1 s (`CAP_ROOM_MS`), not + 24 h. The 1 s leaves room
+      for changes moved to S + 1 and stepped after it to stay within "more than 24 h ahead", the only stamps the
+      server refuses. An accepted clear caps the earlier unanswered stamps it settles the same way; its own accepted
+      stamp is never capped.
+    - Pending changes at or before an accepted clear are stamped strictly after max(the clear, the newest answered
+      stamp, the in-flight and unanswered stamps capped as above), 1 ms apart in queue order, so a day changed again
+      never reuses a stamp it was sent with (server ties go to not done). While a clear still waits they stay at
+      floor + 1, so a re-stamp can lower them.
+    - Server time: the app keeps a reference, a server `Date` plus the phone time it was read (`serverSeenMs`,
+      `serverSeenAtMs`; phone-level, no account link). A plausible Date is used for the run, clamped to at most
+      reference + phone time since + 5 min (`boundedServerMs`). A Date more than 5 min below the expected time is used as is for the run, so an
+      `in_future` refusal always resolves, but it is not saved. The reference is replaced (`newServerReference`) only
+      by a Date within 5 min of the expected one, or when there is none, it is over 24 h of phone time old, or the
+      phone clock moved back. Why: one stale or bogus Date could otherwise loosen (high) or shrink (low) the caps for
+      a day. Trade-off (review N1): a wrong reference taken with no bound (none saved, over 24 h of phone time old,
+      or the phone clock moved back; e.g. a Date far ahead but plausible) can hold for up to 24 h. Runs still use correct lower Dates, but saved-state caps stay loose until it ages out. A high one fails
+      toward `in_future` refusals and re-stamps, not lost data. A low one (e.g. a stale but plausible Date with none
+      saved) clamps correct higher Dates down and tightens the caps for up to 24 h, so a Delete all may stay below a
+      change the server already holds (as after sign-out, below).
+    - Delete all re-sends clears: see the ET-96 retention bullet above.
+    - Floors are kept only while signed in (`dropAccount` at sign-out). For now (ET-97): not kept across sign-out.
+      Keeping them would leave an account id plus programme ids and times on the phone after sign-out and need a 30-day
+      purge tied to the signed-out outbox. Privacy-reviewer does not object to a bounded kept floor (one max stamp
+      per account + server programme id, in `noBackupFilesDir`, removed on account delete or `account_gone` and at
+      most 30 days after sign-out). Owner to decide whether to keep a bounded floor (follow-up). The gap is stated in the contract
+      (5a).
 
 - **D47 (2026-12-28) The website scaffold (`web/`).**
   - Carries out D45's website: the scaffold only. The site is built to static files; hosting is owned by the backend session (D45).

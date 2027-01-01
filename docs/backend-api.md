@@ -187,8 +187,10 @@ stamped with the phone time it noticed the change.
 - Example: `docs/examples/progress-changes.json`.
 - Each day is stamped with the time this phone first noticed it done or not done. The sign-in or agreement time is
   used only for days with no stored time, so an old phone cannot bring back days cleared on another phone.
-  Exception (phone side, ET-96): a pending change stamped at or before a waiting clear's floor, or after an accepted
-  clear's stamp, is sent as that value + 1. When a re-stamp lowers a clear to S, changes the old floor had lifted come
+  Exception (phone side, ET-96, ET-97): a pending change stamped at or before a waiting clear's floor is sent as that
+  value + 1. After an accepted clear, changes at or before it are stamped after the newest of the clear, the answered
+  stamps and the capped unanswered ones, 1 ms apart in queue order, so a day changed again never reuses a stamp it
+  was sent with. When a re-stamp lowers a clear to S, changes the old floor had lifted come
   down to S + 1; later ones keep their stamps.
 - Backfill: at the account's first agreement and at every agreed sign-in, the app sends `done: true` for each day
   already done and `done: false` for each day it saw become not done, each stamped as above (the agreement or
@@ -207,8 +209,24 @@ stamped with the phone time it noticed the change.
   out (owner decision 2026-12-28) or the app gives up on it (below). Clears go before changes.
 - The app stamps a Delete all clear max(phone now, floor) on the first try. The floor is the newest change or clear
   stamp this phone has sent for that programme, including sent with no answer (a lost reply may hide a stored change).
-  Stamps the server answered 2xx are never capped; unanswered ones are capped at best known server time + 24 h. An
-  accepted clear's stamp floors the next clear. Request bodies are unchanged.
+  Stamps the server answered 2xx are never capped; unanswered ones are capped at best known server time + 24 h - 1 s
+  (the server refuses only stamps more than 24 h ahead; the 1 s leaves room for changes moved to S + 1 and stepped
+  after it). An accepted clear's stamp floors the next clear, and the earlier unanswered stamps it settles are capped
+  the same way; its own stamp never is. A clear queued while a changes batch is in flight keeps that batch's stamp
+  apart, and only that batch's answer or refusal removes it. Request bodies are unchanged.
+- Best known server time: the app keeps one reference, a server `Date` and the phone time it was read. A plausible
+  `Date` is used for that run, at most the reference + phone time since + 5 min; a `Date` more than 5 min below the expected
+  time is used as is for the run but not saved. The reference is replaced only by a `Date` within 5 min of the expected time, or when there is
+  none, it is over 24 h of phone time old, or the phone clock moved back. A wrong reference taken with no bound (none
+  saved, over 24 h of phone time old, or the phone clock moved back) can keep the caps loose for up to 24 h. A high one fails toward `in_future` refusals and
+  re-stamps, not lost data. A low one (e.g. a stale but plausible `Date` with none saved) clamps correct higher
+  `Date`s down and tightens the caps for up to 24 h, so a Delete all may stay below a change the server already holds
+  (as after sign-out, below).
+- After signing out and back in, a backfill or a Delete all from this phone can be stamped below a change the server
+  already holds for that programme (one sent while a phone's clock, this one included, was fast; at most about 24 h
+  ahead). The server keeps that newer change, so the day can stay done or not done on the server, and on the website,
+  after Delete all. It stays until a later change or Delete all from a phone stamped after it, or until the online
+  account is deleted. The floors are kept only while signed in.
 - If the server refuses a clear with 400 (usually a phone clock over a day fast), the app re-stamps it using the server
   `Date` (never below that floor) and retries with backoff: at once
   for a new reason, otherwise held 1 h, doubling, up to 24 h. That programme's pending changes go after the clear; any

@@ -137,10 +137,10 @@ class DaysDoneClearFloorTest {
         assertEquals(listOf(s), stamps("clear"))
         assertEquals(listOf(s + 1), stamps("changes"))
         sent.clear()
-        queue(2, 5) // after the clear was accepted: the new day is stamped t0 by the clock
-        assertEquals(listOf(PendingDay(5, true, s + 1)), rec()!!.pending)
+        queue(2, 5) // after the clear was accepted: stamped t0 by the clock, it goes after day 2's s + 1 (ET-97)
+        assertEquals(listOf(PendingDay(5, true, s + 2)), rec()!!.pending)
         run()
-        assertEquals(listOf(s + 1), stamps("changes"))
+        assertEquals(listOf(s + 2), stamps("changes"))
     }
 
     @Test fun aClearAtLongMaxDoesNotOverflowItsPendingChanges() {
@@ -202,6 +202,8 @@ class DaysDoneClearFloorTest {
     // ---- h. unanswered floors are capped at server time + 24 h; answered ones never
 
     private val day = 24 * hour
+    /** The unanswered cap: server time + 24 h - 1 s (ET-97). */
+    private val capped = day - 1000
     private fun err(code: String, dateMs: Long? = null) = UploadHttpReply(400, """{"error":"$code"}""", null, dateMs)
 
     /** A batch stamped [aheadMs] after t0 goes out and gets no reply; the clock is then corrected to t0. */
@@ -219,9 +221,9 @@ class DaysDoneClearFloorTest {
         lostBatchThenCorrected(100 * hour)
         assertEquals(t0 + 100 * hour, rec()!!.sendingMs)
         clearAll(); sent.clear()
-        assertEquals(t0 + day, rec()!!.clears.single().clearedAtEpochMs) // not t0 + 100 h
+        assertEquals(t0 + capped, rec()!!.clears.single().clearedAtEpochMs) // not t0 + 100 h
         assertEquals(DaysDoneStop.Drained, run().stop)
-        assertEquals(listOf(t0 + day), stamps("clear"))
+        assertEquals(listOf(t0 + capped), stamps("clear"))
         assertEquals(emptyList<PendingClear>(), rec()?.clears.orEmpty())
     }
 
@@ -232,7 +234,7 @@ class DaysDoneClearFloorTest {
         val server = t0 - 2 * hour // the phone is 2 h fast: the clear at t0 + 24 h is over the server's limit
         replies += err(DaysDone.CLOCK_CODE, server)
         assertEquals(DaysDoneStop.Drained, run().stop)
-        assertEquals(listOf(t0 + day, server + day), stamps("clear")) // re-stamped to the server's limit, then accepted
+        assertEquals(listOf(t0 + capped, server + capped), stamps("clear")) // re-stamped to the server's limit, then accepted
         assertEquals(emptyList<PendingClear>(), rec()?.clears.orEmpty()) // not held forever
         assertEquals(1, stamps("changes").size) // the held change went after the clear
         assertTrue(stamps("changes").all { it <= server + day + 1 })
@@ -244,8 +246,8 @@ class DaysDoneClearFloorTest {
         s = DaysDone.clearAll(s, "u1", mapOf("p28" to "p28"), t0)
         s = DaysDone.restampClear(s, "u1", "p28", "p28", DaysDone.CLOCK_CODE, server)
         val c = s.records.single().clears.single()
-        assertEquals(server + day, c.clearedAtEpochMs)
-        assertTrue(c.unansweredFloorMs!! <= server + day)
+        assertEquals(server + capped, c.clearedAtEpochMs)
+        assertTrue(c.sendingFloorMs!! <= server + capped)
     }
 
     @Test fun aRestampLowersPendingChangesLiftedByTheOldFloorButKeepsGenuinelyLaterOnes() {
@@ -253,7 +255,7 @@ class DaysDoneClearFloorTest {
         var s = DaysDoneState(records = listOf(DaysDoneRecord("u1", "p28", sendingMs = t0 + 100 * hour)))
         s = DaysDone.clearAll(s, "u1", mapOf("p28" to "p28"), t0)
         s = DaysDone.noticed(s, "u1", "p28", setOf(2), t0) // lifted to the old floor + 1
-        assertEquals(listOf(PendingDay(2, true, t0 + day + 1)), s.records.single().pending)
+        assertEquals(listOf(PendingDay(2, true, t0 + capped + 1)), s.records.single().pending)
         val r = DaysDone.restampClear(s, "u1", "p28", "p28", DaysDone.CLOCK_CODE, server).records.single()
         assertTrue(r.pending.all { it.changedAtEpochMs <= server + day + 1 })
         // A change genuinely later than the old floor + 1 keeps its stamp.

@@ -313,6 +313,7 @@ class UploadCoordinator(
             try {
                 val userId = signedInUser()?.takeIf { backendOn && sendDaysDone }
                 val paths = if (userId == null) emptyMap() else {
+                    // Includes records kept only as a floor, so every programme cleared before gets a clear again (harmless).
                     val sentBefore = dd.store.state()?.records.orEmpty().filter { it.userId == userId }.map { it.programmeId }
                     existingPaths(dd, programmeIds + sentBefore)
                 }
