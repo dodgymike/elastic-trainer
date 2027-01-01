@@ -141,7 +141,7 @@ run "declared_resources" {
   assert {
     condition = var.environment == "dev" && (
       sort([for m in regexall("(?m)^\\s*output\\s+\"([^\"]+)\"", join("\n", [for f in fileset(".", "*.tf") : file(f)])) : m[0]]) == sort([
-        "alarm_topic_arn", "api_endpoint", "api_function_name", "api_id", "db_name", "mac_key_id", "signing_key_id", "stage_id", "sweep_function_name",
+        "alarm_topic_arn", "api_endpoint", "api_function_name", "api_id", "db_name", "mac_key_id", "origin_lock", "signing_key_id", "stage_id", "sweep_function_name",
       ])
     )
     error_message = "An output was added or removed."
@@ -533,9 +533,9 @@ run "defaults" {
       aws_apigatewayv2_api.main.disable_execute_api_endpoint == false &&
       aws_apigatewayv2_stage.default.name == "$default" &&
       aws_apigatewayv2_route.default.route_key == "$default" &&
-      aws_apigatewayv2_route.auth.route_key == "ANY /v1/auth/{proxy+}" &&
+      jsonencode({ for k, r in aws_apigatewayv2_route.auth : k => r.route_key }) == jsonencode({ for p in ["google", "logout", "nonce", "refresh"] : p => "POST /v1/auth/${p}" }) &&
       aws_apigatewayv2_route.default.target == "integrations/integration-id" &&
-      aws_apigatewayv2_route.auth.target == "integrations/integration-id" &&
+      alltrue([for r in aws_apigatewayv2_route.auth : r.target == "integrations/integration-id" && r.api_id == "api-id"]) &&
       aws_apigatewayv2_integration.api.integration_uri == "arn:aws:apigateway:eu-west-1:lambda:path/api"
     )
     error_message = "API, routes or integration are wrong."
@@ -544,7 +544,7 @@ run "defaults" {
   assert {
     condition = (
       jsonencode([for s in aws_apigatewayv2_stage.default.default_route_settings : [s.throttling_rate_limit, s.throttling_burst_limit]]) == jsonencode([[50, 100]]) &&
-      jsonencode([for s in aws_apigatewayv2_stage.default.route_settings : [s.route_key, s.throttling_rate_limit, s.throttling_burst_limit]]) == jsonencode([["ANY /v1/auth/{proxy+}", 5, 10]])
+      jsonencode([for s in aws_apigatewayv2_stage.default.route_settings : [s.route_key, s.throttling_rate_limit, s.throttling_burst_limit]]) == jsonencode([for p in ["google", "logout", "nonce", "refresh"] : ["POST /v1/auth/${p}", 5, 10]])
     )
     error_message = "Throttle defaults are wrong."
   }
@@ -710,7 +710,7 @@ run "options_set" {
   assert {
     condition = (
       jsonencode([for s in aws_apigatewayv2_stage.default.default_route_settings : [s.throttling_rate_limit, s.throttling_burst_limit]]) == jsonencode([[100, 200]]) &&
-      jsonencode([for s in aws_apigatewayv2_stage.default.route_settings : [s.route_key, s.throttling_rate_limit, s.throttling_burst_limit]]) == jsonencode([["ANY /v1/auth/{proxy+}", 100, 200]])
+      jsonencode([for s in aws_apigatewayv2_stage.default.route_settings : [s.route_key, s.throttling_rate_limit, s.throttling_burst_limit]]) == jsonencode([for p in ["google", "logout", "nonce", "refresh"] : ["POST /v1/auth/${p}", 100, 200]])
     )
     error_message = "Throttle limits at the upper bound were not applied."
   }
@@ -1074,4 +1074,79 @@ run "wrong_region" {
   }
 
   expect_failures = [aws_kms_key.mac]
+}
+
+run "origin_lock" {
+  command = plan
+
+  variables {
+    origin_lock_mode = "enforce"
+    origin_secrets   = ["first", "second"]
+  }
+
+  assert {
+    condition = jsonencode({ for k, v in nonsensitive(aws_lambda_function.api.environment[0].variables) : k => nonsensitive(v) if startswith(k, "ORIGIN_") }) == jsonencode({
+      ORIGIN_LOCK_MODE            = "enforce"
+      ORIGIN_SECRET               = "first"
+      ORIGIN_SECRET_ALSO_ACCEPTED = "second"
+    })
+    error_message = "The origin lock's settings are wrong."
+  }
+
+  assert {
+    condition     = length([for k in keys(nonsensitive(aws_lambda_function.sweep.environment[0].variables)) : k if startswith(k, "ORIGIN_")]) == 0
+    error_message = "The sweep must not get the origin secret."
+  }
+}
+
+run "origin_lock_one_secret" {
+  command = plan
+
+  variables {
+    origin_lock_mode = "log"
+    origin_secrets   = ["first"]
+  }
+
+  assert {
+    condition = jsonencode({ for k, v in nonsensitive(aws_lambda_function.api.environment[0].variables) : k => nonsensitive(v) if startswith(k, "ORIGIN_") }) == jsonencode({
+      ORIGIN_LOCK_MODE = "log"
+      ORIGIN_SECRET    = "first"
+    })
+    error_message = "The origin lock's settings are wrong."
+  }
+}
+
+# Creating the secret must not touch the function.
+run "origin_lock_off_with_a_secret" {
+  command = plan
+
+  variables {
+    origin_secrets = ["first"]
+  }
+
+  assert {
+    condition     = length([for k in keys(aws_lambda_function.api.environment[0].variables) : k if startswith(k, "ORIGIN_")]) == 0
+    error_message = "While the lock is off the function must get no setting for it."
+  }
+}
+
+run "origin_lock_without_a_secret" {
+  command = plan
+
+  variables {
+    origin_lock_mode = "enforce"
+  }
+
+  expect_failures = [var.origin_secrets]
+}
+
+run "origin_lock_unknown_mode" {
+  command = plan
+
+  variables {
+    origin_lock_mode = "on"
+    origin_secrets   = ["first"]
+  }
+
+  expect_failures = [var.origin_lock_mode]
 }

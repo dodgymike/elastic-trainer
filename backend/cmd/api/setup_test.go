@@ -102,6 +102,20 @@ func TestStartUpErrorFromKMSIsSafe(t *testing.T) {
 	}
 }
 
+// The lock is checked before anything else: no AWS call is made here, and a bad setting stops the start.
+func TestEnforceWithoutASecretStopsTheStart(t *testing.T) {
+	getenv := func(name string) string {
+		if name == "ORIGIN_LOCK_MODE" {
+			return "enforce"
+		}
+		return environment()(name)
+	}
+	h, err := setup(context.Background(), getenv, slog.New(slog.DiscardHandler))
+	if err == nil || h != nil || !strings.Contains(err.Error(), "ORIGIN_SECRET") {
+		t.Fatalf("handler %v, err %v", h, err)
+	}
+}
+
 // Every setting reaches its place. The fake KMS and Data API are on loopback.
 func TestSettingsReachTheirPlaces(t *testing.T) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -142,6 +156,7 @@ func TestSettingsReachTheirPlaces(t *testing.T) {
 	if h, err := setup(ctx, environment(), slog.New(slog.DiscardHandler)); err != nil || h == nil {
 		t.Fatalf("setup: %v", err)
 	}
+	checkLockedSetup(ctx, t)
 	// A paused database must not stop a start.
 	if slices.ContainsFunc(asked, func(a string) bool { return strings.HasPrefix(a, "Execute") }) {
 		t.Errorf("database asked at start-up: %q", asked)
@@ -174,6 +189,37 @@ func TestSettingsReachTheirPlaces(t *testing.T) {
 	}
 	if !slices.Equal(asked, want) {
 		t.Errorf("asked %q, want %q", asked, want)
+	}
+}
+
+// checkLockedSetup sends health checks through the Lambda adapter to a service that enforces the lock.
+func checkLockedSetup(ctx context.Context, t *testing.T) {
+	t.Helper()
+	secret := strings.Repeat("s", 64)
+	getenv := func(name string) string {
+		switch name {
+		case "ORIGIN_LOCK_MODE":
+			return "enforce"
+		case "ORIGIN_SECRET":
+			return secret
+		}
+		return environment()(name)
+	}
+	var out bytes.Buffer
+	h, err := setup(ctx, getenv, slog.New(slog.NewJSONHandler(&out, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := event(t)
+	if res := invoke(t, h, e); res.StatusCode != 403 {
+		t.Errorf("health without the header: %d", res.StatusCode)
+	}
+	if !strings.Contains(out.String(), "gateway-id-1") || strings.Contains(out.String(), "MARKER") {
+		t.Errorf("log %s", out.String())
+	}
+	e.Headers["x-origin-verify"] = secret // API Gateway sends names in lower case
+	if res := invoke(t, h, e); res.StatusCode != 200 {
+		t.Errorf("health with the header: %d", res.StatusCode)
 	}
 }
 

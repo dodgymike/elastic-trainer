@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"net/http"
+	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -102,4 +104,39 @@ func TestTouchContext(t *testing.T) {
 	if d.got.Value(key{}) != "request" || d.got.Err() == nil {
 		t.Errorf("not under the request's context, or left running: %v", d.got.Err())
 	}
+}
+
+// API Gateway sends these calls through routes of their own, and everything else through its default route.
+func TestSignInRoutes(t *testing.T) {
+	terraform, err := os.ReadFile("../../infra/modules/service/api.tf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var logs bytes.Buffer
+	h := newFakes().api(&logs)
+	found := 0
+	for path, methods := range h.(*api).routes {
+		if !strings.HasPrefix(path, "/v1/auth/") {
+			continue
+		}
+		found++
+		if len(methods) != 1 || methods[http.MethodPost] == nil {
+			t.Errorf("%s must take POST only", path)
+		}
+		if !strings.Contains(string(terraform), `"POST `+path+`"`) {
+			t.Errorf("POST %s has no route of its own in api.tf", path)
+		}
+		for _, method := range []string{"GET", "HEAD", "PUT", "PATCH", "DELETE", "OPTIONS"} {
+			w := serve(h, request(method, path, ""))
+			checkReply(t, w, 405, bodyMethod)
+			if got := w.Header().Get("Allow"); got != "POST" {
+				t.Errorf("%s %s: Allow = %q, want POST", method, path, got)
+			}
+		}
+		checkReply(t, serve(h, request("POST", path+"/", "")), 404, bodyNotFound)
+	}
+	if n := strings.Count(string(terraform), `"POST /v1/auth/`); found != 4 || n != found {
+		t.Errorf("%d sign-in routes and %d in api.tf, want 4 of each", found, n)
+	}
+	checkReply(t, serve(h, request("POST", "/v1/auth/other", "")), 404, bodyNotFound)
 }

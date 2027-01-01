@@ -13,3 +13,11 @@ db_cluster_arn   = "REPLACE_WITH_DB_CLUSTER_ARN"
 # disable_execute_api_endpoint = false
 # custom_domain_enabled        = false
 # db_name                      = null
+
+# CloudFront in front of the API: change these one step at a time (see ../../README.md).
+# edge_enabled                 = false
+# edge_api_dns_enabled         = false
+# origin_lock_mode             = "off"
+# edge_sign_in_limit           = 60
+# origin_secret_version        = 1
+# origin_secret_also_accepted  = null

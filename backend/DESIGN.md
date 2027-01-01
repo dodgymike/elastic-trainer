@@ -201,7 +201,9 @@ none, because it outlives the user. `schema_migrations` records which schema fil
   operation name with the service's error code and request id. If the last-seen date can't be written, a warning holds
   the request id and a cause. A failed start logs a fixed reason or the names of missing settings, never values. The
   daily sweep logs one line: how many accounts and rows it found and deleted, how many accounts it could not delete or
-  did not get to, how long it took, and a fixed reason or an error code with a request id. Nothing else is logged.
+  did not get to, how long it took, and a fixed reason or an error code with a request id. With the origin check in
+  `log` or `enforce`, a request without CloudFront's header gives one warning, `origin check failed`, with the request
+  id and `refused` (true or false), and never the header or the address. Our code logs nothing else.
   Database errors keep only a code and request id, never SQL, values or the database's message. API Gateway access logs
   are off by default. If the owner turns them on, they hold only a fixed list: request id, route, status, response
   size, latency and error code, with no IP address or user agent. Terraform creates every log group, kept for 14 days.
@@ -247,12 +249,18 @@ none, because it outlives the user. `schema_migrations` records which schema fil
 - Terraform generates the passwords and writes them straight to Secrets Manager, so they are never in its state or
   plans.
 - Every value reaches the database as a parameter. No SQL is built from input.
-- Requests are limited overall, more tightly on `/v1/auth/*`, and per user. A request is counted for the user once its
+- Requests are limited overall, more tightly on the four sign-in calls (`POST` to `nonce`, `google`, `refresh` and
+  `logout` under `/v1/auth/`, each with its own limit), and per user. A request is counted for the user once its
   session is known to be good and its token pair is marked as used, and before anything else is read. So a signed-out
   session's requests get a 401 and are not counted, and a new pair counts as used even when its request is over the
   limit. The number of functions running at once is limited too. Every 429 from our code carries `Retry-After`; API
   Gateway's own may not.
 - HTTPS only, TLS 1.2 or later.
+- **CloudFront** (`infra/modules/edge`, built and off by default) can stand in front of the API, with an AWS WAF limit
+  per address on the sign-in calls (POST) only. A refused call gets CloudFront's own 403. We turn on no CloudFront or
+  WAF request logs, and no WAF samples. AWS WAF counts addresses briefly for the limit, and CloudFront and WAF keep
+  totals for AWS's own reports. CloudFront adds a secret header, and `internal/originlock` can refuse requests without
+  it, before any other work.
 - Alarms go to the owner by email. The address is not in git.
 - Deploys run from a trusted machine with the owner's own credentials. No cloud keys go in GitHub.
 
@@ -280,11 +288,13 @@ backend/
   cmd/smoke/                           checks a deployed API from outside
   internal/httpapi/  app/              routes, and the joining of the parts
   internal/auth/  session/  results/   tokens and sign-in, refresh and logout, uploads
+  internal/originlock/                 refuses requests that did not come through CloudFront
   internal/deletion/                   the daily sweep, and repeating deletions after a restore
   internal/pgstore/                    the PostgreSQL store, its schema and the Data API driver
   infra/modules/db_secrets/            the two database logins
   infra/modules/service/               the rest of what Terraform creates
   infra/modules/domain/                certificate, custom domain and DNS
+  infra/modules/edge/                  CloudFront, AWS WAF and the website's bucket
   infra/envs/dev-secrets/  dev/        separate state for each; prod comes later
   scripts/                             Lambda build, plan checker, cluster check, secrets check
 ```
@@ -333,13 +343,16 @@ rollback, or of a restore, stop the sweep until the next UTC day (`sweep_reserve
 
 ### Domain and DNS
 - The Cloudflare provider (`~> 4.52`) reads the `elasticninja.com` zone through a data source and manages only our own
-  records: the certificate validation record and the API's CNAME.
+  records: the certificate validation record and the API's CNAME, and the same two for the website with CloudFront.
 - The provider's token comes from the environment and is never in a file or in state. It is checked before every plan.
 - The ACM certificate is in `eu-west-1`, one per hostname, validated by DNS. Its validation record stays for good, or
   renewal fails.
-- Records are DNS-only, not proxied, so the app talks to the API directly.
+- Records are DNS-only, not proxied: Cloudflare answers the name lookup and sees no request. The app talks to API
+  Gateway, or to CloudFront once that is in front.
 - Order: deploy and test on the default `execute-api` address; add the certificate; add the custom domain and CNAME;
   test over HTTPS; then turn off the default address.
+- With CloudFront in front, the default address stays on, because CloudFront uses it; the API then refuses requests that
+  did not come through CloudFront. The order is in `infra/README.md`, "Putting CloudFront in front".
 
 Every Cloudflare write needs the owner's yes, like any deploy.
 

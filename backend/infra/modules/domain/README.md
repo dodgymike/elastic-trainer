@@ -6,6 +6,10 @@ Gives one environment's HTTP API its own HTTPS address. It makes:
 - the certificate's validation record in the Cloudflare zone;
 - with `custom_domain_enabled = true`: the API Gateway domain name, its mapping to the API, and the CNAME to it.
 
+With `edge_dns_enabled = true` the CNAME points at CloudFront (`modules/edge`) instead. If `custom_domain_enabled` is
+then set to `false`, the API Gateway domain, the certificate and its alarm go, and both DNS records stay: the certificate
+of `modules/edge` renews through the same validation record.
+
 It changes nothing else in the zone. Both records are DNS-only, not proxied.
 
 ## Caller requirements
@@ -25,7 +29,9 @@ It changes nothing else in the zone. Both records are DNS-only, not proxied.
 ## Inputs that change over time
 
 - `custom_domain_enabled` (default `false`): set it to `true` at step 4.
-- `disable_execute_api_endpoint`, on the service module, not this one: set it to `true` at step 6.
+- `disable_execute_api_endpoint`, on the service module, not this one: set it to `true` at step 6. Not with
+  `modules/edge`, which needs the default address: skip step 6 then.
+- `edge_dns_enabled`, `edge_target`, `edge_validation_option`: see "Putting CloudFront in front" in `../../README.md`.
 
 The other inputs are fixed for an environment.
 
@@ -59,9 +65,9 @@ Use this if ACM shows the certificate as failed or timed out (after 72 hours), o
 `<name>` is the name of the caller's module block.
 
 1. Fix the cause.
-2. Plan the certificate alone. If it is still in the state, also add `-replace=module.<name>.aws_acm_certificate.api`.
+2. Plan the certificate alone. If it is still in the state, also add `-replace=module.<name>.aws_acm_certificate.api[0]`.
 
-       terraform plan -target=module.<name>.aws_acm_certificate.api -out=certificate.tfplan
+       terraform plan -target='module.<name>.aws_acm_certificate.api[0]' -out=certificate.tfplan
 
 3. Apply that saved plan after the owner's yes.
 4. Make a normal plan. It must not replace or destroy the validation record. Apply it with the owner's yes.

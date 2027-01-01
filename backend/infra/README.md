@@ -3,6 +3,7 @@
 - `modules/db_secrets/`: the two database logins in Secrets Manager.
 - `modules/service/`: everything else one environment needs, except its own domain.
 - `modules/domain/`: certificate, custom domain and DNS, used by `envs/dev/`.
+- `modules/edge/`: CloudFront with its AWS WAF rule, and the website's private bucket. Off by default.
 - `envs/dev-secrets/`: the secrets of `dev`, with their own state, so that no plan for the service can touch them.
 - `envs/dev/`: the `dev` environment.
 
@@ -30,21 +31,25 @@ yes (section 10 of `../DESIGN.md`). Stop if it replaces or destroys a key or a s
 the `elastic-trainer-<env>-` prefix. The exceptions are the secret versions named in "Rotating a password" and "If
 applying the secrets fails, or the state is lost". Another exception is the domain module (`modules/domain`):
 its certificate, certificate validation, API Gateway domain name and mapping, and its two DNS records (the
-certificate's validation record and the API's CNAME) don't carry the prefix. Afterwards a second plan must show no
+certificate's validation record and the API's CNAME) don't carry the prefix. The last is the edge module
+(`modules/edge`): its certificate, distribution, flat-rate plan, random passwords and two DNS records don't either.
+Afterwards a second plan must show no
 changes.
 
 Whenever a plan of `envs/dev/` isn't meant to ship code, use the zips of the deployed build, and stop if
 `source_code_hash` changes.
 
 Every plan of `envs/dev/` also needs `CLOUDFLARE_API_TOKEN` in the environment (see `modules/domain/README.md`).
-Pass `--allow-domain api.trainer-dev.elasticninja.com` to the checker only when the domain is meant to change.
+Pass `--allow-domain api.trainer-dev.elasticninja.com` to the checker only when the domain is meant to change, and
+`--allow-site trainer.elasticninja.com` with it only when CloudFront or the website's name is.
 
 The person applying needs AWS credentials for the account. A missing read permission leaves an apply half failed. For
 `envs/dev-secrets/` the calls are `sts:GetCallerIdentity` and, in Secrets Manager, `GetRandomPassword`, `CreateSecret`,
 `TagResource`, `DescribeSecret`, `GetResourcePolicy`, `PutSecretValue` and `ListSecretVersionIds`, plus access to the
 state bucket. For `envs/dev/` they need rights, including tagging, for API Gateway, Lambda, IAM (with `iam:PassRole`),
 KMS (with `kms:PutKeyPolicy`), CloudWatch, Logs, EventBridge, SNS and Budgets, plus `DescribeSecret` and
-`GetResourcePolicy` on the app secret, and access to the state bucket.
+`GetResourcePolicy` on the app secret, and access to the state bucket. With `edge_enabled` they also need CloudFront,
+WAF and ACM in `us-east-1`, S3 for the website's bucket, and `pricingplanmanager`.
 
 In each directory, copy `dev.tfvars.example` to `dev.tfvars` and `dev.tfbackend.example` to `dev.tfbackend`, then:
 
@@ -152,6 +157,87 @@ what the day allows and still ends as failed. A second run on the same day has o
    0, find out from the error code in `reason` why those accounts can't be deleted. If the daily runs would take too
    long, the owner decides whether to raise the cap, `MaxInactive` in `internal/deletion/sweep.go`. That is a code
    change and a deploy.
+
+## Putting CloudFront in front
+
+`modules/edge` puts one CloudFront distribution in front of the API, ready to serve the website too. `/v1/*`, which
+includes the health check, goes to the API's default address. Everything else is the website's, and only on
+`trainer.elasticninja.com`; on any other name it is a 404. AWS WAF limits sign-in calls per address, and nothing else.
+Complete the steps through 3b to finish the setup. We turn on no request logs or samples, because the privacy notice
+says that IP addresses are not stored: don't turn on CloudFront or WAF logs, or WAF's sampled requests. AWS counts
+addresses briefly for the limit, and keeps totals for its own reports.
+
+CloudFront sends the API a secret header, which Terraform makes. The function checks it according to `origin_lock_mode`:
+`off`, `log` (a line `origin check failed` for each request without it) or `enforce` (those get a 403, health included).
+
+The saved plan and the Terraform state hold that value. Delete `dev.tfplan` as soon as it is applied or rejected, and
+keep access to the state bucket to the people who deploy.
+
+Each step is one change in `dev.tfvars`, planned, checked and applied as in "Plan and apply". Don't combine steps. The
+flags are for `check-plan.py`; "domain" and "site" stand for the two `--allow-` flags above, and "delete" for one
+`--allow-delete` with the exact address of each resource that goes. Read every line it prints under "NOT CHECKED".
+
+| Step | Change | The plan must show | Flags |
+|---|---|---|---|
+| 0 | None: deploy a build that has `internal/originlock` | The functions' code. On the first plan after this change also: 4 sign-in routes to add, 1 change to the API's stage, 1 route to destroy, and three resources of `module.domain` that move to an address ending in `[0]` | delete: `module.service.aws_apigatewayv2_route.auth` |
+| 1 | `edge_enabled = true` | 15 to add, all in `module.edge[0]`. Nothing changes or goes | domain, site |
+| 2 | `edge_api_dns_enabled = true` | 1 to change: the content of the API's CNAME | domain |
+| 3a | `origin_lock_mode = "log"` | 1 to change: the API function's environment | None |
+| 3b | `origin_lock_mode = "enforce"` | The same | None |
+| 4 | `custom_domain_enabled = false` | 5 to destroy: the API Gateway domain name and mapping, the regional certificate, its waiter and its expiry alarm. No DNS record | domain, delete (5) |
+
+After step 0, the sign-in throttles have their new settings once the apply has finished. If AWS refuses to delete the old
+route because the stage still names it, remove its settings, then plan and apply again, with the same flag:
+
+    aws apigatewayv2 delete-route-settings --api-id API_ID --stage-name '$default' --route-key 'ANY /v1/auth/{proxy+}'
+
+Before step 1:
+- `disable_execute_api_endpoint` must be `false`, and stays so, because CloudFront uses that address. Terraform refuses
+  the combination.
+- The account must have fewer than 3 free CloudFront plans, and must not be on the AWS Free Tier.
+- `trainer.elasticninja.com` must have no DNS record yet.
+
+After step 1, `cmd/smoke` must pass on `https://` plus the output `edge_domain_name`, and the plan must show as Free in
+the CloudFront console. If only the pricing plan failed, the distribution works but is billed by use: fix the cause, then
+plan and apply again, or go back. A plan that holds only `aws_pricingplanmanager_subscription.free` needs no flags.
+
+Before step 2, a version of the app whose text on where data is handled covers CloudFront must have shipped.
+
+After step 2, wait 10 minutes for old DNS answers (they last 5), then run `cmd/smoke` on the API's hostname, and sign in
+and upload with the app: `cmd/smoke` can't show that CloudFront passes the `Authorization` header on.
+
+After step 3a, wait at least a day. Go on only when the app's requests cause no `origin check failed` lines. After step
+3b, `cmd/smoke` must pass on the API's hostname, and `/v1/health` on the default address must give a 403. If it doesn't,
+deploy a build that has `internal/originlock` and check again.
+
+Step 4 keeps both of the API hostname's DNS records: the certificate in `us-east-1` renews through the same validation
+record. Add an expiry alarm in `us-east-1` before step 4.
+
+To go back, undo the steps in reverse order, one apply each:
+
+| Undo | Change | The plan must show | Flags |
+|---|---|---|---|
+| 4 | `custom_domain_enabled = true` | 5 to add: what step 4 destroyed | domain |
+| 3 | `origin_lock_mode = "off"` (or `"log"`) | 1 to change: the API function's environment | `--allow-lower-origin-lock` |
+| 2 | `edge_api_dns_enabled = false` | 1 to change: the content of the API's CNAME | domain |
+| 1 | `edge_enabled = false` | 15 to destroy, all in `module.edge[0]`: 16 in the middle of a rotation | domain, site, delete (each) |
+
+Undo step 3 before step 2, because only CloudFront adds the header. After undoing step 2, wait 10 minutes for old DNS
+answers and run `cmd/smoke` on the API's hostname, before undoing step 1. Undoing step 1 destroys the bucket, which
+must be empty.
+
+### Rotating the origin secret
+
+One apply each, and in this order, so that the API always accepts what CloudFront sends. With version 1 in use:
+
+1. `origin_secret_also_accepted = 2`: one password is created and the API function changes. No flags.
+2. `origin_secret_version = 2` and `origin_secret_also_accepted = 1`: the distribution and the API function change.
+   Flags: domain, site. Go on once the distribution shows as deployed.
+3. `origin_secret_also_accepted = null`: the first password is destroyed and the API function changes. Flags: delete,
+   for `module.edge[0].random_password.origin["1"]`.
+
+Keep `origin_secret_version` in the tfvars file. The value is in the Terraform state and in the function's settings;
+never print it.
 
 ## Rotating a password
 

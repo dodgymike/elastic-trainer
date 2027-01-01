@@ -1,0 +1,18 @@
+// Only the site's own hostname gets site files. Any other host gets the API's not-found reply.
+function handler(event) {
+  var request = event.request;
+  var host = request.headers.host ? request.headers.host.value.toLowerCase() : '';
+  if (host === '${site_hostname}') {
+    return request;
+  }
+  return {
+    statusCode: 404,
+    statusDescription: 'Not Found',
+    headers: {
+      'content-type': { value: 'application/json' },
+      'cache-control': { value: 'no-store' },
+      'x-content-type-options': { value: 'nosniff' }
+    },
+    body: { encoding: 'text', data: '{"error":"not_found","message":"no such resource"}' }
+  };
+}

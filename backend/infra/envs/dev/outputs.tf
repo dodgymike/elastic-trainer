@@ -29,3 +29,8 @@ output "signing_key_id" {
 output "mac_key_id" {
   value = module.service.mac_key_id
 }
+
+# For testing CloudFront before the DNS switch. Null while it is off.
+output "edge_domain_name" {
+  value = var.edge_enabled ? module.edge[0].distribution_domain_name : null
+}
