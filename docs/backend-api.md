@@ -291,6 +291,10 @@ object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
   `https://trainer.elasticninja.com` and `Content-Type: application/json`; a wrong Content-Type gets 400
   `invalid_content_type`, as on the other routes. Reads are `GET`.
 - Every `/v1/web/*` reply sends `Cache-Control: no-store`.
+- The web reads (`GET /v1/web/session`, `/v1/web/results`, `/v1/web/progress`) answer 403 `bad_origin` when the
+  browser sends `Sec-Fetch-Site` with any value other than `same-origin`. The site calls the API only with `fetch`
+  from its own pages (no service worker on another origin, no API address opened as a page). Agreed with the backend
+  session 2027-01-01 (bus 4631).
 
 ### `GET /v1/web/results`
 
