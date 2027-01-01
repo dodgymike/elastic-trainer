@@ -708,7 +708,12 @@ class DaysDoneRunnerTest {
         refresh = RefreshOutcome.SignedOut
         replies += UploadHttpReply(401)
         assertEquals(DaysDoneStop.SignedOut, run().stop)
-        assertEquals(DaysDoneState(seen = store.state()!!.seen), store.state()) // seen times are phone-level
+        // The pending change, wait and record go; only the stamp that went out unanswered stays as a floor (ET-98).
+        val after = store.state()!!
+        assertEquals(emptyList<DaysDoneRecord>(), after.records)
+        assertEquals(emptyMap<String, DaysDoneWait>(), after.waits)
+        assertEquals(listOf(KeptFloor("u1", "p28", unansweredMs = 1_767_000_000_000L)), after.keptFloors)
+        assertEquals(mapOf("u1" to now), after.keptSignedOutAtMs)
     }
 
     @Test fun accountGoneBodyPurgesWithoutRefreshing() = runBlocking {

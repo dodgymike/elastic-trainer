@@ -163,7 +163,12 @@ class DaysDoneSyncTest {
         assertEquals(emptySet<Int>(), rec.sent)
         assertEquals(listOf(PendingClear("p28", now, floorMs = now)), rec.clears) // floor: the change the server accepted
         c.signedOut("u1"); c.flush()
-        assertEquals(DaysDoneState(), store.state())
+        // The records go; only the floor (timestamps and ids) stays, for the same account signing back in (ET-98).
+        val after = store.state()!!
+        assertEquals(emptyList<DaysDoneRecord>(), after.records)
+        assertEquals(emptyMap<String, DaysDoneWait>(), after.waits)
+        assertEquals(listOf(KeptFloor("u1", "p28", sentMaxMs = now)), after.keptFloors)
+        assertEquals(mapOf("u1" to now), after.keptSignedOutAtMs)
     }
 
     private suspend fun rec(u: String = "u1", p: String = "p28") = store.state()!!.records.singleOrNull { it.userId == u && it.programmeId == p }

@@ -317,7 +317,12 @@ class UploadCoordinator(
                     val sentBefore = dd.store.state()?.records.orEmpty().filter { it.userId == userId }.map { it.programmeId }
                     existingPaths(dd, programmeIds + sentBefore)
                 }
-                if (dd.store.apply { DaysDone.clearAll(it, userId, paths, at) } == null) log("upload: could not queue a days-done clear")
+                // Floors kept for these paths over a sign-out whose restore is not done yet count too (this account only).
+                val stored = dd.store.apply { s ->
+                    val restored = if (userId == null) s else DaysDone.signIn(DaysDone.purgeKept(s, at, userId), userId, paths, complete = false)
+                    DaysDone.clearAll(restored, userId, paths, at)
+                }
+                if (stored == null) log("upload: could not queue a days-done clear")
                 else if (paths.isNotEmpty()) decide(UploadEvent.ResultQueued)
             } finally {
                 done.complete(Unit)
@@ -340,17 +345,60 @@ class UploadCoordinator(
         else decide(UploadEvent.ResultQueued)
     }
 
-    /** The usable path ids already in use for [programmeIds]; asking never makes a new swap. */
-    private suspend fun existingPaths(dd: DaysDoneSync, programmeIds: Collection<String>): Map<String, String> =
+    /** The usable path ids already in use for [programmeIds]; asking never makes a new swap. [failed] runs per read error. */
+    private suspend fun existingPaths(dd: DaysDoneSync, programmeIds: Collection<String>, failed: () -> Unit = {}): Map<String, String> =
         programmeIds.distinct().mapNotNull { p ->
-            val path = try { dd.existingPathId(p) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+            val path = try { dd.existingPathId(p) } catch (e: CancellationException) { throw e } catch (e: Exception) { failed(); null }
             path?.takeIf(DaysDone::safePathId)?.let { p to it }
         }.toMap()
 
-    /** Local deletion never depends on the flag: whenever the store exists, the account's records go. */
+    /** Local deletion never depends on the flag: whenever the store exists, the account's records and kept floors go. */
     private suspend fun dropDays(userId: String) {
         val dd = daysDone ?: return
         if (dd.store.apply { DaysDone.dropAccount(it, userId) } == null) log("upload: could not drop days done")
+    }
+
+    /** Sign-out: the account's records go but their floors are kept per existing path id (ET-98, [DaysDone.signOut]). */
+    private suspend fun keepDays(userId: String) {
+        val dd = daysDone ?: return
+        val at = nowMs()
+        val mine = dd.store.state()?.records.orEmpty().filter { it.userId == userId }.map { it.programmeId }
+        // After a read error, records with no path keep their floors on-device (marked, as the runner leaves them).
+        var failed = false
+        val paths = existingPaths(dd, mine) { failed = true }
+        if (dd.store.apply { DaysDone.signOut(it, userId, paths, at, resolved = !failed) } == null) log("upload: could not keep days done")
+    }
+
+    /**
+     * Sign-in (and app start): [userId]'s unexpired kept floors become its records' floors again, before any backfill
+     * ([DaysDone.signIn]). After a read error none are dropped; they wait, unmarked, for the next try.
+     */
+    private suspend fun restoreDays(userId: String) {
+        val dd = daysDone ?: return
+        val state = dd.store.state() ?: return log("upload: could not restore days-done floors")
+        if (state.keptFloors.none { it.userId == userId } && userId !in state.keptSignedOutAtMs) return
+        var complete = true
+        val programmes = try {
+            dd.doneDays().keys
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log("upload: could not read days done (${e.javaClass.simpleName})")
+            complete = false
+            emptySet()
+        }
+        val paths = existingPaths(dd, programmes) { complete = false }
+        val at = nowMs()
+        val restored = dd.store.apply { DaysDone.signIn(DaysDone.purgeKept(it, at, userId), userId, paths, complete) }
+        if (restored == null) log("upload: could not restore days-done floors")
+    }
+
+    /** Kept floors of accounts signed out for 30 days go, with the outbox's purge; never the signed-in account's records. */
+    private suspend fun purgeDays() {
+        val dd = daysDone ?: return
+        val at = nowMs()
+        val userId = signedInUser()
+        if (dd.store.apply { DaysDone.purgeKept(it, at, userId) } == null) log("upload: could not purge days done")
     }
 
     /** After Clear all: the start-up sweep takes nothing started before now (D44). */
@@ -360,6 +408,9 @@ class UploadCoordinator(
     suspend fun start() {
         if (!backendOn) return
         outbox.purgeExpired()
+        purgeDays()
+        // A sign-in whose restore could not read everything tries again here.
+        signedInUser()?.let { restoreDays(it) }
         decide(UploadEvent.AppStart)
         refreshStatus()
     }
@@ -370,6 +421,7 @@ class UploadCoordinator(
         val resultsFloor = lock.withLock { running = true; floor }
         try {
             outbox.purgeExpired()
+            purgeDays()
             val userId = signedInUser()
             var stop: UploadStop? = null
             var hint: Long? = null
@@ -503,6 +555,7 @@ class UploadCoordinator(
     override fun signedIn(userId: String) = post {
         settings.restartAfterRunWindow() // sessions from before this sign-in are never swept (D44)
         outbox.signIn(userId)
+        restoreDays(userId)
         // An agreed sign-in resends the current days done (sign-out dropped what was pending, D46).
         if (backendOn && sendDaysDone && settings.get().daysDoneEnabledFor(userId)) backfillDays(userId, nowMs())
         decide(UploadEvent.SignedIn)
@@ -512,7 +565,7 @@ class UploadCoordinator(
     override fun signedOut(userId: String) = post {
         settings.restartAfterRunWindow()
         outbox.signOut(userId)
-        dropDays(userId)
+        keepDays(userId)
         decide(UploadEvent.SignedOut)
         refreshStatus()
     }

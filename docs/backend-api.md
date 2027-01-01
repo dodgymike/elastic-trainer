@@ -218,15 +218,21 @@ stamped with the phone time it noticed the change.
   `Date` is used for that run, at most the reference + phone time since + 5 min; a `Date` more than 5 min below the expected
   time is used as is for the run but not saved. The reference is replaced only by a `Date` within 5 min of the expected time, or when there is
   none, it is over 24 h of phone time old, or the phone clock moved back. A wrong reference taken with no bound (none
-  saved, over 24 h of phone time old, or the phone clock moved back) can keep the caps loose for up to 24 h. A high one fails toward `in_future` refusals and
+  saved, over 24 h of phone time old, or the phone clock moved back) can make the caps too loose or too tight for up to 24 h. A high one fails toward `in_future` refusals and
   re-stamps, not lost data. A low one (e.g. a stale but plausible `Date` with none saved) clamps correct higher
   `Date`s down and tightens the caps for up to 24 h, so a Delete all may stay below a change the server already holds
-  (as after sign-out, below).
-- After signing out and back in, a backfill or a Delete all from this phone can be stamped below a change the server
-  already holds for that programme (one sent while a phone's clock, this one included, was fast; at most about 24 h
-  ahead). The server keeps that newer change, so the day can stay done or not done on the server, and on the website,
-  after Delete all. It stays until a later change or Delete all from a phone stamped after it, or until the online
-  account is deleted. The floors are kept only while signed in.
+  (a gap the kept floors, below, narrow).
+- This phone keeps its floors through sign-out for up to 30 days: per account and server programme id, only
+  timestamps and ids (the local programme id when the server id could not be read), in a file that is never backed up. It uses them again when the same account signs back in, so a
+  later backfill or Delete all is stamped as if it had never signed out. They go at once when the online account is
+  deleted, and are removed the next time the app runs 30 or more days after sign-out. A Delete all does not remove them: the server still holds those
+  stamps. Some gaps remain. A backfill or Delete all can still be stamped below a change the server holds (one sent
+  by another phone with a fast clock, or by this phone from before its floors were kept), if a clear was given up, if
+  a programme had no server id at sign-out or sign-in, if the account was signed out over 30 days, or if floors were
+  dropped by the 100-entry cap. The server
+  keeps that newer change, so the day can stay done or not done on the server, and on the website, after Delete all.
+  It stays until a later change or Delete all from a phone stamped after it, or until the online account is deleted.
+  So Delete all normally removes the days but is not a promise.
 - If the server refuses a clear with 400 (usually a phone clock over a day fast), the app re-stamps it using the server
   `Date` (never below that floor) and retries with backoff: at once
   for a new reason, otherwise held 1 h, doubling, up to 24 h. That programme's pending changes go after the clear; any

@@ -147,7 +147,7 @@ class DaysDoneClearFloorTest {
         val r = DaysDoneRecord("u1", "p28", clears = listOf(PendingClear("p28", Long.MAX_VALUE, floorMs = Long.MAX_VALUE)))
         val s = DaysDone.noticed(DaysDoneState(records = listOf(r)), "u1", "p28", setOf(1), t0)
         assertEquals(listOf(PendingDay(1, true, Long.MAX_VALUE)), s.records.single().pending)
-        val accepted = DaysDone.sent(s, "u1", DaysDoneRequest.Clear("p28", r.clears.single()))
+        val accepted = DaysDone.sent(s, "u1", DaysDoneRequest.Clear("p28", r.clears.single()), t0)
         val again = DaysDone.noticed(accepted, "u1", "p28", setOf(1, 2), t0)
         assertTrue(again.records.single().pending.all { it.changedAtEpochMs == Long.MAX_VALUE })
     }

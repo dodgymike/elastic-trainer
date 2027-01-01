@@ -46,11 +46,12 @@
     <string name="upload_reask_body">With uploads on, after-run sessions you finish, leave, or close the app on from now on are sent too: when you did it, full or quick, how long it took, whether you finished, and for each move which one it was, its sets, reps, time and whether you skipped it. Never your name, notes, pain scores, test scores or weights. Training results upload as before.</string>
     <string name="upload_reask_keep">Keep uploads on</string>
     <string name="upload_reask_off">Turn uploads off</string>
-    <!-- Days done: shown only once UploadFeatures.SEND_DAYS_DONE is on (ET-80). The notice title and body are
-         owner-approved (2026-12-28); upload_help_days_done (replaces upload_help_after_run then) owner-approved 2027-01-01. -->
+    <!-- Days done: shown only once UploadFeatures.SEND_DAYS_DONE is on (ET-80). The notice title is owner-approved
+         (2026-12-28); notice body: Owner-approved 2027-01-01 (ET-98), first 2026-12-28; upload_help_days_done
+         (replaces upload_help_after_run then) owner-approved 2027-01-01. -->
     <string name="upload_help_days_done">Sends what you save while this is on. Training: when you trained, which plan and session, how long it took and whether you finished, and for each exercise which one it was, its sets, reps, time and whether you skipped it. After-run sessions: when, full or quick, how long it took and whether you finished, and for each move which one it was, its sets, reps, time and whether you skipped it. Days done, once you agree: your plan, which of its days you\'ve marked done (including days from before this was on), and the time your phone noted each change. Never your name, notes, pain scores, test scores or weights.</string>
     <string name="upload_days_done_title">Uploads now include days done</string>
-    <string name="upload_days_done_body">With uploads on, your plan and which of its days you\'ve marked done are sent too, so you can see them on the website: first every day you\'ve already done, then each time you mark a day done or not done, with the time. They stay on our server until you delete your online account or, while signed in, use Delete all progress; signing out or turning uploads off doesn\'t remove them. Never your name, notes, pain scores, test scores or weights. Your results upload as before.</string>
+    <string name="upload_days_done_body">With uploads on, your plan and which of its days you\'ve marked done are sent too, so you can see them on the website: first every day you\'ve already done, then each time you mark a day done or not done, with the time. They stay on our server until you delete your online account. Delete all progress, while signed in, normally removes them too; signing out or turning uploads off doesn\'t. Never your name, notes, pain scores, test scores or weights. Your results upload as before.</string>
     <string name="upload_help_off">Switching it off stops uploads. Results not yet sent stay on this phone. On a new phone it starts off.</string>
     <plurals name="upload_waiting">
         <item quantity="one">%d result waiting to upload.</item>

@@ -1106,17 +1106,47 @@ Numbered, dated, append-only.
       by a Date within 5 min of the expected one, or when there is none, it is over 24 h of phone time old, or the
       phone clock moved back. Why: one stale or bogus Date could otherwise loosen (high) or shrink (low) the caps for
       a day. Trade-off (review N1): a wrong reference taken with no bound (none saved, over 24 h of phone time old,
-      or the phone clock moved back; e.g. a Date far ahead but plausible) can hold for up to 24 h. Runs still use correct lower Dates, but saved-state caps stay loose until it ages out. A high one fails
+      or the phone clock moved back; e.g. a Date far ahead but plausible) can hold for up to 24 h. Runs still use correct lower Dates, but saved-state caps can be too loose or too tight until it ages out. A high one fails
       toward `in_future` refusals and re-stamps, not lost data. A low one (e.g. a stale but plausible Date with none
       saved) clamps correct higher Dates down and tightens the caps for up to 24 h, so a Delete all may stay below a
-      change the server already holds (as after sign-out, below).
+      change the server already holds (a gap the kept floors of ET-98 narrow, below).
     - Delete all re-sends clears: see the ET-96 retention bullet above.
-    - Floors are kept only while signed in (`dropAccount` at sign-out). For now (ET-97): not kept across sign-out.
-      Keeping them would leave an account id plus programme ids and times on the phone after sign-out and need a 30-day
-      purge tied to the signed-out outbox. Privacy-reviewer does not object to a bounded kept floor (one max stamp
-      per account + server programme id, in `noBackupFilesDir`, removed on account delete or `account_gone` and at
-      most 30 days after sign-out). Owner to decide whether to keep a bounded floor (follow-up). The gap is stated in the contract
-      (5a).
+    - Floors are dropped at sign-out in ET-97 builds (`dropAccount`). Kept across sign-out from ET-98: see the next bullet.
+  - Kept floors (ET-98, 2027-01-01). Owner decision: keep the floors through sign-out. Without them, after sign-out
+    and back in, a Delete all or backfill could be stamped below a change the server holds, and days stayed on the
+    server and website.
+    - Supersedes the sign-out parts of the ET-93 "Per-account fields go at sign-out" and ET-96 "Retention" bullets
+      above: floors now survive sign-out as kept floors; a pending clear itself is still dropped at sign-out.
+    - Stored per account and server programme (path) id in `DaysDoneState.keptFloors`: `KeptFloor(userId, pathId,
+      sentMaxMs, clearedMs, unansweredMs)`, plus `keptSignedOutAtMs` (first sign-out time per account), in
+      `days-done.json` in `noBackupFilesDir/upload`, never backed up. Only ids and times; nothing new is uploaded or
+      logged. Three timestamps, not one, because they are trusted differently: answered (`sentMaxMs`, uncapped), cleared
+      (a clear sent with no answer, capped at max(saved plausible server time, now) + 24 h - 1 s as `giveUpClear`
+      does; it lifts backfill days at or below it) and unanswered (capped again when used). Backfill stamps are not
+      lifted wholesale.
+    - Used again only when the same account signs back in (`DaysDone.signIn`, from `restoreDays` in `signedIn`,
+      retried at `start()`), and merged before a signed-in Delete all, so a later Delete all or backfill behaves as if
+      the floors had never been dropped. A failed read at sign-in (partial restore) keeps unmatched floors while signed
+      in; a complete read drops floors of programmes absent then. A path read error at sign-out keeps that record
+      floor-only (timestamps and local programme id) with the mark.
+    - Removed: at once on account delete and `account_gone` (`dropAccount`); at most 30 days after sign-out by
+      `purgeKept` (at app start and every upload run, and at a signed-in Delete all and at sign-in when that account
+      has kept floors or a mark; same clock-moved-back rule as the outbox purge;
+      floor-only records of an expired account go even if it is signed in; floors with no mark go unless they are the
+      signed-in account's); the whole file when the flag or backend is off. Capped at `MAX_KEPT_FLOORS` = 100: the
+      account signing out now is kept first, others by newest mark, no mark oldest.
+    - Delete all (signed in or out) does not remove kept floors: the server still holds those stamps, so the next
+      Delete all must stay above them.
+    - Known limits: floors help only after the same account signs back in within 30 days. Another phone's fast clock, a
+      given-up clear, a programme with no server path id at sign-out or sign-in, an account signed out over 30 days,
+      changes this phone sent before its floors were kept (builds before ET-98), or floors dropped by the 100-entry
+      cap can still leave days on the server after Delete all.
+    - Notice `upload_days_done_body` now says: "They stay on our server until you delete your online account. Delete
+      all progress, while signed in, normally removes them too; signing out or turning uploads off doesn't."
+      Owner-approved 2027-01-01.
+    - Server reference rule (security L2): a saved `serverSeenMs`/`serverSeenAtMs` that fails the plausibility bounds
+      is ignored at every read site (`serverSeen`, `serverSeenAt`, `plausibleSeenAtMs`). Arithmetic saturates, so
+      `newServerReference` and `plausibleServerMs` cannot wrap.
 
 - **D47 (2026-12-28) The website scaffold (`web/`).**
   - Carries out D45's website: the scaffold only. The site is built to static files; hosting is owned by the backend session (D45).

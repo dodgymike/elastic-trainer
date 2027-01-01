@@ -62,6 +62,19 @@ data class DaysDoneRecord(
     val unansweredMs: Long? = null,
 )
 
+/**
+ * An account's floors for one server path id, kept over sign-out (ET-98): timestamps only. [unansweredMs] (sent, no
+ * answer) is capped again whenever it is used, as on [DaysDoneRecord].
+ */
+@Serializable
+data class KeptFloor(
+    val userId: String,
+    val pathId: String,
+    val sentMaxMs: Long? = null,
+    val clearedMs: Long? = null,
+    val unansweredMs: Long? = null,
+)
+
 /** An account's wait before the next days-done send (429, 5xx, no reply, another 4xx). */
 @Serializable
 data class DaysDoneWait(val untilEpochMs: Long, val attempts: Int = 0)
@@ -90,6 +103,10 @@ data class DaysDoneState(
      * gets a 2xx. Path ids, not programme ids: Delete all swaps an imported programme's path, so the old one stays here.
      */
     val clearGivenUp: Map<String, Set<String>> = emptyMap(),
+    /** Signed-out accounts' floors ([DaysDone.signOut]); used again only when that account signs back in. */
+    val keptFloors: List<KeptFloor> = emptyList(),
+    /** Account -> its first sign-out time, for the 30-day purge of [keptFloors] ([DaysDone.purgeKept]). */
+    val keptSignedOutAtMs: Map<String, Long> = emptyMap(),
 )
 
 /** One request to send; every clear goes before any changes, so a lost agreement never holds a clear back. */
@@ -135,7 +152,7 @@ object DaysDone {
         val days = changes.map { it.day }.toSet()
         val stamps = seen.seen[programmeId] ?: SeenDays()
         val queued = changes.map { PendingDay(it.day, it.done, (if (it.done) stamps.done else stamps.notDone)[it.day] ?: nowMs) }
-        return put(seen, afterFloors(state.serverSeenMs, r.copy(pending = r.pending.filter { it.day !in days } + queued)))
+        return put(seen, afterFloors(serverSeen(state, nowMs), r.copy(pending = r.pending.filter { it.day !in days } + queued)))
     }
 
     /**
@@ -150,7 +167,7 @@ object DaysDone {
             val s = next.seen[p] ?: SeenDays()
             val r = find(next, userId, p) ?: DaysDoneRecord(userId, p)
             val days = s.done.map { (d, t) -> PendingDay(d, true, t) } + s.notDone.map { (d, t) -> PendingDay(d, false, t) }
-            next = put(next, afterFloors(state.serverSeenMs, r.copy(pending = days.sortedBy { it.day })))
+            next = put(next, afterFloors(serverSeen(state, atMs), r.copy(pending = days.sortedBy { it.day })))
         }
         return tidy(next)
     }
@@ -161,7 +178,11 @@ object DaysDone {
      */
     fun clearAll(state: DaysDoneState, userId: String?, pathIds: Map<String, String>, atMs: Long): DaysDoneState {
         // A record getting no clear here also loses sentMaxMs, so tidy drops it and only queued clears remain.
-        val cleared = { r: DaysDoneRecord -> userId != null && r.userId == userId && r.programmeId in pathIds }
+        // A signed-out account's floors stay too: the server still holds those stamps (ET-98).
+        val cleared = { r: DaysDoneRecord ->
+            val mine = userId != null && r.userId == userId && r.programmeId in pathIds
+            mine || (r.userId != userId && r.userId in state.keptSignedOutAtMs)
+        }
         var next = state.copy(
             records = state.records.map {
                 val keep = cleared(it)
@@ -185,14 +206,15 @@ object DaysDone {
         val r = find(state, userId, programmeId) ?: DaysDoneRecord(userId, programmeId)
         val old = r.clears.firstOrNull { it.pathId == path }
         val answered = listOfNotNull(r.sentMaxMs, r.clearedMs, old?.floorMs).maxOrNull()
-        val cap = unansweredCap(maxOf(state.serverSeenMs ?: atMs, atMs))
+        val server = serverSeen(state, atMs)
+        val cap = unansweredCap(maxOf(server ?: atMs, atMs))
         val unanswered = listOfNotNull(r.unansweredMs, old?.sentMs, old?.unansweredFloorMs).maxOrNull()?.let { minOf(it, cap) }
         // Kept apart, so a refusal of the batch in flight takes back only its own stamp.
         val inFlight = r.sendingMs?.let { minOf(it, cap) }
         val floor = listOfNotNull(answered, unanswered, inFlight).maxOrNull()
         val clear = PendingClear(path, maxOf(atMs, floor ?: atMs), floorMs = answered, unansweredFloorMs = unanswered, sendingFloorMs = inFlight)
         val clears = r.clears.filter { it.pathId != path } + clear
-        return put(state, afterFloors(state.serverSeenMs, r.copy(clears = clears, sentMaxMs = null, clearedMs = null, unansweredMs = null)))
+        return put(state, afterFloors(server, r.copy(clears = clears, sentMaxMs = null, clearedMs = null, unansweredMs = null)))
     }
 
     /**
@@ -372,9 +394,94 @@ object DaysDone {
         return waitUntil(state, userId, untilMs, w?.attempts ?: 0)
     }
 
-    /** Sign-out, account gone or deleted: that account's pending items, last-sent record and wait all go. */
-    fun dropAccount(state: DaysDoneState, userId: String): DaysDoneState =
-        state.copy(records = state.records.filter { it.userId != userId }, waits = state.waits - userId, clearGivenUp = state.clearGivenUp - userId)
+    /** Account gone or deleted: that account's pending items, last-sent record, wait and kept floors all go. */
+    fun dropAccount(state: DaysDoneState, userId: String): DaysDoneState = state.copy(
+        records = state.records.filter { it.userId != userId }, waits = state.waits - userId, clearGivenUp = state.clearGivenUp - userId,
+        keptFloors = state.keptFloors.filter { it.userId != userId }, keptSignedOutAtMs = state.keptSignedOutAtMs - userId,
+    )
+
+    /**
+     * Sign-out at [nowMs] (ET-98): [userId]'s items go as in [dropAccount], but each record's floors are kept (merged by
+     * max) under its clears' path ids and [paths] (programme -> existing path id). With [resolved] false (the runner),
+     * a record with no path keeps only its floors, for the coordinator's sign-out; else those floors go.
+     */
+    fun signOut(state: DaysDoneState, userId: String, paths: Map<String, String>, nowMs: Long, resolved: Boolean): DaysDoneState {
+        var kept = state.keptFloors
+        val left = ArrayList<DaysDoneRecord>()
+        // A clear sent with no answer may be stored: it floors as cleared, capped as in clearFor (and giveUpClear).
+        val cap = unansweredCap(maxOf(serverSeen(state, nowMs) ?: nowMs, nowMs))
+        for (r in state.records) if (r.userId == userId) {
+            for (c in r.clears) kept = keep(kept, KeptFloor(userId, c.pathId, c.floorMs, c.sentMs?.let { minOf(it, cap) }, unansweredOf(c)))
+            val unanswered = listOfNotNull(r.unansweredMs, r.sendingMs).maxOrNull()
+            if (r.sentMaxMs == null && r.clearedMs == null && unanswered == null) continue
+            val path = paths[r.programmeId]
+            if (path != null) kept = keep(kept, KeptFloor(userId, path, r.sentMaxMs, r.clearedMs, unanswered))
+            else if (!resolved) left += DaysDoneRecord(userId, r.programmeId, sentMaxMs = r.sentMaxMs, clearedMs = r.clearedMs, unansweredMs = unanswered)
+        }
+        val parked = left.isNotEmpty() || kept.any { it.userId == userId }
+        // The first sign-out counts, moved to now if the clock went back (as Outbox.signOut).
+        val at = state.keptSignedOutAtMs[userId]?.takeIf { it <= nowMs } ?: nowMs
+        var marks = if (parked) state.keptSignedOutAtMs + (userId to at) else state.keptSignedOutAtMs - userId
+        if (kept.size > MAX_KEPT_FLOORS) {
+            // The account signing out now first, then others by mark, newest first; no mark ranks oldest.
+            kept = kept.sortedByDescending { if (it.userId == userId) Long.MAX_VALUE else marks[it.userId] ?: Long.MIN_VALUE }.take(MAX_KEPT_FLOORS)
+            marks = marks.filterKeys { u -> u == userId && parked || kept.any { it.userId == u } || state.records.any { it.userId == u } }
+        }
+        val next = state.copy(
+            records = state.records.filter { it.userId != userId } + left, waits = state.waits - userId,
+            clearGivenUp = state.clearGivenUp - userId, keptFloors = kept, keptSignedOutAtMs = marks,
+        )
+        return if (next == state) state else next
+    }
+
+    private fun keep(kept: List<KeptFloor>, k: KeptFloor): List<KeptFloor> {
+        if (k.sentMaxMs == null && k.clearedMs == null && k.unansweredMs == null) return kept
+        val old = kept.firstOrNull { it.userId == k.userId && it.pathId == k.pathId } ?: return kept + k
+        val merged = KeptFloor(k.userId, k.pathId, max(old.sentMaxMs, k.sentMaxMs), max(old.clearedMs, k.clearedMs), max(old.unansweredMs, k.unansweredMs))
+        return kept.map { if (it === old) merged else it }
+    }
+
+    private fun max(a: Long?, b: Long?): Long? = listOfNotNull(a, b).maxOrNull()
+
+    /**
+     * [userId] signed back in (ET-98): its kept floors for the path ids in [paths] (programme -> existing path id) become
+     * its records' floors again, as if never dropped, and its sign-out time goes. The rest go only when [complete] (every
+     * programme and path id was read); else they stay, unmarked, for a later sign-in. No other account's are touched.
+     */
+    fun signIn(state: DaysDoneState, userId: String, paths: Map<String, String>, complete: Boolean): DaysDoneState {
+        val mine = state.keptFloors.filter { it.userId == userId }
+        if (mine.isEmpty() && userId !in state.keptSignedOutAtMs) return state
+        val used = paths.values.toSet()
+        val stay = if (complete) emptyList() else mine.filter { it.pathId !in used }
+        var next = state.copy(keptFloors = state.keptFloors.filter { it.userId != userId } + stay, keptSignedOutAtMs = state.keptSignedOutAtMs - userId)
+        for ((p, path) in paths) {
+            val k = mine.firstOrNull { it.pathId == path } ?: continue
+            val r = find(next, userId, p) ?: DaysDoneRecord(userId, p)
+            next = put(next, r.copy(sentMaxMs = max(r.sentMaxMs, k.sentMaxMs), clearedMs = max(r.clearedMs, k.clearedMs), unansweredMs = max(r.unansweredMs, k.unansweredMs)))
+        }
+        return tidy(next)
+    }
+
+    /**
+     * Kept floors (and floor-only records) of accounts signed out for [Outbox.SIGNED_OUT_KEEP_MS] or more go, and kept
+     * floors with no sign-out time. A sign-out later than [nowMs] (the clock went back) is moved to now, as in
+     * [Outbox.purgeExpired]. [signedIn]'s records stay (floor-only ones not once its mark expired), and so do its kept
+     * floors unless its mark expired.
+     */
+    fun purgeKept(state: DaysDoneState, nowMs: Long, signedIn: String?): DaysDoneState {
+        if (state.keptSignedOutAtMs.isEmpty() && state.keptFloors.isEmpty()) return state
+        val marks = state.keptSignedOutAtMs.mapValues { minOf(it.value, nowMs) }
+        // A negative difference overflowed: far longer ago than the keep.
+        val expired = marks.filterValues { (nowMs - it).let { d -> d < 0 || d >= Outbox.SIGNED_OUT_KEEP_MS } }.keys
+        // A signed-in account's floor-only records (left by a sign-out) go too once its mark expired; live ones stay.
+        val floorOnly = { r: DaysDoneRecord -> r.sent.isEmpty() && r.pending.isEmpty() && r.clears.isEmpty() && r.sendingMs == null }
+        val next = state.copy(
+            records = state.records.filter { it.userId !in expired || (it.userId == signedIn && !floorOnly(it)) },
+            keptFloors = state.keptFloors.filter { it.userId !in expired && (it.userId in marks || it.userId == signedIn) },
+            keptSignedOutAtMs = marks - expired,
+        )
+        return if (next == state) state else next
+    }
 
     /**
      * 403 `too_many_programmes`: the server stored nothing for [programmeId], so its pending changes and clears for
@@ -395,10 +502,10 @@ object DaysDone {
     }
 
     /** [req] was answered 2xx: it updates last-sent; a newer change to the same day made meanwhile stays pending. */
-    fun sent(state: DaysDoneState, userId: String, req: DaysDoneRequest): DaysDoneState = settle(state, userId, req, updateSent = true)
+    fun sent(state: DaysDoneState, userId: String, req: DaysDoneRequest, nowMs: Long): DaysDoneState = settle(state, userId, req, updateSent = true, nowMs)
 
     /** [req] was refused for good (changes answered 400, or an unusable path id): it goes without changing last-sent. */
-    fun dropped(state: DaysDoneState, userId: String, req: DaysDoneRequest): DaysDoneState = settle(state, userId, req, updateSent = false)
+    fun dropped(state: DaysDoneState, userId: String, req: DaysDoneRequest, nowMs: Long): DaysDoneState = settle(state, userId, req, updateSent = false, nowMs)
 
     fun waitUntil(state: DaysDoneState, userId: String, untilMs: Long, attempts: Int): DaysDoneState =
         state.copy(waits = state.waits + (userId to DaysDoneWait(untilMs, attempts)))
@@ -422,8 +529,9 @@ object DaysDone {
         return maxOf(earliest, wait, nowMs)
     }
 
-    private fun settle(state: DaysDoneState, userId: String, req: DaysDoneRequest, updateSent: Boolean): DaysDoneState {
+    private fun settle(state: DaysDoneState, userId: String, req: DaysDoneRequest, updateSent: Boolean, nowMs: Long): DaysDoneState {
         val r = find(state, userId, req.programmeId) ?: return state
+        val server = serverSeen(state, nowMs)
         val next = when (req) {
             // By path, as the request may predate a re-stamp; a newer Clear all of the same path stays when sent.
             is DaysDoneRequest.Clear -> {
@@ -434,11 +542,11 @@ object DaysDone {
                     // An accepted clear's stamp floors a newer clear of its path still waiting, and the next Clear all;
                     // an earlier stamp of it sent with no answer joins capped, as the server refuses one over 24 h ahead.
                     val stamp = req.clear.clearedAtEpochMs
-                    val cap = unansweredCap(maxOf(state.serverSeenMs ?: stamp, stamp))
+                    val cap = unansweredCap(maxOf(server ?: stamp, stamp))
                     val top = maxOf(stamp, gone.mapNotNull { it.sentMs }.maxOrNull()?.let { minOf(it, cap) } ?: stamp)
                     val clears = rest.map { if (it.pathId == path) raise(it, top) else it }
                     // Changes held behind it, and later ones, stay stamped after it (S + 1).
-                    afterFloors(state.serverSeenMs, r.copy(clears = clears, sentMaxMs = maxOf(r.sentMaxMs ?: top, top), clearedMs = maxOf(r.clearedMs ?: top, top)))
+                    afterFloors(server, r.copy(clears = clears, sentMaxMs = maxOf(r.sentMaxMs ?: top, top), clearedMs = maxOf(r.clearedMs ?: top, top)))
                 }
             }
             is DaysDoneRequest.Changes -> {
@@ -456,7 +564,7 @@ object DaysDone {
                 val sentMax = if (top == null || r.clears.isNotEmpty()) r.sentMaxMs else maxOf(r.sentMaxMs ?: top, top)
                 // Answered (counted above, or in the clears' floors) or refused: no longer in flight.
                 val sending = r.sendingMs?.takeIf { it != batchTop }
-                afterFloors(state.serverSeenMs, r.copy(sent = sent, pending = r.pending.filter { it !in gone }, clears = clears, sentMaxMs = sentMax, sendingMs = sending))
+                afterFloors(server, r.copy(sent = sent, pending = r.pending.filter { it !in gone }, clears = clears, sentMaxMs = sentMax, sendingMs = sending))
             }
         }
         // A clear the server accepted clears that path's days there again; other given-up paths stay.
@@ -485,6 +593,8 @@ object DaysDone {
 
     /** Programmes whose seen times are kept (most recently changed first). */
     const val MAX_SEEN_PROGRAMMES = 50
+    /** Kept floors over sign-out ([DaysDoneState.keptFloors]); the most recently signed-out accounts' stay. */
+    const val MAX_KEPT_FLOORS = 100
     /** A re-refused clear's first hold; it doubles per refusal up to [Outbox.MAX_RETRY_AFTER_MS]. */
     const val HOLD_BASE_MS = 3600_000L
     /** A refused clear is given up this long after its first refusal (ET-95)... */
@@ -509,7 +619,21 @@ object DaysDone {
     const val MAX_SERVER_AHEAD_MS = 365L * 24 * 3600_000L
 
     /** True when a reply's Date [ms] may be used for a re-stamp and saved: from [MIN_SERVER_MS] to a year after [nowMs]. */
-    fun plausibleServerMs(ms: Long, nowMs: Long): Boolean = ms >= MIN_SERVER_MS && ms - nowMs <= MAX_SERVER_AHEAD_MS
+    fun plausibleServerMs(ms: Long, nowMs: Long): Boolean = ms >= MIN_SERVER_MS && ms <= plus(nowMs, MAX_SERVER_AHEAD_MS)
+
+    /** True when a saved phone read time [atMs] is usable at [nowMs]: not before 1970 nor over a year after [nowMs]. */
+    fun plausibleSeenAtMs(atMs: Long, nowMs: Long): Boolean = atMs >= 0 && atMs <= plus(nowMs, MAX_SERVER_AHEAD_MS)
+
+    /**
+     * The saved [DaysDoneState.serverSeenMs], or null (absent) when it fails [plausibleServerMs] at [nowMs]; with no
+     * [nowMs] only its lower bound is checked.
+     */
+    fun serverSeen(state: DaysDoneState, nowMs: Long?): Long? =
+        state.serverSeenMs?.takeIf { if (nowMs == null) it >= MIN_SERVER_MS else plausibleServerMs(it, nowMs) }
+
+    /** The saved [DaysDoneState.serverSeenAtMs], or null when it or [serverSeen] is implausible at [nowMs]. */
+    fun serverSeenAt(state: DaysDoneState, nowMs: Long): Long? =
+        state.serverSeenAtMs?.takeIf { serverSeen(state, nowMs) != null && plausibleSeenAtMs(it, nowMs) }
 
     /**
      * The server time to use for a plausible Date [dateMs] read at phone time [nowMs] (ET-97): at most [refMs] (the saved
@@ -527,12 +651,15 @@ object DaysDone {
      */
     fun newServerReference(refMs: Long?, refAtMs: Long?, dateMs: Long, nowMs: Long): Boolean {
         val expected = expectedServerMs(refMs, refAtMs, nowMs) ?: return true
-        return dateMs >= expected - SERVER_RISE_MARGIN_MS && dateMs <= plus(expected, SERVER_RISE_MARGIN_MS)
+        return dateMs >= minus(expected, SERVER_RISE_MARGIN_MS) && dateMs <= plus(expected, SERVER_RISE_MARGIN_MS)
     }
 
-    /** [refMs] + the phone time since [refAtMs]; null (no bound) when either is missing, stale or the clock moved back. */
+    private fun minus(a: Long, b: Long): Long = if (a < Long.MIN_VALUE + b) Long.MIN_VALUE else a - b
+
+    /** [refMs] + the phone time since [refAtMs]; null (no bound) when either is missing, implausible, stale or the clock moved back. */
     private fun expectedServerMs(refMs: Long?, refAtMs: Long?, nowMs: Long): Long? {
         if (refMs == null || refAtMs == null || refAtMs > nowMs) return null
+        if (!plausibleServerMs(refMs, nowMs) || !plausibleSeenAtMs(refAtMs, nowMs)) return null
         val elapsed = nowMs - refAtMs // negative only on overflow: no bound
         if (elapsed < 0 || elapsed > SERVER_RECHECK_MS) return null
         return plus(refMs, elapsed)
@@ -691,8 +818,8 @@ class DaysDoneRunner(
         /** The server time from this run's latest plausible Date, bounded by [DaysDone.boundedServerMs]. */
         var serverMs: Long? = null
         /** The reference Date and the phone time it was read; saved with the next outcome, not as a write of its own. */
-        var refMs: Long? = state.serverSeenMs
-        var refAtMs: Long? = state.serverSeenAtMs
+        var refMs: Long? = DaysDone.serverSeen(state, nowMs())
+        var refAtMs: Long? = refMs?.let { DaysDone.serverSeenAt(state, nowMs()) }
         var refNew = false
 
         /** Clears first (each as currently saved, skipping held ones), then changes rebuilt from the saved state. */
@@ -703,13 +830,13 @@ class DaysDoneRunner(
                     val c = DaysDone.pendingClear(state, userId, req.programmeId, req.clear.pathId) ?: continue
                     if (!DaysDone.due(c, nowMs())) continue
                     val now = DaysDoneRequest.Clear(req.programmeId, c)
-                    if (!DaysDone.safePathId(c.pathId)) apply { DaysDone.dropped(it, userId, now) } else send(now, c.pathId)
+                    if (!DaysDone.safePathId(c.pathId)) apply { DaysDone.dropped(it, userId, now, nowMs()) } else send(now, c.pathId)
                 }
                 if (agreed) for (req in DaysDone.requests(state, userId)) {
                     if (req !is DaysDoneRequest.Changes || req.programmeId in refused) continue
                     if (DaysDone.hasClear(state, userId, req.programmeId)) continue
                     val path = resolve(req.programmeId)
-                    if (path == null) apply { DaysDone.dropped(it, userId, req) } else send(req, path)
+                    if (path == null) apply { DaysDone.dropped(it, userId, req, nowMs()) } else send(req, path)
                 }
                 // Nothing failed (at most some requests were dropped): the backoff starts over.
                 if (userId in state.waits) apply { DaysDone.clearWait(it, userId) }
@@ -750,7 +877,9 @@ class DaysDoneRunner(
                 when (tokens.refreshAfter401()) {
                     RefreshOutcome.AccountGone -> gone()
                     RefreshOutcome.SignedOut -> {
-                        apply { DaysDone.dropAccount(it, userId) }
+                        // Floors are kept under the path ids resolved in this run; the coordinator's sign-out resolves the rest.
+                        val known = paths.entries.mapNotNull { (p, id) -> id?.let { p to it } }.toMap()
+                        apply { DaysDone.signOut(it, userId, known, nowMs(), resolved = false) }
                         throw Stopped(DaysDoneStop.SignedOut, null)
                     }
                     RefreshOutcome.Unavailable -> backOff(DaysDoneStop.Waiting)
@@ -766,13 +895,13 @@ class DaysDoneRunner(
             val r = reply ?: backOff(DaysDoneStop.Waiting)
             val status = r.status
             when {
-                status in 200..299 -> apply { DaysDone.clearWait(DaysDone.sent(it, userId, req), userId) }
+                status in 200..299 -> apply { DaysDone.clearWait(DaysDone.sent(it, userId, req, nowMs()), userId) }
                 status == 400 && req is DaysDoneRequest.Clear -> refusedClear(req, path, r)
                 status == 400 -> {
                     // Permanent (e.g. a stamp too far ahead): this one request goes; only a code is logged.
                     val code = ResultsReply.errorCode(r.body)?.takeIf { CODE.matches(it) } ?: "bad_request"
                     log("upload: days done refused (400 $code)")
-                    apply { DaysDone.dropped(it, userId, req) }
+                    apply { DaysDone.dropped(it, userId, req, nowMs()) }
                 }
                 status == 429 -> waitFor(r.retryAfterSeconds)
                 status == 403 && ResultsReply.errorCode(r.body) == TOO_MANY_PROGRAMMES -> {
@@ -802,7 +931,7 @@ class DaysDoneRunner(
             // As saved now, so a Clear all that replaced it meanwhile counts as new.
             val current = store.state() ?: state
             val c = DaysDone.pendingClear(current, userId, req.programmeId, path) ?: return
-            val server = serverMs ?: maxOf(current.serverSeenMs ?: Long.MIN_VALUE, nowMs() - DaysDone.SERVER_TIME_MARGIN_MS)
+            val server = serverMs ?: maxOf(DaysDone.serverSeen(current, nowMs()) ?: Long.MIN_VALUE, nowMs() - DaysDone.SERVER_TIME_MARGIN_MS)
             val s = DaysDone.restampAt(current, userId, req.programmeId, path, server)
             val changed = c.restampedFor != code || (s != null && s < c.clearedAtEpochMs)
             val now = nowMs()

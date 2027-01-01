@@ -102,7 +102,7 @@ class DaysDoneFloorHardeningTest {
         val r = DaysDoneRecord("u1", "p28", unansweredMs = u, sendingMs = u + hour)
         var s = DaysDone.clearAll(DaysDoneState(records = listOf(r)), "u1", mapOf("p28" to "p28"), t0)
         val req = DaysDoneRequest.Changes("p28", ProgressExport.stamped(listOf(ProgressExport.Stamped(1, true, u + hour))).single())
-        s = DaysDone.dropped(s, "u1", req)
+        s = DaysDone.dropped(s, "u1", req, t0)
         val c = s.records.single().clears.single()
         assertNull(c.sendingFloorMs)
         assertEquals(t0 + capped, c.unansweredFloorMs) // U itself capped
@@ -137,7 +137,7 @@ class DaysDoneFloorHardeningTest {
 
     private fun accepted(c: PendingClear, serverSeen: Long?): DaysDoneRecord {
         val s = DaysDoneState(records = listOf(DaysDoneRecord("u1", "p28", clears = listOf(c))), serverSeenMs = serverSeen)
-        return DaysDone.sent(s, "u1", DaysDoneRequest.Clear("p28", c)).records.single()
+        return DaysDone.sent(s, "u1", DaysDoneRequest.Clear("p28", c), t0).records.single()
     }
 
     @Test fun anAcceptedClearCapsTheEarlierUnansweredStampOfTheClearsItSettles() {
