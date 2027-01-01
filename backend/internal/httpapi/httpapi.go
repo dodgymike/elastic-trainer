@@ -199,7 +199,12 @@ func render(header http.Header, handle handlerFunc, r *http.Request) (status int
 		}
 	}()
 	res, err := handle(r)
-	if cookie, ok := res.body.(setCookie); ok && err == nil && res.status == http.StatusNoContent {
+	if cookie, ok := res.body.(setCookie); ok {
+		// In any other reply the cookie would be lost, or sent as JSON.
+		if err != nil || res.status != http.StatusNoContent {
+			status, body, code = renderError(header, errInternal)
+			return status, body, code, nil
+		}
 		header.Set("Set-Cookie", string(cookie))
 		return res.status, nil, "", nil
 	}

@@ -82,8 +82,8 @@ const sqlApplyDayChanges = `WITH seen AS (
 SELECT CAST((SELECT pg_catalog.count(*) FROM seen) AS bigint), CAST((SELECT pg_catalog.count(*) FROM turn) AS bigint),
     CAST((SELECT room.ok FROM room) AS boolean), CAST((SELECT pg_catalog.count(*) FROM kept) AS bigint)`
 
-// "fits" is true if the programme still has days, was already without any, or is one more without any that there is
-// room for. If not, its row goes: no clear is refused, but this one's time is not kept.
+// "others" is the account's other programmes without days. "oldest" is those of them past the limit once this one has no
+// days either; it is empty if this one still has some.
 const sqlClearProgress = `WITH seen AS (
     SELECT u.id, u.xmin AS version FROM trainer.users AS u WHERE u.id = CAST(:user AS text)
 ), turn AS (
@@ -93,22 +93,22 @@ const sqlClearProgress = `WITH seen AS (
 ), stored AS (
     SELECT d.changed_at_epoch_ms AS changed FROM trainer.progress_days AS d
     WHERE d.user_id = CAST(:user AS text) AND d.programme_id = CAST(:programme AS text)
-), empty AS (
-    SELECT p.id FROM trainer.progress_programmes AS p WHERE p.user_id = CAST(:user AS text)
+), others AS (
+    SELECT p.id, p.cleared_at_epoch_ms AS cleared FROM trainer.progress_programmes AS p
+    WHERE p.user_id = CAST(:user AS text) AND p.id <> CAST(:programme AS text)
         AND NOT EXISTS (SELECT 1 FROM trainer.progress_days AS d WHERE d.user_id = p.user_id AND d.programme_id = p.id)
-), room AS (
-    SELECT EXISTS (SELECT 1 FROM stored WHERE stored.changed > CAST(:cleared AS bigint))
-        OR EXISTS (SELECT 1 FROM empty WHERE empty.id = CAST(:programme AS text))
-        OR (SELECT pg_catalog.count(*) FROM empty) < CAST(:most AS bigint) AS fits
+), oldest AS (
+    SELECT others.id FROM others WHERE NOT EXISTS (SELECT 1 FROM stored WHERE stored.changed > CAST(:cleared AS bigint))
+    ORDER BY others.cleared DESC, others.id DESC OFFSET CAST(:most AS bigint) - 1
 ), dropped AS (
     DELETE FROM trainer.progress_days AS d USING turn
     WHERE d.user_id = turn.id AND d.programme_id = CAST(:programme AS text) AND d.changed_at_epoch_ms <= CAST(:cleared AS bigint)
 ), forgotten AS (
-    DELETE FROM trainer.progress_programmes AS p USING turn, room
-    WHERE p.user_id = turn.id AND p.id = CAST(:programme AS text) AND NOT room.fits
+    DELETE FROM trainer.progress_programmes AS p USING turn, oldest
+    WHERE p.user_id = turn.id AND p.id = oldest.id
 ), saved AS (
     INSERT INTO trainer.progress_programmes AS p (user_id, id, cleared_at_epoch_ms)
-    SELECT turn.id, CAST(:programme AS text), CAST(:cleared AS bigint) FROM turn CROSS JOIN room WHERE room.fits
+    SELECT turn.id, CAST(:programme AS text), CAST(:cleared AS bigint) FROM turn
     ON CONFLICT (user_id, id) DO UPDATE SET cleared_at_epoch_ms = greatest(p.cleared_at_epoch_ms, EXCLUDED.cleared_at_epoch_ms)
 )
 SELECT CAST((SELECT pg_catalog.count(*) FROM seen) AS bigint), CAST((SELECT pg_catalog.count(*) FROM turn) AS bigint)`
@@ -178,8 +178,8 @@ func (s *Store) ApplyDayChanges(ctx context.Context, userID, programmeID string,
 }
 
 // ClearProgress drops a programme's days changed at or before a time and keeps the newest such time, so that older
-// changes arriving later are ignored. For a programme left without days the time is kept only while the account has
-// fewer than MaxEmptyClears others like it. Errors are as for ApplyDayChanges, but there is no limit to refuse it.
+// changes arriving later are ignored. If that leaves the account more than MaxEmptyClears programmes without days, the
+// others of them cleared longest ago are forgotten. Errors are as for ApplyDayChanges, but there is no limit to refuse it.
 func (s *Store) ClearProgress(ctx context.Context, userID, programmeID string, clearedAtEpochMs int64) error {
 	if !validID(userID) || !validResultID(programmeID) || !within(clearedAtEpochMs, maxEpochMs) {
 		return ErrInvalid

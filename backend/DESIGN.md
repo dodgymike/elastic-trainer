@@ -184,9 +184,10 @@ built. So that key is never deleted.
 11. `applied` counts the changes that are now their day's stored change, so sending a request again gives the same
     answer. The rest are `ignored`. One bad change refuses the whole request: `in_future` if the only fault is a time more
     than 24 hours ahead, and otherwise `invalid_request` or the JSON codes of uploads.
-12. An account keeps the clear times of at most 50 programmes without days. A clear past that still drops the days, and
-    its time is not kept, also when the programme had days until then. The limits are `MaxProgrammes` and
-    `MaxEmptyClears` in `internal/pgstore/progress.go`, and both are exact when requests arrive at once.
+12. An account keeps the clear times of at most 50 programmes without days. The clear just made is always kept, even if
+    it is older than the rest. Past the limit, the oldest clear time of another programme without days goes instead, and
+    of equal times the one with the lowest id. The limits are `MaxProgrammes` and `MaxEmptyClears` in
+    `internal/pgstore/progress.go`, and both are exact when requests arrive at once.
 13. `GET /v1/results` is left out of version 1. When it is added, it should page by the time the server received a
     result, not `startedAtEpochMs`; otherwise a late upload is missed.
 14. `GET /v1/web/results` pages by `startedAtEpochMs` and then `resultId`, as the contract says, starting after the last
@@ -213,7 +214,7 @@ The tables are in the schema `trainer`. The full definition is the files in
 | `users` | `id`; `google_key` is unique | `created_at`, `last_seen_on` (a date) | On deletion, or after 24 months unused, at most 50 a day |
 | `families` | `user_id`, `id` | `generation`, `used`, `revoked`, `created_at`, `expires_at`, `advanced_at` | Once expired, or once 20 are newer |
 | `results` | `user_id`, `id` (the `resultId`) | The upload fields, with `exercises` as `jsonb`, and `received_at` | With the user |
-| `progress_programmes` | `user_id`, `id` (the programme's) | `cleared_at_epoch_ms`, the newest clear; -1 is never | With the user, or by a clear past the limit in section 4 |
+| `progress_programmes` | `user_id`, `id` (the programme's) | `cleared_at_epoch_ms`, the newest clear; -1 is never | With the user, or, if without days, by a clear of another programme past the limit in section 4 |
 | `progress_days` | `user_id`, `programme_id`, `day` | `done`, `changed_at_epoch_ms`: the day's newest change | With the programme, or by a clear |
 | `rate_counters` | `user_id` | `minute`, `count`: one row per user, reused each minute | Once over an hour old |
 | `nonces` | `hash` (SHA-256 of the nonce's random part) | `expires_at`, an hour after the nonce itself expires | Once expired |
