@@ -290,8 +290,9 @@
 - [x] ET-74 · Contract v0.3: web session, read API, days-done write — P2
   Agree with the backend session the web cookie session, GET /v1/web/results and /v1/web/progress, PUT /v1/progress/{programmeId}, CSRF/Origin rules, CSP and caching; add invented example JSON under docs/examples.
   _Proof: bash scripts/check-no-health-text.sh design/handover/denylist.txt_
-- [~] ET-99 · Treat the CDN's per-address limit (bare 403) like a 429 across app and site — in progress
+- [x] ET-99 · Treat the CDN's per-address limit (bare 403) like a 429 across app and site
   The backend's CloudFront limit is now 600 requests per network address in 5 minutes, counting every request. A 403 with no JSON error code comes from it and can hit any call. App and website: treat it like a 429 without Retry-After (sign-out keeps its retry queued; uploads and days-done back off; never treat it as signed-out). Owner-approved wording (2027-01-01): one general message everywhere, including sign-in: "Too many requests from this network. Wait a few minutes, then try again." Privacy phrase in app account text, website sign-in page and README changes to "It also uses your internet address briefly to limit how many requests one address can make. We don't store it." Update DECISIONS D52/D53 and docs/backend-api.md. Agreed with backend session (bus 4905).
+  _Proof: git show --stat 5aff25b_
 - [x] ET-96 · Upload: stamp a days-done clear no earlier than accepted changes — P2
   Raised by the backend review (BE-15). The first Delete all progress clear is stamped at phone time, so after a fast clock is corrected it can be earlier than changes the server already accepted, and those days stay. A clear must never be stamped below the newest change or clear this phone has had accepted for that programme, on the first try too, keeping ET-93 and ET-95 behaviour. Behind SEND_DAYS_DONE.
   _Proof: cd android && ./gradlew testDebugUnitTest_
@@ -347,6 +348,13 @@
 - [x] ET-77 · Upload: days-done agreement in upload settings — P2
   Per-account agreement and SEND_DAYS_DONE flag (off). Depends on ET-75.
   _Proof: (cd android && ./gradlew testDebugUnitTest)_
+- [ ] ET-100 · Network-limit follow-ups from ET-99 — P3
+  Follow-ups raised in ET-99 reviews, not fixed there:
+  (a) Use a longer first wait (about 5 minutes) when the reason is the network limit, since uploads, days done and logout retries start at 30 s inside the 5-minute window.
+  (b) Android auth path: read `error` the way ResultsReply does, so a body like {"error":"forbidden","message":5} isn't taken as the limit.
+  (c) Website: a plain 429 on reads could show the too-many-requests text instead of "Couldn't load your results." The Load more limit text could end "Then press Load more." (needs owner approval of wording).
+  (d) Cleanup: sessionStateOf in web/src/api/session.ts is test-only; SignInLimitedTest.kt and test names still say SignInLimited.
+  (e) From earlier reviews, ET-80 low UI items: heading semantics on delete dialogs, ScrollingBody for the delete-account dialog, a misleading log line, preview flag docs.
 - [x] ET-78 · Upload: days-done sync job — P2
   Latest snapshot per account and programme, PUT on the upload worker, consent re-checked, account_gone purge. Depends on ET-74, ET-76, ET-77.
   _Proof: (cd android && ./gradlew testDebugUnitTest)_
