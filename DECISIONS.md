@@ -990,7 +990,8 @@ Numbered, dated, append-only.
     not done (agreement time only for days with no stored time), so an old phone cannot revive days cleared elsewhere.
     The 51st programme gets 403 `too_many_programmes`; the app then holds only that programme's items and keeps
     uploading the rest. "Delete all progress" while signed in always sends the clear, whatever the upload switch says,
-    queued and retried until it goes through or the user signs out or the account is gone (owner decision).
+    queued and retried until it goes through or the user signs out or the account is gone (owner decision; a clear the
+    server keeps refusing is given up, see ET-95 below).
   - Notice and agreement (ET-79, 2026-12-28): switching uploads on while they are already on for that account changes
     nothing, so both the days-done and after-run agreements and the after-run start time are kept; only an off-to-on
     change, another account, switching off or removing the account drops them. Only "Keep uploads on" on the one-time
@@ -1009,7 +1010,7 @@ Numbered, dated, append-only.
     agreement or sign-in time only when none is stored, and never a clear. "Delete all progress" while signed in
     always queues a clear for each day-based programme and each programme sent before, whatever the switch (owner
     decision); the path id is looked up before the id table is wiped, and it is retried until it goes through, the
-    account is gone or the user signs out. Replies: 400 to a changes request dropped with a logged code only (a 400 to
+    account is gone or the user signs out (or, for a refused clear, until ET-95's give-up). Replies: 400 to a changes request dropped with a logged code only (a 400 to
     a clear is re-stamped and retried, see ET-93 below), 401 refresh once, `account_gone` purges, 429/503 honour
     `Retry-After` (24 h cap), 403 `too_many_programmes` drops only that programme's pending items, other 4xx a 1 h
     floor. Accepted gaps, to be confirmed by the owner before ET-80: a clear done while signed out, dropped by sign-out
@@ -1021,7 +1022,7 @@ Numbered, dated, append-only.
     accepted; (4) a clear record per built-in programme at Delete all progress is accepted; (5) seen times belonging
     to the phone, not the account, is accepted. README and help text must say (4) and (5) when ET-80 turns this on.
   - Refused clears (ET-93, 2026-12-28), carrying out answer (1); all behind `SEND_DAYS_DONE`. A clear refused with 400
-    is never dropped. It is re-stamped to S = max(min(server time, its stamp, oldest pending change of that
+    is not dropped here (ET-95 adds a give-up below). It is re-stamped to S = max(min(server time, its stamp, oldest pending change of that
     programme - 1), floor) and sent again at once, at most once per clear per run, and only if the 400 code differs
     from the one it was last re-stamped for or S is earlier than its stamp. The floor is the newest change stamp from
     this phone the server accepted (2xx) for that programme since the last Delete all progress, so the clear still
@@ -1031,14 +1032,37 @@ Numbered, dated, append-only.
     doubling on each further refusal, capped at 24 h; a hold over 25 h ahead (clock moved back) counts as due. Only
     codes are logged. Changes for that programme wait and go after the clear; a pending change stamped at or before S
     moves to S + 1 so the server does not ignore it (an exception to "stamped when first noticed"). The clear stays
-    queued until it goes through, sign-out (dropped, gap 3) or `account_gone` (purged). A clear refused for a reason
-    other than the clock is retried daily and holds that programme's day changes meanwhile (owner awareness, no give-up
-    path). New `days-done.json` fields (never backed up): per clear `restampedFor`, `refusals`, `notBeforeEpochMs`,
+    queued until it goes through, ET-95's give-up, sign-out (dropped, gap 3) or `account_gone` (purged). A clear refused for a reason
+    other than the clock is retried daily and holds that programme's day changes meanwhile (owner awareness; ET-95 later added
+    a give-up). New `days-done.json` fields (never backed up): per clear `restampedFor`, `refusals`, `notBeforeEpochMs`,
     `floorMs`; per record `sentMaxMs`; per phone `serverSeenMs` (a server clock reading only, kept over sign-out and
     Clear all, gone when the file is deleted). Per-account fields go at sign-out and `account_gone`. Delete all progress
     drops `sentMaxMs` from every record that gets no clear in that call (accepted: its later clear has no floor).
     Accepted gap: a re-stamped clear earlier than the real delete does not remove days ticked on another phone with
     times after S.
+  - Giving up a refused clear (ET-95, 2027-01-01), owner decision. A 400 still re-stamps and retries once per run as
+    above. Otherwise the clear is given up (dropped) only when all hold: its code is not `in_future`
+    (`DaysDone.CLOCK_CODE`; the clear endpoint, not built yet, must answer the 24 h-ahead rule with 400
+    `{"error":"in_future"}`, with a test; results use the same code as a per-item reason);
+    at least 7 days (`GIVE_UP_AFTER_MS`) have passed since its first refusal; and it has been held at least 8 times
+    counting this refusal (`GIVE_UP_MIN_REFUSALS`, so a clock jumped forward cannot give up after a few refusals; with
+    normal backoff the 7 days bind). Else it is held as in ET-93. An `in_future` refusal still counts towards the
+    refusals and the first-refusal time. A body with no readable code counts as `bad_request`, which can be given up.
+    New per-clear field `firstRefusedMs` (phone time of the first 400; kept by re-stamps; reset to now if phone time is
+    before it). A clear replaced by a new Delete all progress starts fresh; clears saved before ET-95 start their 7
+    days at their first refusal after the update. On give-up only that clear goes (and only if it is still the clear
+    judged; a replacement saved meanwhile is kept and nothing is logged), the changes held behind it are released and
+    go in the same run, and only `upload: days_done_clear_given_up <code>` is logged. New `days-done.json` field
+    `clearGivenUp` (never backed up): account -> server path ids given up. A path leaves only when a clear of that same
+    path gets 2xx (an imported programme's new path after Delete all does not hide the old one); an account's entries
+    go at sign-out, `account_gone` and account delete. Settings shows one line while the signed-in account has any
+    entry and `SEND_DAYS_DONE` is on (with the flag off the file is deleted at start). Text
+    `upload_days_done_clear_given_up`: "Delete all progress couldn't remove your days done from our server. To remove
+    them, use Delete my online account below."
+    Owner-approved 2027-01-01 (given directly in the Android session): the wording; the 8-hold minimum; sign-out removes the only notice while the
+    given-up days stay on the server; the account-delete dialog (`account_delete_body`) does not mention days done;
+    after a give-up the phone's last-sent record assumes the server was cleared, so old server days are never sent
+    as not done.
 
 - **D47 (2026-12-28) The website scaffold (`web/`).**
   - Carries out D45's website: the scaffold only. The site is built to static files; hosting is owned by the backend session (D45).

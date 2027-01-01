@@ -53,7 +53,7 @@ import kotlinx.coroutines.flow.first
 /**
  * Debug builds only: the home screen on an INVENTED demo plan held in memory, for committed screenshots
  * (D9: no real programme text in git). `adb shell am start -n com.elasticninja.trainer/.ui.home.HomePreviewActivity
- * [--es tab progress|exercises|went|settings] [--ez done true] [--ei timer N] [--ez dayrun true] [--ez notice true] [--ei longname 1|2] [--ei page N] [--es account signedin|signedout|slow] [--ez uploads true] [--ei waiting N] [--ei held N] [--ei storagefull N] [--ez withafterrun true] [--ez reask true] [--ez withdaysdone true] [--ez daysdoneask true]`; `uploads`, `waiting`, `held` and `storagefull` set the in-memory upload switch; `withafterrun` forces UploadFeatures.SEND_ACTIVITY on for this preview only (the switch text naming after-run sessions) and `reask` shows the one-time after-run notice; `withdaysdone` forces UploadFeatures.SEND_DAYS_DONE on for this preview only (the switch text naming days done) and `daysdoneask` shows the one-time days-done notice; `page` opens that Exercises page (0 first, 6 the summary); `tab` opens that tab first; `dayrun` starts "Run whole day" on today; `longname` gives the first exercise a long (1) or a longer, wrapping (2) invented name; `notice` offers the lock-screen notice again (in memory); `done` shows weeks 1 and 2 done, with today on week 2's rest day; `timer` starts the
+ * [--es tab progress|exercises|went|settings] [--ez done true] [--ei timer N] [--ez dayrun true] [--ez notice true] [--ei longname 1|2] [--ei page N] [--es account signedin|signedout|slow] [--ez uploads true] [--ei waiting N] [--ei held N] [--ei storagefull N] [--ez withafterrun true] [--ez reask true] [--ez withdaysdone true] [--ez daysdoneask true] [--ez cleargivenup true]`; `uploads`, `waiting`, `held` and `storagefull` set the in-memory upload switch; `withafterrun` forces UploadFeatures.SEND_ACTIVITY on for this preview only (the switch text naming after-run sessions) and `reask` shows the one-time after-run notice; `withdaysdone` forces UploadFeatures.SEND_DAYS_DONE on for this preview only (the switch text naming days done) and `daysdoneask` shows the one-time days-done notice; `cleargivenup` shows the given-up days-done clear line; `page` opens that Exercises page (0 first, 6 the summary); `tab` opens that tab first; `dayrun` starts "Run whole day" on today; `longname` gives the first exercise a long (1) or a longer, wrapping (2) invented name; `notice` offers the lock-screen notice again (in memory); `done` shows weeks 1 and 2 done, with today on week 2's rest day; `timer` starts the
  * timer for today's item N (0 timed, 1 reps, 3 sets, 5 a count-up test). Its runs and pace/rest edits are never stored.
  * `--ez afterrun true` puts three invented sessions in How it went's after-run list.
  * `--ez chooser true [--ez postrun false]` opens on the start chooser first (ET-69); `postrun false` hides the two post-run
@@ -99,7 +99,7 @@ class HomePreviewActivity : ComponentActivity() {
         val afterRunLog = demoAfterRunLog(intent.getBooleanExtra("afterrun", false))
         val demoUploads = demoAccount?.let { DemoUploadSwitch(intent.getBooleanExtra("uploads", false), intent.getIntExtra("waiting", 0), intent.getIntExtra("held", 0), intent.getIntExtra("storagefull", 0),
             afterRun = intent.getBooleanExtra("withafterrun", false) || intent.getBooleanExtra("reask", false), reask = intent.getBooleanExtra("reask", false),
-            daysDone = intent.getBooleanExtra("withdaysdone", false) || intent.getBooleanExtra("daysdoneask", false), daysDoneAsk = intent.getBooleanExtra("daysdoneask", false)) }
+            daysDone = intent.getBooleanExtra("withdaysdone", false) || intent.getBooleanExtra("daysdoneask", false), daysDoneAsk = intent.getBooleanExtra("daysdoneask", false), clearGivenUp = intent.getBooleanExtra("cleargivenup", false)) }
         setContent {
             TrainerTheme {
                 CompositionLocalProvider(LocalAccountController provides demoAccount, LocalUploadSwitch provides demoUploads,
@@ -153,9 +153,9 @@ private fun ComponentActivity.demoAccountController(signedIn: Boolean, slow: Boo
 
 /** The upload switch over memory only: nothing is queued, stored or sent. */
 private class DemoUploadSwitch(on: Boolean, waiting: Int, held: Int, storageFull: Int, afterRun: Boolean, reask: Boolean,
-    daysDone: Boolean = false, daysDoneAsk: Boolean = false) : UploadSwitch {
+    daysDone: Boolean = false, daysDoneAsk: Boolean = false, clearGivenUp: Boolean = false) : UploadSwitch {
     override val status = MutableStateFlow(UploadStatus(on || reask || daysDoneAsk, waiting.coerceAtLeast(0), held.coerceAtLeast(0), storageFull.coerceAtLeast(0),
-        askAfterRun = reask, includesAfterRun = afterRun, askDaysDone = daysDoneAsk, includesDaysDone = daysDone))
+        askAfterRun = reask, includesAfterRun = afterRun, askDaysDone = daysDoneAsk, includesDaysDone = daysDone, daysDoneClearGivenUp = clearGivenUp))
     override fun setUploads(on: Boolean) { status.value = status.value.copy(enabled = on, askAfterRun = false, askDaysDone = false) }
     override fun refresh() = Unit
     override fun answerAfterRun(keep: Boolean) { status.value = status.value.copy(enabled = keep, askAfterRun = false, askDaysDone = status.value.askDaysDone && keep) }

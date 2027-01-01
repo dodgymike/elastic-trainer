@@ -201,17 +201,22 @@ stamped with the phone time it noticed the change.
 - Records the clear time (the newest wins), drops that programme's day rows changed at or before it, and ignores
   changes that arrive later but are stamped at or before it. 204. Clears are the exception to consent: "Delete all
   progress" while signed in sends one whatever the upload switch or agreement says, for every day-based programme and
-  every programme sent before. It is queued and retried until it goes through, the account is gone or the user signs
-  out (owner decision 2026-12-28). Clears go before changes.
+  every programme sent before. It is queued and retried until it goes through, the account is gone, the user signs
+  out (owner decision 2026-12-28) or the app gives up on it (below). Clears go before changes.
 - If the server refuses a clear with 400 (usually a phone clock over a day fast), the app re-stamps it using the server
   `Date` (never below the newest change the server had accepted from this phone) and retries with backoff: at once
   for a new reason, otherwise held 1 h, doubling, up to 24 h. That programme's pending changes go after the clear; any
-  stamped at or before the new time are moved to just above it. No server change; the 24 h-ahead rule stays.
+  stamped at or before the new time are moved to just above it. The app never gives up on the error code `in_future`.
+  When the clear endpoint is built it must answer a clear stamped more than 24 h ahead with 400 and body
+  `{"error":"in_future"}` (the same code results use as a rejection reason), with a test. Any other refusal is given
+  up after at least 7 days since its first refusal and at least 8 holds (ET-95): the app drops that clear, sends the
+  changes held behind it, and shows one line in Settings. The days stay on the server until the user deletes the online account. No other server change; the
+  24 h-ahead rule stays.
 
 ### Rules for both
 
 - Any `changedAtEpochMs` or `clearedAtEpochMs` more than 24 h ahead of server time: 400, and the whole request is
-  refused.
+  refused; for a clear the body is `{"error":"in_future"}` (5a).
 - `programmeId` uses the id rules of section 4 and goes through the same id swap as results (D28, `UploadIds`).
   At most 50 programmes per account: the 51st gets 403 `{"error":"too_many_programmes"}` and nothing is stored. The
   app then drops only that programme's pending changes and clears, keeps its last-sent record, logs a code and carries

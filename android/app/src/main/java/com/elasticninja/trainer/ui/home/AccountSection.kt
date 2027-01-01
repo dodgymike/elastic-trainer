@@ -251,6 +251,10 @@ private fun UploadControls(uploads: UploadSwitch) {
         Spacer(Modifier.height(4.dp))
         Text(pluralStringResource(R.plurals.upload_held, status.held, status.held), style = MaterialTheme.typography.bodyMedium)
     }
+    if (status.daysDoneClearGivenUp) {
+        Spacer(Modifier.height(4.dp))
+        Text(stringResource(R.string.upload_days_done_clear_given_up), style = MaterialTheme.typography.bodyMedium)
+    }
 }
 
 /**

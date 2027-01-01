@@ -65,6 +65,8 @@
         <item quantity="one">%d result couldn\'t be uploaded. It stays on this phone; there\'s nothing you need to do.</item>
         <item quantity="other">%d results couldn\'t be uploaded. They stay on this phone; there\'s nothing you need to do.</item>
     </plurals>
+    <!-- Owner-approved 2027-01-01 (ET-95). Names the settings_clear and account_delete buttons exactly; the latter is below. -->
+    <string name="upload_days_done_clear_given_up">Delete all progress couldn\'t remove your days done from our server. To remove them, use Delete my online account below.</string>
     <!-- 5,000 is the backend's stored-results cap per account (D36); change both together. -->
     <plurals name="upload_storage_full">
         <item quantity="one">Your account on our server is full (it holds up to 5,000 results), so %d result wasn\'t uploaded. It stays on this phone; there\'s nothing you need to do.</item>

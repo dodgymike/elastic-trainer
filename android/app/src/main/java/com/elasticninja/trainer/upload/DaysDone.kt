@@ -36,6 +36,8 @@ data class PendingClear(
     val refusals: Int = 0,
     val notBeforeEpochMs: Long? = null,
     val floorMs: Long? = null,
+    /** Phone time of its first 400 (kept by a re-stamp, re-anchored if the clock moved back); see [DaysDone.givesUp]. */
+    val firstRefusedMs: Long? = null,
 )
 
 /**
@@ -73,6 +75,11 @@ data class DaysDoneState(
     val seen: Map<String, SeenDays> = emptyMap(),
     /** The last server time read from a days-done reply's Date header; kept over sign-out. */
     val serverSeenMs: Long? = null,
+    /**
+     * Account -> path ids whose refused clear was given up (ET-95); a path id goes only when a clear of that same path
+     * gets a 2xx. Path ids, not programme ids: Delete all swaps an imported programme's path, so the old one stays here.
+     */
+    val clearGivenUp: Map<String, Set<String>> = emptyMap(),
 )
 
 /** One request to send; every clear goes before any changes, so a lost agreement never holds a clear back. */
@@ -183,6 +190,34 @@ object DaysDone {
         return put(state, r.copy(pending = pending, clears = clears))
     }
 
+    /** A 400 to the clear of [path]: its first-refusal time is set now, or re-anchored now if the clock moved back. */
+    fun markRefused(state: DaysDoneState, userId: String, programmeId: String, path: String, nowMs: Long): DaysDoneState {
+        val r = find(state, userId, programmeId) ?: return state
+        val clears = r.clears.map { if (it.pathId == path) it.copy(firstRefusedMs = anchor(it, nowMs)) else it }
+        return put(state, r.copy(clears = clears))
+    }
+
+    private fun anchor(c: PendingClear, nowMs: Long) = c.firstRefusedMs?.takeIf { it <= nowMs } ?: nowMs
+
+    /**
+     * True when a 400 with [code] that would hold [c] gives it up instead: never for [CLOCK_CODE]; else [GIVE_UP_AFTER_MS]
+     * or more since its first refusal and at least [GIVE_UP_MIN_REFUSALS] holds counting this one.
+     */
+    fun givesUp(c: PendingClear, code: String, nowMs: Long): Boolean =
+        code != CLOCK_CODE && c.refusals + 1 >= GIVE_UP_MIN_REFUSALS && nowMs - anchor(c, nowMs) >= GIVE_UP_AFTER_MS
+
+    /**
+     * The [judged] clear is given up if still pending unchanged (same stamp and re-stamp code): it goes, releasing the
+     * changes held behind it, and its path id is remembered for [userId]. Else [state] itself is returned.
+     */
+    fun giveUpClear(state: DaysDoneState, userId: String, programmeId: String, judged: PendingClear): DaysDoneState {
+        val r = find(state, userId, programmeId) ?: return state
+        val now = r.clears.firstOrNull { it.pathId == judged.pathId } ?: return state
+        if (now.clearedAtEpochMs != judged.clearedAtEpochMs || now.restampedFor != judged.restampedFor) return state
+        val ids = state.clearGivenUp[userId].orEmpty() + judged.pathId
+        return tidy(put(state, r.copy(clears = r.clears.filter { it.pathId != judged.pathId }))).copy(clearGivenUp = state.clearGivenUp + (userId to ids))
+    }
+
     /** A clear of [path] refused again: it stays pending, held for 1 h doubling per refusal up to 24 h. */
     fun holdClear(state: DaysDoneState, userId: String, programmeId: String, path: String, nowMs: Long): DaysDoneState {
         val r = find(state, userId, programmeId) ?: return state
@@ -221,7 +256,7 @@ object DaysDone {
 
     /** Sign-out, account gone or deleted: that account's pending items, last-sent record and wait all go. */
     fun dropAccount(state: DaysDoneState, userId: String): DaysDoneState =
-        state.copy(records = state.records.filter { it.userId != userId }, waits = state.waits - userId)
+        state.copy(records = state.records.filter { it.userId != userId }, waits = state.waits - userId, clearGivenUp = state.clearGivenUp - userId)
 
     /**
      * 403 `too_many_programmes`: the server stored nothing for [programmeId], so its pending changes and clears for
@@ -288,7 +323,11 @@ object DaysDone {
                 r.copy(sent = sent, pending = r.pending.filter { it !in gone }, clears = clears, sentMaxMs = sentMax)
             }
         }
-        return tidy(put(state, next))
+        // A clear the server accepted clears that path's days there again; other given-up paths stay.
+        val ids = if (req is DaysDoneRequest.Clear) state.clearGivenUp[userId].orEmpty() - req.clear.pathId else emptySet()
+        val givenUp = if (!updateSent || req !is DaysDoneRequest.Clear) state.clearGivenUp
+            else if (ids.isEmpty()) state.clearGivenUp - userId else state.clearGivenUp + (userId to ids)
+        return tidy(put(state, next)).copy(clearGivenUp = givenUp)
     }
 
     private fun find(state: DaysDoneState, userId: String, programmeId: String) =
@@ -309,6 +348,12 @@ object DaysDone {
     const val MAX_SEEN_PROGRAMMES = 50
     /** A re-refused clear's first hold; it doubles per refusal up to [Outbox.MAX_RETRY_AFTER_MS]. */
     const val HOLD_BASE_MS = 3600_000L
+    /** A refused clear is given up this long after its first refusal (ET-95)... */
+    const val GIVE_UP_AFTER_MS = 7L * 24 * 3600_000L
+    /** ...and only once it has been held at least this many times, counting the last. */
+    const val GIVE_UP_MIN_REFUSALS = 8
+    /** The server's code for a stamp over 24 h ahead (backend results.ReasonInFuture): a clock refusal, never given up. */
+    const val CLOCK_CODE = "in_future"
     /** With no server time known, a re-stamp uses phone time this far back (the server allows 24 h ahead). */
     const val SERVER_TIME_MARGIN_MS = 48 * 3600_000L
     /** A Date header before 2025-01-01T00:00:00Z is implausible: never used for a re-stamp nor saved. */
@@ -562,9 +607,9 @@ class DaysDoneRunner(
         }
 
         /**
-         * A 400 to a clear (usually a phone clock over a day fast): never dropped. A new code, or a server time that
+         * A 400 to a clear (usually a phone clock over a day fast): a new code, or a server time that
          * would stamp it earlier, re-stamps it and retries once now (once per clear per run); else it is held (backing
-         * off) and the run carries on. Only codes are logged.
+         * off), or given up per [DaysDone.givesUp], and the run carries on. Only codes are logged.
          */
         suspend fun refusedClear(req: DaysDoneRequest.Clear, path: String, r: UploadHttpReply) {
             val code = ResultsReply.errorCode(r.body)?.takeIf { CODE.matches(it) } ?: "bad_request"
@@ -575,13 +620,19 @@ class DaysDoneRunner(
             val server = serverMs ?: maxOf(current.serverSeenMs ?: Long.MIN_VALUE, nowMs() - DaysDone.SERVER_TIME_MARGIN_MS)
             val s = DaysDone.restampAt(current, userId, req.programmeId, path, server)
             val changed = c.restampedFor != code || (s != null && s < c.clearedAtEpochMs)
+            val now = nowMs()
             if (changed && restamped.add(req.programmeId to path)) {
-                apply { DaysDone.restampClear(it, userId, req.programmeId, path, code, server) }
+                apply { DaysDone.restampClear(DaysDone.markRefused(it, userId, req.programmeId, path, now), userId, req.programmeId, path, code, server) }
                 log("upload: days_done_clear_restamped")
                 val again = DaysDone.pendingClear(state, userId, req.programmeId, path) ?: return
                 send(DaysDoneRequest.Clear(req.programmeId, again), path)
+            } else if (DaysDone.givesUp(c, code, now)) {
+                // Its changes are no longer held: the changes pass below sends them. A clear replaced meanwhile is left as is.
+                var gaveUp = false
+                apply { old -> DaysDone.giveUpClear(old, userId, req.programmeId, c).also { gaveUp = it !== old } }
+                if (gaveUp) log("upload: days_done_clear_given_up $code")
             } else {
-                apply { DaysDone.holdClear(it, userId, req.programmeId, path, nowMs()) }
+                apply { DaysDone.holdClear(DaysDone.markRefused(it, userId, req.programmeId, path, now), userId, req.programmeId, path, now) }
                 log("upload: days_done_clear_held $code")
             }
         }

@@ -116,6 +116,8 @@ data class UploadStatus(
     val askDaysDone: Boolean = false,
     /** The switch's text names days done ([UploadFeatures.SEND_DAYS_DONE]). */
     val includesDaysDone: Boolean = false,
+    /** A days-done clear the server kept refusing was given up for this account (ET-95). */
+    val daysDoneClearGivenUp: Boolean = false,
 )
 
 /** The "Upload my results" switch as the screen sees it. */
@@ -576,6 +578,7 @@ class UploadCoordinator(
             enabled, pending.count { !it.held && !it.storageFull }, pending.count { it.held }, pending.count { it.storageFull },
             askAfterRun = sendActivity && consent.afterRunAskFor(userId), includesAfterRun = sendActivity,
             askDaysDone = sendDaysDone && consent.daysDoneAskFor(userId), includesDaysDone = sendDaysDone,
+            daysDoneClearGivenUp = sendDaysDone && userId != null && daysDone?.store?.state()?.clearGivenUp?.get(userId).isNullOrEmpty() == false,
         )
     }
 
