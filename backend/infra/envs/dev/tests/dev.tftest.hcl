@@ -358,7 +358,7 @@ run "edge_is_off_by_default" {
       count               = "var.edge_enabled ? 1 : 0"
       environment         = "dev"
       project             = "elastic-trainer"
-      sign_in_limit       = "var.edge_sign_in_limit"
+      request_limit       = "var.edge_request_limit"
       site_hostname       = "trainer.elasticninja.com"
       source              = "../../modules/edge"
       zone_id             = "module.domain.zone_id"

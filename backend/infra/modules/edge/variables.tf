@@ -68,15 +68,17 @@ variable "api_validation_fqdn" {
   nullable = false
 }
 
-variable "sign_in_limit" {
+# The app stops uploading for an hour after a 403 that it doesn't know. The minimum is what the API allows one account,
+# 60 a minute, and leaves no room for anything else.
+variable "request_limit" {
   type        = number
-  default     = 60
+  default     = 600
   nullable    = false
-  description = "Sign-in requests allowed per address in 5 minutes. One sign-in is two requests."
+  description = "Requests allowed per address in 5 minutes, for the API and the website together."
 
   validation {
-    condition     = var.sign_in_limit >= 10 && var.sign_in_limit <= 10000 && floor(var.sign_in_limit) == var.sign_in_limit
-    error_message = "sign_in_limit must be a whole number from 10 to 10000."
+    condition     = var.request_limit >= 300 && var.request_limit <= 10000 && floor(var.request_limit) == var.request_limit
+    error_message = "request_limit must be a whole number from 300 to 10000."
   }
 }
 

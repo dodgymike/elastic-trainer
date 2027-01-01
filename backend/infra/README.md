@@ -162,10 +162,10 @@ what the day allows and still ends as failed. A second run on the same day has o
 
 `modules/edge` puts one CloudFront distribution in front of the API, ready to serve the website too. `/v1/*`, which
 includes the health check, goes to the API's default address. Everything else is the website's, and only on
-`trainer.elasticninja.com`; on any other name it is a 404. AWS WAF limits sign-in calls per address, and nothing else.
-Complete the steps through 3b to finish the setup. We turn on no request logs or samples, because the privacy notice
-says that IP addresses are not stored: don't turn on CloudFront or WAF logs, or WAF's sampled requests. AWS counts
-addresses briefly for the limit, and keeps totals for its own reports.
+`trainer.elasticninja.com`; on any other name it is a 404. AWS WAF limits all requests per address: 600 in 5 minutes
+(`edge_request_limit`). Complete the steps through 3b to finish the setup. We turn on no request logs or samples,
+because the privacy notice says that IP addresses are not stored: don't turn on CloudFront or WAF logs, or WAF's
+sampled requests. AWS counts addresses briefly for the limit, and keeps totals for its own reports.
 
 CloudFront sends the API a secret header, which Terraform makes. The function checks it according to `origin_lock_mode`:
 `off`, `log` (a line `origin check failed` for each request without it) or `enforce` (those get a 403, health included).

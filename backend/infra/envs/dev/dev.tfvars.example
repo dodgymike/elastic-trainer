@@ -19,6 +19,6 @@ db_cluster_arn   = "REPLACE_WITH_DB_CLUSTER_ARN"
 # edge_enabled                 = false
 # edge_api_dns_enabled         = false
 # origin_lock_mode             = "off"
-# edge_sign_in_limit           = 60
+# edge_request_limit           = 600
 # origin_secret_version        = 1
 # origin_secret_also_accepted  = null

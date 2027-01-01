@@ -49,8 +49,6 @@ STAGE = "aws_apigatewayv2_stage"
 # What is new or changed in these is listed for the reader.
 LISTED = {DISTRIBUTION, WEB_ACL, BUCKET_POLICY, "aws_cloudfront_function"}
 CACHING_DISABLED = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad"  # AWS's managed policy
-SIGN_IN_PATHS = {"/v1/auth/google", "/v1/auth/nonce", "/v1/web/session"}
-TRANSFORMATIONS = {"method": ["NONE"], "path": ["URL_DECODE", "NORMALIZE_PATH"]}
 CACHED_ERRORS = {404, 414, 500, 501, 502, 503, 504}  # CloudFront keeps these unless told not to
 OLD_ROUTE = "ANY /v1/auth/{proxy+}"
 THROTTLED = {f"POST /v1/{path}" for path in ("auth/google", "auth/logout", "auth/nonce", "auth/refresh", "web/session")}
@@ -564,29 +562,14 @@ def check_transport(change, index):
     return problems
 
 
-def limits_sign_in(rule):
-    """Whether a web ACL rule blocks by address and counts exactly the sign-in calls."""
+def limits_requests(rule):
+    """Whether a web ACL rule blocks by address and counts every request."""
     rates = blocks(rule, "statement", "rate_based_statement")
     actions = [sorted(k for k, v in action.items() if v) for action in blocks(rule, "action")]
-    if len(rates) != 1 or actions != [["block"]]:
-        return False
-    rate = rates[0]
-    if rate.get("aggregate_key_type") != "IP" or not whole(rate.get("evaluation_window_sec"), 300, 300) \
-            or not whole(rate.get("limit"), 10, 10000):
-        return False
-    found = []
-    for term in pick(rate, "scope_down_statement", "and_statement", "statement"):
-        matches = blocks(term, "byte_match_statement")
-        matches += blocks(term, "or_statement", "statement", "byte_match_statement")
-        field = "method" if all(pick(m, "field_to_match", "method") for m in matches) else \
-            "path" if all(pick(m, "field_to_match", "uri_path") for m in matches) else None
-        for match in matches:
-            steps = {t.get("priority"): t.get("type") for t in blocks(match, "text_transformation")}
-            if match.get("positional_constraint") != "EXACTLY" or not all(type(p) is int for p in steps) \
-                    or [steps[p] for p in sorted(steps)] != TRANSFORMATIONS.get(field):
-                return False
-        found.append((field, {m.get("search_string") for m in matches}))
-    return len(found) == 2 and ("method", {"POST"}) in found and ("path", SIGN_IN_PATHS) in found
+    return len(rates) == 1 and actions == [["block"]] and rates[0].get("aggregate_key_type") == "IP" \
+        and whole(rates[0].get("evaluation_window_sec"), 300, 300) and whole(rates[0].get("limit"), 300, 10000) \
+        and rates[0].get("scope_down_statement") in (None, []) \
+        and not pick(rule, "action", "block", "custom_response")
 
 
 def check_web_acl(change):
@@ -598,8 +581,11 @@ def check_web_acl(change):
         problems.append("sampled_requests_enabled must be false at every level")
     if after.get("scope") != "CLOUDFRONT" or hidden(change, "after", "scope"):
         problems.append("scope must be known and CLOUDFRONT")
-    if len(rules) != 1 or not limits_sign_in(rules[0]):
-        problems.append("the only rule must be the blocking rate rule on exactly the sign-in calls")
+    defaults = [sorted(k for k, v in action.items() if v) for action in blocks(after, "default_action")]
+    if defaults != [["allow"]] or hidden(change, "after", "default_action"):
+        problems.append("default_action must be known and allow")
+    if len(rules) != 1 or not limits_requests(rules[0]):
+        problems.append("the only rule must be the blocking rate rule on every request")
     return problems
 
 

@@ -228,34 +228,15 @@ run "web_acl" {
     condition = jsonencode([for r in aws_wafv2_web_acl.edge.rule : [
       length(r.action[0].block), r.statement[0].rate_based_statement[0].aggregate_key_type,
       r.statement[0].rate_based_statement[0].evaluation_window_sec, r.statement[0].rate_based_statement[0].limit,
-    ]]) == jsonencode([[1, "IP", 300, 60]])
-    error_message = "The rate rule must block over 60 requests per address in 5 minutes."
+    ]]) == jsonencode([[1, "IP", 300, 600]])
+    error_message = "The rate rule must block over 600 requests per address in 5 minutes."
   }
 
-  # Refresh, logout and results must never be here.
   assert {
-    condition = jsonencode([for r in aws_wafv2_web_acl.edge.rule : [
-      for s in r.statement[0].rate_based_statement[0].scope_down_statement[0].and_statement[0].statement[1].or_statement[0].statement : [
-        s.byte_match_statement[0].search_string, s.byte_match_statement[0].positional_constraint,
-        length(s.byte_match_statement[0].field_to_match[0].uri_path),
-        { for t in s.byte_match_statement[0].text_transformation : t.priority => t.type },
-      ]
-      ]]) == jsonencode([[
-      for p in ["/v1/auth/google", "/v1/auth/nonce", "/v1/web/session"] : [p, "EXACTLY", 1, { "0" = "URL_DECODE", "1" = "NORMALIZE_PATH" }]
-    ]])
-    error_message = "The rate rule must count exactly the sign-in calls."
-  }
-
-  # GET /v1/web/session is a check on every page load.
-  assert {
-    condition = jsonencode([for r in aws_wafv2_web_acl.edge.rule : [
-      for s in r.statement[0].rate_based_statement[0].scope_down_statement[0].and_statement : [
-        length(s.statement), s.statement[0].byte_match_statement[0].search_string,
-        s.statement[0].byte_match_statement[0].positional_constraint,
-        length(s.statement[0].byte_match_statement[0].field_to_match[0].method),
-      ]
-    ]]) == jsonencode([[[2, "POST", "EXACTLY", 1]]])
-    error_message = "The rate rule must count POST only."
+    condition = flatten([for r in aws_wafv2_web_acl.edge.rule : [
+      for s in r.statement[0].rate_based_statement : s.scope_down_statement
+    ]]) == []
+    error_message = "The rate rule must count every request: the CloudFront plan refused one that doesn't."
   }
 
   assert {
@@ -410,10 +391,10 @@ run "limit_too_low" {
   command = plan
 
   variables {
-    sign_in_limit = 9
+    request_limit = 299
   }
 
-  expect_failures = [var.sign_in_limit]
+  expect_failures = [var.request_limit]
 }
 
 run "endpoint_is_the_custom_domain" {
