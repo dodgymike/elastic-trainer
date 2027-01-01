@@ -251,15 +251,15 @@ stamped with the phone time it noticed the change.
   At most 50 programmes per account: the 51st gets 403 `{"error":"too_many_programmes"}` and nothing is stored. The
   app then drops only that programme's pending changes and clears, keeps its last-sent record, logs a code and carries
   on with results and its other programmes.
-- A clear is never refused with `too_many_programmes`. A clear for a programme with no stored days always gets 204 and
-  does not count towards the 50; the server keeps its clear time so an older change arriving later stays ignored, for
-  at most 50 such empty clears per account (past that it is still 204 and nothing new is kept). Agreed with the
-  backend session 2026-12-28.
+- A clear is never refused with `too_many_programmes` and always gets 204. The server keeps its clear time so an older
+  change arriving later stays ignored. The server keeps the clear times of at most 50 programmes without days: today a
+  further clear is still 204 but its time isn't kept; from the next server release the oldest such clear time goes
+  instead. Agreed with the backend session 2026-12-28 and 2027-01-01 (bus 4882).
 - 400 `invalid_request` covers a repeated day, 0 or more than 400 changes, any bad value and a bad programme id.
   400 `in_future` applies only when nothing else is wrong. Malformed JSON and unknown or repeated fields keep the
   upload codes (section 4).
-- A programme whose days are all `done: false`, or that was cleared, still counts towards the 50 and appears in
-  `GET /v1/web/progress` with `daysDone: []`.
+- A programme whose days are all `done: false` counts towards the 50. A clear that leaves it without days takes it out
+  of that count. Both appear in `GET /v1/web/progress` with `daysDone: []`.
 - The daily upload limit does not apply to days done; only the per-account minute limit does.
 - Otherwise the same 401, `account_gone`, 429, 503 and `Retry-After` rules as uploads (sections 4 and 6).
   Agreed with the backend session 2027-01-01 (bus 4624, 4625).
