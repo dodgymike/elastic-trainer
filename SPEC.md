@@ -307,8 +307,9 @@
   _Proof: (cd web && npm ci && npm test && npm run e2e)_
 - [ ] ET-91 · Docs: website build, privacy and deploy handoff — P2
   Website build, privacy and deploy handoff docs. Depends on ET-89, ET-90, ET-80.
-- [~] ET-98 · Upload: keep the days-done floor through sign-out; honest notice — P2, in progress
+- [x] ET-98 · Upload: keep the days-done floor through sign-out; honest notice — P2
   Owner decisions 2027-01-01 (given directly in the Android session): (1) keep one max stamp per account and server programme id through sign-out so Delete all progress after signing back in is never stamped below what the server holds; stored in noBackupFilesDir/upload, never backed up, removed on account delete and account_gone and at most 30 days after sign-out. (2) Change the days-done notice sentence to: They stay on our server until you delete your online account. Delete all progress, while signed in, normally removes them too; signing out or turning uploads off doesn't. (3) Security L2: ignore a saved server reference that fails plausibility bounds. (4) Docs nit: server-time trade-off wording says too loose or too tight. Behind SEND_DAYS_DONE.
+  _Proof: cd android && ./gradlew testDebugUnitTest_
 - [x] ET-76 · Upload: keep-list for days done — P2
   PROGRESS_UPLOAD_FIELDS and ProgressExport with keep-list tests and id swap. Depends on ET-75.
   _Proof: (cd android && ./gradlew testDebugUnitTest)_
@@ -347,6 +348,7 @@
 - [x] ET-78 · Upload: days-done sync job — P2
   Latest snapshot per account and programme, PUT on the upload worker, consent re-checked, account_gone purge. Depends on ET-74, ET-76, ET-77.
   _Proof: (cd android && ./gradlew testDebugUnitTest)_
-- [ ] ET-80 · Upload: turn on days-done uploads — P2
+- [x] ET-80 · Upload: turn on days-done uploads — P2
   Flip the flag after owner wording approval and backend deploy. Depends on ET-78, ET-79.
+  _Proof: cd android && ./gradlew testDebugUnitTest_
 
