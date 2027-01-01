@@ -58,7 +58,7 @@
 - [x] BE-3 · Backend: Google sign-in and access tokens — P1
   POST /v1/auth/nonce and POST /v1/auth/google as in docs/backend-api.md, tested with generated keys and a fake key server, no real Google accounts. Depends on BE-2.
   _Proof: cd backend && go test -race ./..._
-- [ ] BE-14 · Backend: sign-in limit per internet address — P1
+- [~] BE-14 · Backend: sign-in limit per internet address — P1, in progress
   Done means: owner has seen the price and plan, limit active on dev, no client addresses logged.
 - [x] ET-58 · Docs: agree and commit the backend API contract (docs/backend-api.md) — docs, P1
   Contract drafted by the Android session and sent to the backend session over the agent bus 2026-12-26: Google sign-in ID token verified by the backend, backend-issued access and rotating refresh tokens, keep-list-only results upload idempotent on sessionId, account deletion, minimal personal data. Commit once both sides agree.
@@ -107,9 +107,13 @@
 - [x] ET-64 · Upload: 'Upload my results' switch and background upload job — app, P1
   Per-account upload switch in Settings (shown when signed in, off by default, kept out of backup per D28/D29); results saved while the switch is on are queued; a WorkManager job runs UploadRunner with a network constraint and the runner's next-run hint; AccountEvents wired to the outbox (sign-out keeps 30 days, account gone/deleted purge) and to UploadSettingsStore.onAccountRemoved; real results sender over HttpTransport with a ~1 MB reply cap; OutboxSaver applied under OutboxStore's lock. Depends on ET-59, ET-62.
   _Proof: (cd android && ./gradlew testDebugUnitTest)_
+- [~] BE-16 · Backend: website sign-in and read endpoints — P1, in progress
+  Contract section 5b of docs/backend-api.md: cookie session, GET results with paging, and GET progress. GET progress depends on BE-15.
 - [x] ET-61 · Upload: swap imported plans' ids for random codes before upload — P3
   Owner decision 2026-12-26 (D28): programmeId, sessionId and exerciseId from a plan loaded from a file are replaced with stable random ids, kept on the phone (excluded from upload, included or excluded from backup deliberately), before any upload; built-in programmes upload their fixed codes. Needs a mapping store, tests, privacy review.
   _Proof: ./gradlew testDebugUnitTest lintVitalRelease_
+- [~] BE-15 · Backend: store which programme days are done — P1, in progress
+  Contract section 5a of docs/backend-api.md: the changes and clear endpoints, their limits, and cover by account deletion, the inactive-account sweep and the re-delete after a backup restore.
 - [x] BE-1 · Backend: Go service skeleton with a health check, running locally — P1
   Go module in backend/ with cmd/api (Lambda entry point), cmd/local (plain HTTP server for development) and internal/httpapi. GET /v1/health returns 200. Strict JSON reading, the contract's error format and request logging without bodies or tokens. No AWS resources. Done when the server runs locally, the tests pass and backend/scripts/check-no-secrets.py is clean. See backend/DESIGN.md.
   _Proof: cd backend && go test -race ./..._
@@ -307,8 +311,9 @@
 - [x] ET-93 · Upload: re-stamp and retry a days-done clear the server refuses — P2
   Owner decision 2026-12-28 (D46): when POST /v1/progress/{id}/clear gets 400 (usually clearedAtEpochMs more than 24 h ahead of the server), the app re-stamps the clear with a time the server accepts (for example the reply's Date header, else the last accepted server time) and retries with backoff, instead of dropping it. Must not loop forever on a 400 for another reason. Before ET-80. Behind SEND_DAYS_DONE.
   _Proof: (cd android && ./gradlew testDebugUnitTest)_
-- [~] ET-95 · Upload: give up on a days-done clear the server keeps refusing — P2, in progress
+- [x] ET-95 · Upload: give up on a days-done clear the server keeps refusing — P2
   Owner decision 2027-01-01 (given directly in the Android session): a "Delete all progress" clear that the server keeps refusing for a reason other than the phone clock gets a give-up point instead of retrying daily forever. After the give-up point the clear is dropped, the changes held behind it for that programme are released, only the error code is logged, and Settings tells the user plainly (wording needs owner approval before merge). Builds on ET-93. All behind SEND_DAYS_DONE.
+  _Proof: cd android && ./gradlew testDebugUnitTest_
 - [ ] ET-89 · Web: History view — P2
   History view. Depends on ET-88.
 - [x] ET-92 · Account: say 'too many sign-in attempts' on an edge 403 — P2
