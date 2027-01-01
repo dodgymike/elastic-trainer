@@ -527,6 +527,38 @@ func TestNoContentWithBody(t *testing.T) {
 	logLine(t, out.String(), "internal_error")
 }
 
+// A cookie goes out only as the header of a 204, never in a body.
+func TestCookieOnlyWithNoContent(t *testing.T) {
+	for _, c := range []struct {
+		status int
+		err    error
+	}{
+		{200, nil}, {201, nil}, {299, nil}, {0, nil}, {302, nil}, {404, nil},
+		{204, errUnauthorized}, {200, errUnauthorized}, {204, unavailable(errors.New("x"))},
+	} {
+		t.Run(fmt.Sprint(c.status, c.err), func(t *testing.T) {
+			var out bytes.Buffer
+			h := testAPI(&out)
+			h.(*api).routes["/v1/result"] = map[string]handlerFunc{
+				http.MethodGet: func(*http.Request) (response, error) { return response{c.status, setCookie("MARKER-cookie")}, c.err },
+			}
+			w := serve(h, httptest.NewRequest(http.MethodGet, "/v1/result", nil))
+			checkReply(t, w, 500, bodyInternal)
+			if got := w.Header().Values("Set-Cookie"); len(got) != 0 {
+				t.Errorf("Set-Cookie %q", got)
+			}
+			logLine(t, out.String(), "internal_error")
+			if strings.Contains(out.String(), "MARKER") {
+				t.Errorf("the cookie is in the log: %.300s", out.String())
+			}
+		})
+	}
+	w := reply(io.Discard, response{http.StatusNoContent, setCookie("a=b")})
+	if got := w.Header().Values("Set-Cookie"); w.Code != 204 || w.Body.Len() != 0 || !slices.Equal(got, []string{"a=b"}) {
+		t.Errorf("got %d %q with cookies %q", w.Code, w.Body.String(), got)
+	}
+}
+
 type deepLeaf struct {
 	N int `json:"n"`
 }

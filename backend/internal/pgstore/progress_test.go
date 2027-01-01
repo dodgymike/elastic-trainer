@@ -188,7 +188,7 @@ func TestProgrammeLimitEdges(t *testing.T) {
 	e.apply(u.ID, "full1", 1, change(2, true, 100)) // not a new one
 	e.wantCounts(u.ID, 50, 49)
 
-	// A clear of a new programme is the 50th without days; the next is not kept, and is no error.
+	// A clear of a new programme is the 50th without days; the next takes the place of empty1.
 	e.clear(u.ID, "c50", 70)
 	e.clear(u.ID, "c51", 70)
 	e.wantCounts(u.ID, 50, 50)
@@ -199,17 +199,80 @@ func TestProgrammeLimitEdges(t *testing.T) {
 	if n := e.n(`SELECT cleared_at_epoch_ms FROM trainer.progress_programmes WHERE id = 'c50'`, nil); n != 80 {
 		t.Errorf("cleared at %d", n)
 	}
-	// One that empties a programme drops its days whatever the limit, and frees a place.
+	// One that empties a programme is kept too, in the place of empty10, and frees a place for days.
 	e.clear(u.ID, "full2", 60)
 	e.wantCounts(u.ID, 49, 50)
-	if n := e.n(`SELECT count(*) FROM trainer.progress_programmes WHERE id IN ('full2', 'c51')`, nil); n != 0 {
-		t.Errorf("%d clear times kept past the limit", n)
+	if n := e.n(`SELECT count(*) FROM trainer.progress_programmes WHERE id IN ('full2', 'c51')`, nil); n != 2 {
+		t.Errorf("%d of the 2 newest clears kept", n)
 	}
-	e.apply(u.ID, "empty1", 1, change(1, true, 51))
+	e.apply(u.ID, "empty2", 1, change(1, true, 51))
 	e.wantCounts(u.ID, 50, 49)
 	refused("new", change(1, true, 100))
 	e.clear(u.ID, "full3", 60) // there is room for its time again
 	e.wantCounts(u.ID, 49, 50)
+}
+
+// Past the limit a clear is kept, and the oldest clear time of another programme without days goes.
+func TestOldestClearGoes(t *testing.T) {
+	e := newEnv(t)
+	u, other := e.user(), e.user()
+	e.fillProgress(other.ID, 1, 50)
+	e.fillProgress(u.ID, 2, 47)
+	e.clear(u.ID, "b", 20)
+	e.clear(u.ID, "a", 20)
+	e.clear(u.ID, "c", 10)
+	e.wantCounts(u.ID, 2, 50)
+	for _, c := range []struct {
+		name, programme string
+		at              int64
+		goes            string // "" is none
+		stored          int64  // programmes with days afterwards
+	}{
+		{"leaves newer days", "full1", 55, "", 2},
+		{"already without days", "c", 11, "", 2},
+		{"older than all the others", "old", 5, "c", 2},
+		{"sent again", "old", 5, "", 2},
+		{"newer than all the others", "x", 100, "old", 2},
+		{"empties a programme, and two are as old", "full2", 60, "a", 1},
+		{"the other of the two", "y", 100, "b", 1},
+		{"one that went is sent again", "a", 20, "empty1", 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e.t = t
+			before := e.ids(u.ID)
+			e.clear(u.ID, c.programme, c.at)
+			after := e.ids(u.ID)
+			wanted := slices.DeleteFunc(before, func(id string) bool { return id == c.goes || id == c.programme })
+			wanted = append(wanted, c.programme)
+			slices.Sort(wanted)
+			if !slices.Equal(after, wanted) {
+				t.Errorf("programmes %q, want %q", after, wanted)
+			}
+			e.wantCounts(u.ID, c.stored, 50)
+			e.apply(u.ID, c.programme, 0, change(7, true, c.at)) // so a late change brings no day back
+		})
+	}
+	e.t = t
+	e.wantCounts(other.ID, 1, 50)
+
+	// An account past the limit comes back to it.
+	v := e.user()
+	e.fillProgress(v.ID, 1, 53)
+	e.clear(v.ID, "new", 1)
+	e.wantCounts(v.ID, 1, 50)
+	e.apply(v.ID, "new", 0, change(1, true, 1))
+}
+
+// ids is the account's programmes in order.
+func (e *env) ids(userID string) []string {
+	e.t.Helper()
+	got, err := e.s.GetProgress(e.ctx, userID)
+	want(e.t, err, nil)
+	out := make([]string, len(got))
+	for i, p := range got {
+		out[i] = p.ID
+	}
+	return out
 }
 
 // untilTurn repeats a call that gave up because others of the account kept getting in first.
@@ -275,6 +338,9 @@ func TestProgressTakesTurns(t *testing.T) {
 		t.Error("the clear did not wait")
 	}
 	e.wantCounts(u.ID, 50, 50)
+	if ids := e.ids(u.ID); slices.Contains(ids, "third") || !slices.Contains(ids, "fourth") {
+		t.Errorf("programmes %q, want fourth in the place of third", ids)
+	}
 
 	// A change behind a clear of its own programme is ignored, and one behind a newer change too.
 	v := e.user()
