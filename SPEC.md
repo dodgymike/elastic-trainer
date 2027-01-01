@@ -307,11 +307,14 @@
   _Proof: (cd web && npm ci && npm test && npm run e2e)_
 - [ ] ET-91 · Docs: website build, privacy and deploy handoff — P2
   Website build, privacy and deploy handoff docs. Depends on ET-89, ET-90, ET-80.
+- [~] ET-98 · Upload: keep the days-done floor through sign-out; honest notice — P2, in progress
+  Owner decisions 2027-01-01 (given directly in the Android session): (1) keep one max stamp per account and server programme id through sign-out so Delete all progress after signing back in is never stamped below what the server holds; stored in noBackupFilesDir/upload, never backed up, removed on account delete and account_gone and at most 30 days after sign-out. (2) Change the days-done notice sentence to: They stay on our server until you delete your online account. Delete all progress, while signed in, normally removes them too; signing out or turning uploads off doesn't. (3) Security L2: ignore a saved server reference that fails plausibility bounds. (4) Docs nit: server-time trade-off wording says too loose or too tight. Behind SEND_DAYS_DONE.
 - [x] ET-76 · Upload: keep-list for days done — P2
   PROGRESS_UPLOAD_FIELDS and ProgressExport with keep-list tests and id swap. Depends on ET-75.
   _Proof: (cd android && ./gradlew testDebugUnitTest)_
-- [ ] ET-97 · Upload: days-done floor hardening after ET-96 — P3
+- [x] ET-97 · Upload: days-done floor hardening after ET-96 — P3
   Follow-ups from the ET-96 reviews, all behind SEND_DAYS_DONE: (1) a refused batch clears the merged unanswered floor and can drop an older unanswered stamp; store floor sources separately. (2) cap unanswered stamps at server time + 24 h minus 1 s so changes moved to S+1 keep room before in_future. (3) cap an accepted clear's sentMs when it joins the answered floors. (4) one bogus server Date loosens the cap for a run. (5) later Delete all sends clears for programmes cleared before (harmless, note only). (6) floors are lost at sign-out, so a backfill or clear after signing back in can be stamped below what the server holds. (7) several changes can share clearedMs + 1 after an accepted clear ahead of the phone clock.
+  _Proof: cd android && ./gradlew testDebugUnitTest_
 - [ ] ET-94 · Web: sign-in follow-ups — P3
   From the ET-87 gates: merge auth/session.ts and the ET-83 client's error classifiers (401 and Retry-After differ); hide 'Try again' and clear the old notice once Google's button is ready; one-row desktop header at 720 px and up plus a web-01-signedin-1280 screenshot; sign-in card notes order and secondary style; record the Google button's 200 px minimum and add a 320 px signed-out check; tab bar order and 200% zoom wrapping; contract section 6 'No per-IP limit in v1' to change once BE-14 is live, and name POST /v1/web/session under the code-less 403 limit; one screenshot env var; extend no-storage test to src/auth; path-scope the api-client e2e console allowances; cover the nonce renew timer and GIS load timeout with page.clock. Two copy suggestions need the owner's OK: 'Checking whether you're signed in…' and 'Couldn't sign out. Try again.'
 - [x] ET-93 · Upload: re-stamp and retry a days-done clear the server refuses — P2
