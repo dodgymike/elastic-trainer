@@ -76,7 +76,7 @@ test("two weeks: days done, tiles, last session, after-run line", async ({ page 
   const tile = (label: string) => page.locator(".tile", { has: page.getByText(label, { exact: true }) }).locator("dd");
   await expect(tile("Sessions this week")).toHaveText("2");
   await expect(tile("Active minutes this week")).toHaveText("40");
-  await expect(tile("Weeks in a row trained")).toHaveText("2");
+  await expect(tile("Weeks in a row")).toHaveText("2");
   await expect(page.getByText("Also 1 after-run session this week")).toBeVisible();
   await expect(page.getByText("Day 5", { exact: true })).toBeVisible(); // last session's generic title
   await expect(page.getByText(/^Tue 22 Dec, 0?7:30, 18 min$/)).toBeVisible();
@@ -95,7 +95,7 @@ test("six weeks: later weeks on the map, a completed last session", async ({ pag
   await expect(page.getByText("Day 40", { exact: true })).toBeVisible();
   await expect(page.getByText(/after-run/)).toHaveCount(0); // both after-runs were before this Monday, so no line
   const tile = (label: string) => page.locator(".tile", { has: page.getByText(label, { exact: true }) }).locator("dd");
-  await expect(tile("Weeks in a row trained")).toHaveText("6");
+  await expect(tile("Weeks in a row")).toHaveText("6");
   if (width(info) >= 1280) await shot(page, info, "web-02-progress-6weeks-1280.png", "six-weeks");
 });
 

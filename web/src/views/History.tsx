@@ -14,6 +14,12 @@ export interface HistoryProps {
   onLoadMore?: () => void;
   hasMore?: boolean;
   truncated?: boolean;
+  /** Load more is under way: the button reads "Loading…" and ignores presses; the status line says what is loading. */
+  loadingMore?: boolean;
+  /** Why the last Load more (or the first read's later page) failed; shown above the button. */
+  loadMoreError?: string;
+  /** What the last Load more that worked added; the line stays (and takes focus) once the button goes. */
+  loadMoreStatus?: string;
 }
 
 /** The stateless History: the chosen tab and expanded rows come in, changes go out. */
@@ -116,12 +122,13 @@ const TABS: { id: Activity; label: string; empty: string }[] = [
 
 /** The History tab without state, so it can be rendered and checked directly. */
 export function HistoryView(props: HistoryViewProps) {
-  const { results, names, now, timeZone, onLoadMore, hasMore, truncated, tab, onTab, expanded, onToggle } = props;
+  const { results, names, now, timeZone, onLoadMore, hasMore, truncated, loadingMore, loadMoreError, loadMoreStatus, tab, onTab, expanded, onToggle } = props;
   const shown = results.filter((r) => activityOf(r) === tab);
   const groups = groupByDate(shown, timeZone);
   const time = new Intl.DateTimeFormat(undefined, { timeZone, hour: "numeric", minute: "2-digit" });
   const title = (r: UploadedResult) => (tab === "post_run" ? afterRunTitle(r, names) : sessionTitle(r, names));
   const tabEmpty = TABS.find((t) => t.id === tab)!.empty;
+  const more = hasMore === true && !truncated;
   const capped = `Showing your latest ${new Intl.NumberFormat("en").format(MAX_RESULTS)} sessions, training and after-run together. Older ones aren't shown.`;
 
   return (
@@ -197,9 +204,22 @@ export function HistoryView(props: HistoryViewProps) {
         ))
       )}
       {/* Once the read has stopped (truncated) there is nothing more to load. */}
-      {hasMore && !truncated && (
-        <button type="button" class="load-more" onClick={() => onLoadMore?.()}>
-          Load more
+      {/* aria-disabled, not disabled, while loading, so the button keeps focus. */}
+      {(more || loadMoreStatus) && (
+        <div class="load-more-status" role="status" tabIndex={-1}>
+          {loadingMore ? "Loading older sessions…" : loadMoreError ?? loadMoreStatus ?? ""}
+        </div>
+      )}
+      {more && (
+        <button
+          type="button"
+          class="load-more"
+          aria-disabled={loadingMore ? "true" : undefined}
+          onClick={() => {
+            if (!loadingMore) onLoadMore?.();
+          }}
+        >
+          {loadingMore ? "Loading…" : "Load more"}
         </button>
       )}
     </Card>

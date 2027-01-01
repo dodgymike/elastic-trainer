@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import type { Activity, UploadedResult } from "../api/types";
 import type { Names } from "../names";
 import { Card } from "../components/Card";
@@ -15,6 +16,8 @@ export interface StatsProps {
   names: Names | null;
   now: number;
   timeZone: string;
+  /** Shown just after the heading (a note that some sessions are missing). */
+  note?: ComponentChildren;
 }
 
 export const WEEKS_SHOWN = 12;
@@ -146,10 +149,11 @@ function ExerciseSections({ results, names, activity }: { results: readonly Uplo
  * The Stats tab: weekly training charts, the week streak, each exercise's trend and skips.
  * After-run sessions have their own section and never count in the training figures (D48).
  */
-export function Stats({ results, names, now, timeZone }: StatsProps) {
+export function Stats({ results, names, now, timeZone, note }: StatsProps) {
   if (results.length === 0) {
     return (
       <Card title="Stats" class="stats">
+        {note}
         <p>Nothing here yet. Turn on Upload my results in the app's Settings, and your stats will show here.</p>
       </Card>
     );
@@ -161,6 +165,7 @@ export function Stats({ results, names, now, timeZone }: StatsProps) {
   return (
     <div class="stack stats">
       <h2 class="visually-hidden">Stats</h2>
+      {note}
       <Card title="Training" level={3}>
         {training.length === 0 ? (
           <p>No training sessions yet.</p>

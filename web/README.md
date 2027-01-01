@@ -4,9 +4,18 @@ Site for viewing uploaded progress (Vite + TypeScript + Preact). This is the sca
 
 - `src/components/` holds the trail map: `trailLayout.ts` (port of the app's `TrailLayout.kt`) and `TrailMap.tsx` (read-only SVG),
   plus `Card`, `StatTile` and `Tabs` (the section nav).
-- `src/views/Progress.tsx` is pure (results, progress, names, `now`, time zone in). The app shell passes no data yet. Without
+- `src/views/Progress.tsx` is pure (results, progress, names, `now`, time zone in). Without
   names it shows the most recently updated programme's days done as a count, with no map. A day run's `sessionId` is
   the app's per-item group id `day{index}.item{n}`, from which the site takes the day; after-run sessions get one line of their own.
+- `src/App.tsx` wires the views: once signed in, the shell reads all results (no activity filter, up to the 5,000 cap)
+  and days done, shows "Loading…", an error with Try again, or the view, and routes `#/exercise/<id>` to the detail view
+  under the Stats tab. If a later results page fails, the pages already read are shown, Progress, Stats and the
+  exercise page say just under their heading that totals may be too low (the exercise page: that its history may be
+  missing some), with a link to History, and History's Load more resumes from the failed page ("Loading older
+  sessions…" while it runs), then says what it loaded (or that the page had nothing new). The same note, without the
+  link, shows when the read stopped early or the server sent invalid or repeated rows. A 401 on a read returns to
+  sign-in ("You've been signed out. Sign in again to see your results.") and turns off Google auto-select; Sign out drops the data at once, whatever the server replies. If it fails,
+  one status line says why (offline, waking up or other), that the results stay hidden, and to press Sign out again.
 - Needs Node 18.20 or newer. Run: `npm ci`, then `npm run dev`.
 - Keep the dev server on localhost (do not run `vite --host`): the held Node-18 toolchain has dev-server advisories.
 - Config: copy `config.example.json` to `config.local.json` (gitignored) and set `googleWebClientId` and `apiBase`.
@@ -50,6 +59,12 @@ Site for viewing uploaded progress (Vite + TypeScript + Preact). This is the sca
   `GET/POST/DELETE /v1/web/session` (cookie, Origin and Content-Type checks), `GET /v1/web/results` (cursor, activity,
   since, limit) and `GET /v1/web/progress`, with the contract's status codes and `{ error, message }` bodies. The
   accepted Origin is the local server's own, standing in for `https://trainer.elasticninja.com`.
+- Read scenarios: the fake sign-in's account picks how the mock answers that session's reads. Set it before signing in,
+  e.g. `page.addInitScript(() => sessionStorage.setItem("fakeGis.account", "empty"))`. `known` (default): twelve
+  results and days done. `empty`: no results, no days. `read-error`: reads get 500. `waking`: reads get 503 with
+  `Retry-After: 1`. `load-more-fails`: 600 results; the first two requests for a later page (with a cursor) get 500,
+  then they work. `slow`: as `known`, with each read answered after 1.5 s (`SLOW_MS`). `session-ends`: the first read
+  gets 401 and ends the session. `no-account`: sign-in gets 403.
 - Fake Google sign-in: `--mode e2e` is the only thing that selects it. In that mode `vite.config.ts` ignores
   `config.local.json` and the env, and sets the client id to `e2e-dummy-client-id.invalid`, `apiBase` to `""` and
   `gisScriptUrl` to `/__e2e__/gsi/client`; every other mode gets `https://accounts.google.com/gsi/client`
@@ -73,7 +88,12 @@ Site for viewing uploaded progress (Vite + TypeScript + Preact). This is the sca
 
 ## API client (`src/api/`)
 
-- `createApiClient(fetch, baseUrl?)` in `client.ts`: `fetch` is injected, every call is same-origin with credentials, and every outcome is an `ApiResult` (never a thrown error). Calls: `nonce()` (`POST /v1/auth/nonce`, for sign-in), `signIn(idToken)`, `checkSession()`, `signOut()` (`/v1/web/session`), `listResults({ activity?, pageSize? })` (`GET /v1/web/results`) and `progress()` (`GET /v1/web/progress`).
+- `createApiClient(fetch, baseUrl?)` in `client.ts`: `fetch` is injected, every call is same-origin with credentials, and every outcome is an `ApiResult` (never a thrown error). Calls: `nonce()` (`POST /v1/auth/nonce`, for sign-in), `signIn(idToken)`, `checkSession()`, `signOut()` (`/v1/web/session`), `listResults({ activity?, pageSize? })` (`GET /v1/web/results`), `readResults(options?, resume?)` and `progress()` (`GET /v1/web/progress`).
+- `listResults` keeps the all-or-nothing rule: any failed or malformed page makes the whole read an error.
+  `readResults` instead reports a failed or malformed page after the first as an error together with the whole
+  pages read before it and a `resume` point; the bad page's data is never used. Passing `resume` back reads on from
+  that page, and the caps (5,000 results, the page count) count across all the resumed calls. A failed first page
+  of a call is still an error, and the caller keeps its resume point.
 - Paging: page size 1..500 (default 500). Reading stops at 5,000 results received, on a repeated cursor, on an empty page that still has a cursor, or after `ceil(5000/size)+1` pages; the result then has `truncated: true`.
 - `parse.ts` keeps only the section 4 fields. An invalid or repeated result is dropped and counted in `dropped`. A malformed page envelope, a page over 500 results or a body over 8 MiB is an error (`bad_response`), not partial data.
 - Errors (`errors.ts`): `signed_out` (401), `no_account` (403), `too_many_attempts` (403 with no JSON error code), `waking_up` (503, `Retry-After` clamped to 1..120 s, default 5) and `generic` (any other status, plus `status: 0` for a network failure).

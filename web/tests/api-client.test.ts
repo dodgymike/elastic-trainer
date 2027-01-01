@@ -201,6 +201,124 @@ describe("listResults", () => {
   });
 });
 
+describe("readResults (resumable)", () => {
+  /** pager over `all`, but the listed request numbers (0-based) get `fail` instead. */
+  function flaky(all: unknown[], failing: number[], fail: () => Response = () => json(500, { error: "internal" })) {
+    let n = 0;
+    const page = pager(all);
+    return fake((url) => (failing.includes(n++) ? fail() : page(url)));
+  }
+
+  it("reads everything like listResults when no page fails", async () => {
+    const { client } = fake(pager(RESULTS));
+    expect(await client.readResults({ pageSize: 5 })).toEqual({ ok: true, value: { results: RESULTS, dropped: 0, truncated: false, resume: null } });
+  });
+
+  it("a failed first page is an error, with nothing kept", async () => {
+    const { client } = flaky(RESULTS, [0]);
+    expect(await client.readResults({ pageSize: 5 })).toEqual({ ok: false, error: { kind: "generic", status: 500, code: "internal" } });
+  });
+
+  it("a failed later page keeps the whole pages before it and resumes from the failed cursor", async () => {
+    const { calls, client } = flaky(RESULTS, [1, 2]);
+    const first = await client.readResults({ pageSize: 5 });
+    expect(first.ok && first.value.results).toEqual(RESULTS.slice(0, 5));
+    expect(first.ok && first.value.error).toEqual({ kind: "generic", status: 500, code: "internal" });
+    expect(first.ok && first.value.resume?.cursor).toBe("c-5");
+    const resume = first.ok ? first.value.resume! : undefined;
+    // Resuming fails on its first page: an error, and the caller keeps its resume point.
+    expect(await client.readResults({}, resume)).toEqual({ ok: false, error: { kind: "generic", status: 500, code: "internal" } });
+    const rest = await client.readResults({}, resume);
+    expect(rest).toEqual({ ok: true, value: { results: RESULTS.slice(5), dropped: 0, truncated: false, resume: null } });
+    expect(calls.map((c) => c.url).slice(-3)).toEqual([
+      "/v1/web/results?limit=5&cursor=c-5",
+      "/v1/web/results?limit=5&cursor=c-5",
+      "/v1/web/results?limit=5&cursor=c-10",
+    ]);
+  });
+
+  it("a malformed later page is bad_response with a resume point, never partial data from that page", async () => {
+    const pages = [{ results: [RESULTS[0]], nextCursor: "c-1" }, { results: "nope", nextCursor: null }];
+    let i = 0;
+    const { client } = fake(() => json(200, pages[i++]));
+    const r = await client.readResults();
+    expect(r).toEqual({
+      ok: true,
+      value: expect.objectContaining({ results: [RESULTS[0]], error: { kind: "generic", status: 200, code: "bad_response" }, resume: expect.objectContaining({ cursor: "c-1" }) }),
+    });
+  });
+
+  it("a later 401 comes back as signed_out for the caller to act on", async () => {
+    const { client } = flaky(RESULTS, [1], () => json(401, { error: "unauthorized" }));
+    const r = await client.readResults({ pageSize: 5 });
+    expect(r.ok && r.value.error).toEqual({ kind: "signed_out" });
+  });
+
+  it("keeps the activity, page size, repeats and the 5,000 cap across resumed calls", async () => {
+    const all = many(6_200).map((r, i) => ({ ...r, activity: i % 2 ? "post_run" : "training" }));
+    const { calls, client } = flaky(all, [3]);
+    const first = await client.readResults({ activity: "training", pageSize: 400 });
+    expect(first.ok && first.value.results).toHaveLength(1_200);
+    const resume = first.ok ? first.value.resume! : undefined;
+    const rest = await client.readResults({ activity: "post_run", pageSize: 7 }, resume);
+    expect(calls.slice(3).every((c) => c.url.includes("activity=training") && c.url.includes("limit=400"))).toBe(true);
+    expect(rest.ok && rest.value.results.length).toBe(3_100 - 1_200);
+    expect(rest.ok && rest.value.truncated).toBe(false);
+
+    const capped = flaky(many(6_200), [5]);
+    const a = await capped.client.readResults();
+    const b = await capped.client.readResults({}, a.ok ? a.value.resume! : undefined);
+    expect((a.ok ? a.value.results.length : 0) + (b.ok ? b.value.results.length : 0)).toBe(MAX_RESULTS);
+    expect(b.ok && b.value.truncated).toBe(true);
+    expect(b.ok && b.value.resume).toBeNull();
+  });
+
+  it("the page-count cap, ceil(5,000 / size) + 1, holds across repeated fail-and-resume calls", async () => {
+    // Endless one-result pages; every second request fails, so each call reads at most one page before stopping.
+    let req = 0;
+    let served = 0;
+    const { client } = fake(() => {
+      if (req++ % 2 === 1) return json(500, { error: "internal" });
+      served += 1;
+      return json(200, { results: [{ ...RESULTS[0], resultId: `r-${served}` }], nextCursor: `c-${served}` });
+    });
+    const size = 500;
+    let r = await client.readResults({ pageSize: size });
+    let resume = r.ok ? r.value.resume : null;
+    let total = r.ok ? r.value.results.length : 0;
+    let calls = 1;
+    while (resume && calls < 100) {
+      r = await client.readResults({}, resume);
+      calls += 1;
+      if (!r.ok) continue; // a failed first page: keep the same resume point
+      total += r.value.results.length;
+      resume = r.value.resume;
+    }
+    const maxPages = Math.ceil(MAX_RESULTS / size) + 1;
+    expect(served).toBe(maxPages);
+    expect(total).toBe(maxPages);
+    expect(r.ok && r.value.truncated).toBe(true);
+    expect(r.ok && r.value.resume).toBeNull();
+  });
+
+  it("drops a result repeated across resumed calls", async () => {
+    const pages = [
+      { results: [RESULTS[0]], nextCursor: "c-1" },
+      null,
+      { results: [RESULTS[0], RESULTS[1]], nextCursor: null },
+    ];
+    let i = 0;
+    const { client } = fake(() => {
+      const p = pages[i++];
+      return p ? json(200, p) : json(503, { error: "unavailable" });
+    });
+    const a = await client.readResults();
+    expect(a.ok && a.value.error).toEqual({ kind: "waking_up", retryAfterSeconds: 5 });
+    const b = await client.readResults({}, a.ok ? a.value.resume! : undefined);
+    expect(b).toEqual({ ok: true, value: { results: [RESULTS[1]], dropped: 1, truncated: false, resume: null } });
+  });
+});
+
 describe("errors", () => {
   const replyWith = (res: () => Response) => fake(res).client;
 

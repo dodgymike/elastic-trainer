@@ -15,7 +15,7 @@ const texts = (name: string) => pTexts(render(name));
 const tilesOf = (nodes: Node[]) =>
   Object.fromEntries(nodes.filter((n) => n.props.class === "tile").map((t) => [textOf(t.kids[0]), textOf(t.kids[1])]));
 const tiles = (name: string) => tilesOf(render(name));
-const ZERO = { "Sessions this week": "0", "Active minutes this week": "0", "Weeks in a row trained": "0" };
+const ZERO = { "Sessions this week": "0", "Active minutes this week": "0", "Weeks in a row": "0" };
 const names4 = FIXTURES.empty.names!;
 const HOUR = 3_600_000;
 const result = (startedAtEpochMs: number, extra: Partial<UploadedResult> = {}): UploadedResult => ({
@@ -41,7 +41,7 @@ describe("Progress", () => {
     const nodes = render("two-weeks");
     expect(nodes.find((n) => n.props.class === "stat big-stat days-done")!.kids.map(textOf).join("")).toBe("6 of 28 days done");
     // Mon and Tue this week (30 + 18 min at 50 active s per min = 40 min); the after-run session is not counted.
-    expect(tiles("two-weeks")).toEqual({ "Sessions this week": "2", "Active minutes this week": "40", "Weeks in a row trained": "2" });
+    expect(tiles("two-weeks")).toEqual({ "Sessions this week": "2", "Active minutes this week": "40", "Weeks in a row": "2" });
     expect(nodes.find((n) => n.type === "h3" && textOf(n) === "Your training")).toBeTruthy();
     expect(texts("two-weeks")).toContain("Also 1 after-run session this week");
     expect(nodes.find((n) => n.props.class === "session-name")!.kids.map(textOf).join("")).toBe("Day 5");
@@ -56,7 +56,7 @@ describe("Progress", () => {
     const nodes = render("six-weeks");
     const weekItems = nodes.find((n) => n.type === "ul" && n.props["aria-label"] === "Days, week by week")!.kids;
     expect(weekItems.length).toBe(8);
-    expect(tiles("six-weeks")).toMatchObject({ "Sessions this week": "3", "Weeks in a row trained": "6" });
+    expect(tiles("six-weeks")).toMatchObject({ "Sessions this week": "3", "Weeks in a row": "6" });
     expect(textOf(nodes.find((n) => n.props.class === "stat big-stat days-done")!)).toBe("23 of 56 days done");
   });
 
@@ -70,8 +70,8 @@ describe("Progress", () => {
   it("uses the viewer's time zone for weeks: a local Monday that is Sunday in UTC counts this week", () => {
     // Mon 21 Dec 2026 08:00 in Auckland (UTC+13) is Sun 20 Dec 19:00 UTC.
     const p: Props = { results: [result(Date.UTC(2026, 11, 20, 19, 0))], progress: [], names: names4 };
-    expect(tilesOf(renderProps(p, FIXTURE_NOW, "Pacific/Auckland"))).toMatchObject({ "Sessions this week": "1", "Weeks in a row trained": "1" });
-    expect(tilesOf(renderProps(p, FIXTURE_NOW, "UTC"))).toMatchObject({ "Sessions this week": "0", "Weeks in a row trained": "1" });
+    expect(tilesOf(renderProps(p, FIXTURE_NOW, "Pacific/Auckland"))).toMatchObject({ "Sessions this week": "1", "Weeks in a row": "1" });
+    expect(tilesOf(renderProps(p, FIXTURE_NOW, "UTC"))).toMatchObject({ "Sessions this week": "0", "Weeks in a row": "1" });
   });
 
   it("names present but progress only for another programme: 0 of N days done with the map", () => {
@@ -102,7 +102,7 @@ describe("Progress", () => {
     const r = result(FIXTURE_NOW - 2 * HOUR);
     delete r.activity;
     const nodes = renderProps({ results: [r], progress: [], names: names4 });
-    expect(tilesOf(nodes)).toMatchObject({ "Sessions this week": "1", "Weeks in a row trained": "1" });
+    expect(tilesOf(nodes)).toMatchObject({ "Sessions this week": "1", "Weeks in a row": "1" });
     expect(textOf(nodes.find((n) => n.props.class === "session-name")!)).toBe("Day 1");
   });
 

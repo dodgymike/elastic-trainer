@@ -341,3 +341,48 @@ describe("privacy of the words", () => {
     expect(view([...f.results], { ...f, expanded: new Set(f.results.map((r) => r.resultId)) }).filter((n) => "style" in n.props)).toHaveLength(0);
   });
 });
+
+describe("Load more states", () => {
+  const button = (nodes: Node[]) => byClass(nodes, "load-more")[0];
+  const status = (nodes: Node[]) => textOf(byClass(nodes, "load-more-status")[0]);
+  it("shows Loading… with aria-disabled while loading, and ignores presses", () => {
+    const onLoadMore = vi.fn();
+    const nodes = view([res("tr", FIXTURE_NOW)], { hasMore: true, loadingMore: true, onLoadMore, loadMoreError: "x" });
+    expect(textOf(button(nodes))).toBe("Loading…");
+    expect(button(nodes).props["aria-disabled"]).toBe("true");
+    expect(status(nodes)).toBe("Loading older sessions…");
+    (button(nodes).props.onClick as () => void)();
+    expect(onLoadMore).not.toHaveBeenCalled();
+  });
+  it("shows the failure text in a status line and keeps Load more", () => {
+    const onLoadMore = vi.fn();
+    const nodes = view([res("tr", FIXTURE_NOW)], { hasMore: true, onLoadMore, loadMoreError: "Older sessions couldn't be loaded." });
+    expect(status(nodes)).toBe("Older sessions couldn't be loaded.");
+    expect(byClass(nodes, "load-more-status")[0].props.role).toBe("status");
+    expect(textOf(button(nodes))).toBe("Load more");
+    expect(button(nodes).props["aria-disabled"]).toBeUndefined();
+    (button(nodes).props.onClick as () => void)();
+    expect(onLoadMore).toHaveBeenCalledTimes(1);
+  });
+  it("shows what the last Load more added, above the button, in a focusable status line", () => {
+    const nodes = view([res("tr", FIXTURE_NOW)], { hasMore: true, loadMoreStatus: "Loaded 12 older sessions." });
+    expect(status(nodes)).toBe("Loaded 12 older sessions.");
+    expect(byClass(nodes, "load-more-status")[0].props.tabIndex).toBe(-1);
+    expect(textOf(button(nodes))).toBe("Load more");
+  });
+  it("keeps the status line where the button was once nothing is left", () => {
+    const nodes = view([res("tr", FIXTURE_NOW)], { hasMore: false, loadMoreStatus: "That's all your sessions." });
+    expect(status(nodes)).toBe("That's all your sessions.");
+    expect(byClass(nodes, "load-more-status")[0].props.role).toBe("status");
+    expect(byClass(nodes, "load-more")).toHaveLength(0);
+  });
+  it("the error wins over the last success, and loading replaces both", () => {
+    expect(status(view([res("tr", FIXTURE_NOW)], { hasMore: true, loadMoreStatus: "ok", loadMoreError: "bad" }))).toBe("bad");
+    expect(status(view([res("tr", FIXTURE_NOW)], { hasMore: true, loadingMore: true, loadMoreStatus: "ok" }))).toBe("Loading older sessions…");
+  });
+  it("has no status line or button once reading stopped", () => {
+    const nodes = view([res("tr", FIXTURE_NOW)], { hasMore: true, truncated: true, loadMoreError: "x" });
+    expect(byClass(nodes, "load-more-status")).toHaveLength(0);
+    expect(byClass(nodes, "load-more")).toHaveLength(0);
+  });
+});

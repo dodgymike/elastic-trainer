@@ -62,8 +62,28 @@ export const PROGRESS = {
   ],
 };
 
-/** Fake ID tokens are `fake-<account>.<nonce>`; account `no-account` has no backend account (403). */
-const TOKEN = /^fake-(known|no-account)\.([0-9a-f]{32})$/;
+/** 600 invented results a day apart (newest first, training and after-run), so a 500 page leaves a second page to read. */
+export const MANY_RESULTS: WebResult[] = Array.from({ length: 600 }, (_, i): WebResult => {
+  const r = RESULTS[i % 12];
+  const started = BASE_MS + 22 * DAY_MS - i * DAY_MS;
+  return {
+    ...r,
+    resultId: `00000000-0000-4000-8000-${String(1000 + i).padStart(12, "0")}`,
+    startedAtEpochMs: started,
+    finishedAtEpochMs: started + (r.finishedAtEpochMs - r.startedAtEpochMs),
+  };
+});
+
+/**
+ * Each fake account is a test scenario, chosen by the sign-in credential `fake-<account>.<nonce>`:
+ * known (the twelve results), empty, read-error (500 on reads), waking (503 on reads), load-more-fails (600 results;
+ * the first two requests for a later page get 500), slow (known, reads answered after 1.5 s), session-ends (reads
+ * get 401 and the session ends). `no-account` has no backend account (403).
+ */
+export const SCENARIOS = ["known", "empty", "read-error", "waking", "load-more-fails", "slow", "session-ends"] as const;
+type Scenario = (typeof SCENARIOS)[number];
+const TOKEN = new RegExp(`^fake-(${[...SCENARIOS, "no-account"].join("|")})\\.([0-9a-f]{32})$`);
+export const SLOW_MS = 1500;
 const NONCE_TTL_S = 600;
 
 export interface MockApi {
@@ -73,7 +93,8 @@ export interface MockApi {
 /** `origin` is the only Origin accepted on cookie writes (the local stand-in for https://trainer.elasticninja.com). */
 export function createMockApi(origin: string, now: () => number = Date.now): MockApi {
   const nonces = new Map<string, number>(); // nonce -> expiry ms
-  const sessions = new Set<string>();
+  const sessions = new Map<string, Scenario>(); // session id -> its account's scenario
+  const laterPageFailures = new Map<string, number>(); // load-more-fails: later-page requests failed per session
 
   function send(res: ServerResponse, status: number, json?: unknown, headers: Record<string, string> = {}) {
     res.statusCode = status;
@@ -132,11 +153,11 @@ export function createMockApi(origin: string, now: () => number = Date.now): Moc
     if (!m || expiry === undefined || expiry < now()) return error(res, 401, "invalid_token", "ID token not accepted");
     if (m[1] === "no-account") return error(res, 403, "no_account", "No account for this Google account");
     const id = randomBytes(24).toString("base64url");
-    sessions.add(id);
+    sessions.set(id, m[1] as Scenario);
     send(res, 204, undefined, { "Set-Cookie": `${COOKIE}=${id}; ${COOKIE_ATTRS}` });
   }
 
-  function results(res: ServerResponse, query: URLSearchParams) {
+  function results(res: ServerResponse, query: URLSearchParams, rows: WebResult[]) {
     const activity = query.get("activity");
     if (activity !== null && activity !== "training" && activity !== "post_run")
       return error(res, 400, "invalid_request", "activity must be training or post_run");
@@ -152,12 +173,32 @@ export function createMockApi(origin: string, now: () => number = Date.now): Moc
       if (!m) return error(res, 400, "invalid_cursor", "Unknown cursor");
       offset = Number(m[1]);
     }
-    const all = RESULTS.filter(
+    const all = rows.filter(
       (r) => (activity === null || r.activity === activity) && (since === null || r.startedAtEpochMs >= Number(since)),
     );
     const page = all.slice(offset, offset + limit);
     const next = offset + limit < all.length ? `c-${offset + limit}` : null;
     send(res, 200, { results: page, nextCursor: next });
+  }
+
+  /** GET /v1/web/results or /v1/web/progress for a signed-in session, as its scenario answers. */
+  function read(res: ServerResponse, url: URL, id: string, scenario: Scenario) {
+    if (scenario === "read-error") return error(res, 500, "internal", "Something went wrong");
+    if (scenario === "waking") return error(res, 503, "unavailable", "Waking up", { "Retry-After": "1" });
+    if (scenario === "session-ends") {
+      sessions.delete(id);
+      return error(res, 401, "unauthorized", "Not signed in");
+    }
+    const empty = scenario === "empty";
+    if (url.pathname === "/v1/web/progress") return send(res, 200, empty ? { programmes: [] } : PROGRESS);
+    if (scenario === "load-more-fails" && url.searchParams.has("cursor")) {
+      const n = laterPageFailures.get(id) ?? 0;
+      if (n < 2) {
+        laterPageFailures.set(id, n + 1);
+        return error(res, 500, "internal", "Something went wrong");
+      }
+    }
+    return results(res, url.searchParams, empty ? [] : scenario === "load-more-fails" ? MANY_RESULTS : RESULTS);
   }
 
   const routes: Record<string, string[]> = {
@@ -187,10 +228,13 @@ export function createMockApi(origin: string, now: () => number = Date.now): Moc
           return send(res, 204, undefined, { "Set-Cookie": `${COOKIE}=; Max-Age=0; ${COOKIE_ATTRS}` });
         }
       }
-      if (!sessionOf(req)) return error(res, 401, "unauthorized", "Not signed in");
+      const id = sessionOf(req);
+      if (!id) return error(res, 401, "unauthorized", "Not signed in");
       if (url.pathname === "/v1/web/session") return send(res, 200, { signedIn: true });
-      if (url.pathname === "/v1/web/results") return results(res, url.searchParams);
-      return send(res, 200, PROGRESS);
+      const scenario = sessions.get(id)!;
+      const reply = () => read(res, url, id, scenario);
+      if (scenario === "slow") setTimeout(reply, SLOW_MS);
+      else reply();
     },
   };
 }

@@ -228,7 +228,7 @@ test("nonce 429 shows too many tries with Try again, then retries once on its ow
   expect(calls.n).toBe(2);
 });
 
-test("sign out answered 500 shows the error, stays signed in, keeps focus on Sign out", async ({ page, guard }) => {
+test("sign out answered 500 shows one error line, stays signed in, keeps focus on Sign out", async ({ page, guard }) => {
   guard.allowConsoleError(/status of 500/, SESSION);
   await page.goto("/");
   await signInButton(page).click();
@@ -236,7 +236,8 @@ test("sign out answered 500 shows the error, stays signed in, keeps focus on Sig
   await expect(out).toBeVisible();
   await failFirst(page, "DELETE", SESSION, { status: 500 });
   await out.click();
-  await expect(page.locator(".account-status")).toHaveText(TEXT.failed);
+  await expect(page.locator(".read-status")).toHaveText("Couldn't sign out. Press Sign out to try again. Your results stay hidden until you do.");
+  await expect(page.locator(".account-status")).toHaveText("");
   await expect(out).toBeVisible();
   await expect(out).toBeFocused();
   await expect(signInHeading(page)).toHaveCount(0);

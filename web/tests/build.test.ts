@@ -41,6 +41,7 @@ describe("production build", () => {
       try { text = readFileSync(f, "utf8"); } catch { continue; }
       expect(text, f).not.toContain("/__e2e__/");
       expect(text, f).not.toContain("e2e-dummy-client-id");
+      for (const hook of ["fakeGis.account", "load-more-fails", "session-ends"]) expect(text, f).not.toContain(hook);
     }
   });
 

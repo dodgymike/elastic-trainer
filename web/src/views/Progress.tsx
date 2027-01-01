@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import type { ProgrammeProgress, UploadedResult } from "../api/types";
 import type { Names } from "../names";
 import type { TrailProgramme } from "../components/trailLayout";
@@ -12,6 +13,8 @@ export interface ProgressProps {
   names: Names | null;
   now: number;
   timeZone: string;
+  /** Shown just after the heading (a note that some sessions are missing). */
+  note?: ComponentChildren;
 }
 
 /** The built programme's weeks of days for the trail map, or null when names has no days. */
@@ -53,7 +56,7 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
  * After-run sessions get one line of their own and never count in the training figures (D48).
  * Without names the programme's shape is unknown: it shows the most recently updated programme's days done as a count, with no map.
  */
-export function Progress({ results, progress, names, now, timeZone }: ProgressProps) {
+export function Progress({ results, progress, names, now, timeZone, note }: ProgressProps) {
   const trail = trailOf(names);
   const entry = trail
     ? progress.find((p) => p.programmeId === names!.programme.programmeId)
@@ -69,6 +72,7 @@ export function Progress({ results, progress, names, now, timeZone }: ProgressPr
   if (results.length === 0 && !anyDays) {
     return (
       <Card title="Progress" class="progress">
+        {note}
         {trail && <p class="stat big-stat days-done">{daysLine}</p>}
         {trail && <TrailMap programme={trail} done={doneSet} />}
         <p>Nothing here yet. Turn on Upload my results in the app's Settings, and your training will show here.</p>
@@ -94,6 +98,7 @@ export function Progress({ results, progress, names, now, timeZone }: ProgressPr
   return (
     <div class="stack progress">
       <Card title="Progress">
+        {note}
         {daysLine && <p class="stat big-stat days-done">{daysLine}</p>}
         {trail && <TrailMap programme={trail} done={doneSet} />}
       </Card>
@@ -101,7 +106,7 @@ export function Progress({ results, progress, names, now, timeZone }: ProgressPr
         <dl class="tiles">
           <StatTile label="Sessions this week" value={week?.sessions ?? 0} />
           <StatTile label="Active minutes this week" value={week?.activeMinutes ?? 0} />
-          <StatTile label="Weeks in a row trained" value={streak} />
+          <StatTile label="Weeks in a row" value={streak} />
         </dl>
         {afterRunCount > 0 && (
           <p class="after-run">Also {plural(afterRunCount, "after-run session", "after-run sessions")} this week</p>

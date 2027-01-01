@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import type { Activity, UploadedResult } from "../api/types";
 import type { Names } from "../names";
 import { Card } from "../components/Card";
@@ -12,6 +13,8 @@ export interface ExerciseDetailProps {
   now: number;
   timeZone: string;
   exerciseId: string;
+  /** Shown just after the heading (a note that some sessions are missing). */
+  note?: ComponentChildren;
 }
 
 const BackLink = () => (
@@ -80,24 +83,38 @@ function ActivityHistory({ results, names, activity, exerciseId, now, timeZone, 
   );
 }
 
-/** One exercise's history: a trend chart and a table per activity it appears in (training first), or a not-found state. */
-export function ExerciseDetail({ results, names, now, timeZone, exerciseId }: ExerciseDetailProps) {
+/** The activities the exercise appears in (training first), each with that activity's results. */
+function activitiesOf(results: readonly UploadedResult[], exerciseId: string) {
   const { training, postRun } = splitByActivity(results);
   const has = (rs: UploadedResult[], a: Activity) => skipCounts(rs, a).some((c) => c.exerciseId === exerciseId);
-  const found = ([["training", training], ["post_run", postRun]] as const).filter(([a, rs]) => has(rs, a));
+  return ([["training", training], ["post_run", postRun]] as const).filter(([a, rs]) => has(rs, a));
+}
+
+/** The detail view's heading for an exercise, or null when nothing was uploaded for it. */
+export function exerciseTitle(results: readonly UploadedResult[], names: Names | null, exerciseId: string): string | null {
+  const found = activitiesOf(results, exerciseId);
+  if (found.length === 0) return null;
+  const [firstActivity, firstResults] = found[0];
+  return exerciseNamer(firstResults, names, firstActivity)(exerciseId);
+}
+
+/** One exercise's history: a trend chart and a table per activity it appears in (training first), or a not-found state. */
+export function ExerciseDetail({ results, names, now, timeZone, exerciseId, note }: ExerciseDetailProps) {
+  const found = activitiesOf(results, exerciseId);
   if (found.length === 0) {
     return (
       <Card title="Exercise" class="exercise-detail">
+        {note}
         <p>Nothing uploaded for this exercise yet.</p>
         <BackLink />
       </Card>
     );
   }
-  const [firstActivity, firstResults] = found[0];
-  const title = exerciseNamer(firstResults, names, firstActivity)(exerciseId);
+  const title = exerciseTitle(results, names, exerciseId)!;
   const only = found.length === 1 ? found[0][0] : null;
   return (
     <Card title={title} class="exercise-detail">
+      {note}
       <BackLink />
       {only === "post_run" && <p class="stats-note">After-run exercise</p>}
       {found.map(([a, rs]) => (

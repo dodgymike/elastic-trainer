@@ -27,12 +27,32 @@ export interface ListOptions {
   pageSize?: number;
 }
 
+/** Where a read that stopped at a failed page picks up again; the caps count across the calls. */
+export interface ResultsResume {
+  readonly cursor: string;
+  readonly activity?: Activity;
+  readonly size: number;
+  readonly ids: ReadonlySet<string>;
+  readonly cursors: ReadonlySet<string>;
+  readonly received: number;
+  readonly pages: number;
+}
+
+export interface ResumableRead extends ResultsRead {
+  /** Set when a page after the first of this call failed; the whole pages before it are kept. */
+  error?: ApiError;
+  /** Non-null with `error`: pass it back to read on from the page that failed. */
+  resume: ResultsResume | null;
+}
+
 export interface ApiClient {
   nonce(): Promise<ApiResult<string>>;
   signIn(idToken: string): Promise<ApiResult<void>>;
   checkSession(): Promise<ApiResult<void>>;
   signOut(): Promise<ApiResult<void>>;
   listResults(options?: ListOptions): Promise<ApiResult<ResultsRead>>;
+  /** As listResults, but a later page's failure keeps the pages read so far and gives a resume point. */
+  readResults(options?: ListOptions, resume?: ResultsResume): Promise<ApiResult<ResumableRead>>;
   progress(): Promise<ApiResult<ProgressReply>>;
 }
 
@@ -72,6 +92,56 @@ export function createApiClient(fetchImpl: FetchLike, baseUrl = ""): ApiClient {
 
   const done = (r: ApiResult<unknown>): ApiResult<void> => (r.ok ? { ok: true, value: undefined } : r);
 
+  /** Reads pages from the start or from `resume`; `results` holds only this call's new results. */
+  async function readResults(options: ListOptions = {}, resume?: ResultsResume): Promise<ApiResult<ResumableRead>> {
+    const want = options.pageSize ?? MAX_PAGE_SIZE;
+    const size = resume?.size ?? (Number.isFinite(want) ? Math.min(Math.max(Math.trunc(want), 1), MAX_PAGE_SIZE) : MAX_PAGE_SIZE);
+    const activity = resume ? resume.activity : options.activity;
+    const results: UploadedResult[] = [];
+    const ids = new Set(resume?.ids);
+    const cursors = new Set(resume?.cursors);
+    let dropped = 0;
+    let received = resume?.received ?? 0;
+    let capped = false;
+    let cursor: string | null = resume?.cursor ?? null;
+    let pages = resume?.pages ?? 0;
+    const maxPages = Math.ceil(MAX_RESULTS / size) + 1;
+    const value = (truncated: boolean, error?: ApiError): ResumableRead => {
+      const stop: ResultsResume | null =
+        error && cursor !== null ? { cursor, ...(activity ? { activity } : {}), size, ids, cursors, received, pages } : null;
+      return error ? { results, dropped, truncated, error, resume: stop } : { results, dropped, truncated, resume: null };
+    };
+    // Stops at the cap (counting every result received), after maxPages pages, on a repeated cursor or an empty page with a cursor.
+    for (let first = true; ; first = false) {
+      const q = new URLSearchParams({ limit: String(size) });
+      if (activity) q.set("activity", activity);
+      if (cursor !== null) q.set("cursor", cursor);
+      const r = await getJson("GET", `/v1/web/results?${q}`);
+      const page = r.ok ? parseResultsPage(r.value.json) : null;
+      if (!page) {
+        const error: ApiError = r.ok ? { kind: "generic", status: r.value.status, code: "bad_response" } : r.error;
+        return first ? fail(error) : { ok: true, value: value(false, error) };
+      }
+      received += page.received;
+      pages += 1;
+      dropped += page.dropped;
+      for (const res of page.results) {
+        if (ids.has(res.resultId)) dropped += 1;
+        else if (ids.size >= MAX_RESULTS) capped = true;
+        else {
+          ids.add(res.resultId);
+          results.push(res);
+        }
+      }
+      const next = page.nextCursor;
+      if (next === null) return { ok: true, value: value(capped) };
+      if (capped || received >= MAX_RESULTS || pages >= maxPages || page.received === 0 || cursors.has(next))
+        return { ok: true, value: value(true) };
+      cursors.add(next);
+      cursor = next;
+    }
+  }
+
   return {
     async nonce() {
       const r = await getJson("POST", "/v1/auth/nonce");
@@ -92,45 +162,12 @@ export function createApiClient(fetchImpl: FetchLike, baseUrl = ""): ApiClient {
       return done(await call("DELETE", "/v1/web/session", JSON_TYPE));
     },
     async listResults(options = {}) {
-      const want = options.pageSize ?? MAX_PAGE_SIZE;
-      const size = Number.isFinite(want) ? Math.min(Math.max(Math.trunc(want), 1), MAX_PAGE_SIZE) : MAX_PAGE_SIZE;
-      const results: UploadedResult[] = [];
-      const ids = new Set<string>();
-      const cursors = new Set<string>();
-      let dropped = 0;
-      let received = 0;
-      let capped = false;
-      let cursor: string | null = null;
-      let pages = 0;
-      const maxPages = Math.ceil(MAX_RESULTS / size) + 1;
-      // Stops at the cap (counting every result received), after maxPages pages, on a repeated cursor or an empty page with a cursor.
-      for (;;) {
-        const q = new URLSearchParams({ limit: String(size) });
-        if (options.activity) q.set("activity", options.activity);
-        if (cursor !== null) q.set("cursor", cursor);
-        const r = await getJson("GET", `/v1/web/results?${q}`);
-        if (!r.ok) return r;
-        const page = parseResultsPage(r.value.json);
-        if (!page) return badResponse(r.value.status);
-        received += page.received;
-        pages += 1;
-        dropped += page.dropped;
-        for (const res of page.results) {
-          if (ids.has(res.resultId)) dropped += 1;
-          else if (results.length >= MAX_RESULTS) capped = true;
-          else {
-            ids.add(res.resultId);
-            results.push(res);
-          }
-        }
-        const next = page.nextCursor;
-        if (next === null) return { ok: true, value: { results, dropped, truncated: capped } };
-        if (capped || received >= MAX_RESULTS || pages >= maxPages || page.received === 0 || cursors.has(next))
-          return { ok: true, value: { results, dropped, truncated: true } };
-        cursors.add(next);
-        cursor = next;
-      }
+      const r = await readResults(options);
+      if (!r.ok) return r;
+      if (r.value.error) return fail(r.value.error);
+      return { ok: true, value: { results: r.value.results, dropped: r.value.dropped, truncated: r.value.truncated } };
     },
+    readResults,
     async progress() {
       const r = await getJson("GET", "/v1/web/progress");
       if (!r.ok) return r;
