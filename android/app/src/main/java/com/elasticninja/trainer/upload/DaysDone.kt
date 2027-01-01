@@ -904,6 +904,7 @@ class DaysDoneRunner(
                     apply { DaysDone.dropped(it, userId, req, nowMs()) }
                 }
                 status == 429 -> waitFor(r.retryAfterSeconds)
+                ResultsReply.cdnLimited(status, r.body) -> waitFor(null) // The CDN's per-address limit (ET-99).
                 status == 403 && ResultsReply.errorCode(r.body) == TOO_MANY_PROGRAMMES -> {
                     // Nothing was stored for this programme: its items go, others and results carry on; never looped.
                     log("upload: days_done_too_many_programmes")

@@ -494,12 +494,54 @@ class UploadRunnerTest {
     }
 
     @Test fun a403WithoutTheStorageFullCodeIsUnchanged() = runTest {
-        for (body in listOf(null, "", """{"error":"forbidden"}""", """{"error":"storage_full_x"}""", """{"message":"storage_full"}""")) {
+        // A 403 with no code at all is the CDN's limit (ET-99), not this case.
+        for (body in listOf("""{"error":"forbidden"}""", """{"error":"storage_full_x"}""", """{"error":"Forbidden"}""")) {
             sent.clear()
             val q = queue(result("r1"))
             val r = run(Store(q)) { UploadHttpReply(403, body) }
             assertEquals(UploadStop.ClientError, r.stop)
             assertEquals(q, r.state)
+            assertEquals(t0 + UploadRunner.CLIENT_ERROR_WAIT_MS, r.nextRunAtEpochMs)
+        }
+    }
+
+    private val bare403Bodies = listOf(null, "", "<html><body>403 Forbidden</body></html>", "{}", """{"message":"x"}""", """{"error":null}""",
+        """{"error":""}""")
+
+    @Test fun aBare403BacksOffLikeA429WithNoRetryAfterAndKeepsEverything() = runTest {
+        val want = run(Store(queue(result("r1"), result("r2")))) { UploadHttpReply(429) }
+        for (body in bare403Bodies) {
+            sent.clear()
+            val store = Store(queue(result("r1"), result("r2")))
+            val r = run(store) { UploadHttpReply(403, body) }
+            assertEquals("body=$body", UploadStop.Waiting, r.stop)
+            assertEquals("body=$body", want.state, r.state)
+            assertEquals("body=$body", want.nextRunAtEpochMs, r.nextRunAtEpochMs)
+            assertEquals(t0 + Outbox.BASE_BACKOFF_MS, r.nextRunAtEpochMs)
+            assertEquals(listOf("r1", "r2"), r.state.entries.map { it.resultId })
+            assertTrue(r.state.entries.none { it.held || it.storageFull })
+            assertEquals(OutboxError.RATE_LIMITED, entry(r.state, "r1").lastError)
+            assertEquals(1, sent.size)
+        }
+    }
+
+    @Test fun aBare403NeverGivesUpAcrossManyTries() = runTest {
+        val store = Store(queue(result("r1")))
+        repeat(12) {
+            now = maxOf(now, store.state.entries.single().nextAttemptAtEpochMs ?: now)
+            val r = run(store) { UploadHttpReply(403, "") }
+            assertEquals(UploadStop.Waiting, r.stop)
+        }
+        assertEquals(listOf("r1"), store.state.entries.map { it.resultId })
+        assertFalse(store.state.entries.single().held)
+    }
+
+    @Test fun a403WithAJsonCodeKeepsItsOldMeaningOnResults() = runTest {
+        val full = run(Store(queue(result("r1")))) { UploadHttpReply(403, """{"error":"storage_full","message":"m"}""") }
+        assertEquals(UploadStop.StorageFull, full.stop)
+        for (code in listOf("too_many_programmes", "forbidden", "no_account")) {
+            val r = run(Store(queue(result("r1")))) { UploadHttpReply(403, """{"error":"$code"}""") }
+            assertEquals(code, UploadStop.ClientError, r.stop)
             assertEquals(t0 + UploadRunner.CLIENT_ERROR_WAIT_MS, r.nextRunAtEpochMs)
         }
     }

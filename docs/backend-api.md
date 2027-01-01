@@ -30,9 +30,10 @@ Google ID token and then issues its own tokens.
    OAuth client ID and `setNonce(nonce)`.
 3. `POST /v1/auth/google { "idToken" }` → `{ "accessToken", "accessTokenExpiresIn", "refreshToken", "userId" }`.
    If this reply is lost, the app gets a new nonce and signs in again.
-   Sign-in limit: a 403 from `/v1/auth/nonce` or `/v1/auth/google` with no JSON `error` field (empty, `{}`, `{"message":..}`,
-   `{"error":null}`, or HTML) is the planned CDN per-address limit; the app shows "Too many sign-in tries from this network" and saves nothing. This relies
-   on that limit being the only non-JSON 403 on these two routes, so any other CDN block rule would show the same message.
+   Per-address limit: a 403 with no JSON `error` code (empty, `{}`, `{"message":..}`, `{"error":null}`, or HTML) on
+   any call is the CDN's per-address limit (section 6); on any call the app and site show "Too many requests from this
+   network", and a refused sign-in saves nothing. This relies on that limit being the only 403 without a code, so any
+   other CDN block rule would show the same message.
 4. The backend verifies the ID token with Google's official library: signature (Google's JWKS),
    `iss`, `aud` = the Web client ID, `exp`, and the nonce. It finds or creates the user by Google `sub`.
 5. Every API call sends `Authorization: Bearer <accessToken>` (short-lived, about 15 minutes).
@@ -151,7 +152,8 @@ and `EXERCISE_UPLOAD_FIELDS` leave the phone.
 - Results that are already stored count towards neither limit, and are reported as before. Both limits are
   approximate when several uploads arrive at once.
 - The app keeps `storage_full` results on the phone, apart from other held ones, and sends nothing more for that
-  account until the user next opens the app or signs in (D36). A 403 without that code is treated as any other 4xx.
+  account until the user next opens the app or signs in (D36). A 403 with another code is treated as any other 4xx;
+  a 403 with no code is the CDN's per-address limit, treated as a 429 without `Retry-After` (section 6).
 - There is no `GET /v1/results` for the app. The website reads results with `GET /v1/web/results` (section 5b).
 
 ## 5. The app's outbox
@@ -162,7 +164,8 @@ and `EXERCISE_UPLOAD_FIELDS` leave the phone.
   user for 30 days, never uploading them under another account, then wipes them. Deleting the account, or
   the server reporting it gone, purges that user's entries at once.
 - A WorkManager job uploads when the network is available, batches of at most 50, exponential
-  backoff; it stops on 4xx other than 401 and 429. On 429 it waits for `Retry-After`, or a backoff if
+  backoff; it stops on 4xx other than 401 and 429. A 403 with no JSON `error` code (section 6) backs off like a 429
+  without `Retry-After`. On 429 it waits for `Retry-After`, or a backoff if
   that header is missing (capped at 24 h). On `storage_full` (section 4) it stops for that account until the
   user next opens the app or signs in.
 
@@ -375,8 +378,14 @@ Query: `activity=training|post_run`, `since=<epochMs>` (compared with `startedAt
 - Waking up: the first request after a quiet spell can take several seconds or get `503` with
   `Retry-After: 5`. The app treats a 503 as "try again later" (honouring `Retry-After` when present) on
   sign-in, refresh and upload; a 503 from refresh never signs anyone out.
-- Rate limits: per user, plus an overall limit on `/v1/auth/*`, both 429. No per-IP limit in v1. Uploads also have
-  a daily limit (section 4).
+- Rate limits: per user, plus an overall limit on `/v1/auth/*`, both 429. Uploads also have a daily limit (section 4).
+- Per-address limit (CloudFront): 600 requests per network address per 5 minutes, counting every request, not only
+  sign-in. A blocked call gets a 403 with no JSON `error` code. The one rule, in the app and the site: a 403 has no
+  code when its body is not a JSON object or its `error` is missing, null, not a string or blank (`""`, spaces); any
+  other string, such as `"Forbidden"`, is a code and keeps the 403's meaning.
+  The app and the site treat it on any call as a 429 without `Retry-After` (uploads, days done and logout back off
+  and retry; refresh never signs out) and show "Too many requests from this network. Wait a few minutes, then try
+  again." Agreed with the backend session 2027-01-01 (bus 4905, ET-99).
 - `GET /v1/health` (no auth) for monitoring.
 - The app reads the base URL from the gradle property `-Pbackend.url=`; empty means uploads are off.
   Debug builds may use `http://10.0.2.2:<port>` on the emulator.

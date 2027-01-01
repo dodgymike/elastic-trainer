@@ -73,13 +73,13 @@ enum class UploadStop {
     AccountGone,
     /** A second 401 after a refresh: the batch backs off. */
     Unauthorized,
-    /** 429, 5xx, no reply or a bad 200 body: wait until the hint. */
+    /** 429 (or a 403 with no JSON error code), 5xx, no reply or a bad 200 body: wait until the hint. */
     Waiting,
     /** A 400: the batch is held with the server's code. */
     Held,
     /** The server's storage for this account is full: those results are kept as storage full; nothing more is sent (D36). */
     StorageFull,
-    /** Another 4xx (403, 404, 405, ...): entries are left as they were; run again after the long hint (D31). */
+    /** Another 4xx (a 403 with another code, 404, 405, ...): entries are left as they were; run again after the long hint (D31). */
     ClientError,
     SaveFailed,
     PrepareFailed,
@@ -186,6 +186,7 @@ class UploadRunner(
                 status == 200 -> accept(ids, r.body)
                 status == 413 -> split(ids, byId)
                 status == 429 -> waitOn(ids, UploadOutcome.RateLimited(r.retryAfterSeconds))
+                ResultsReply.cdnLimited(status, r.body) -> waitOn(ids, UploadOutcome.RateLimited(null))
                 status == 400 -> {
                     val code = ResultsReply.errorCode(r.body)
                     hold(ids, if (code != null) UploadOutcome.Rejected(code) else UploadOutcome.ClientError(status))
@@ -305,7 +306,7 @@ class UploadRunner(
     companion object {
         /** Held locally: a single result the server still refused as too large (413). */
         const val TOO_LARGE = "too_large"
-        /** After a 4xx other than 400, 401, 413 or 429 (often a wrong address): entries wait, unchanged, this long. */
+        /** After a 4xx other than 400, 401, 413, 429 or a bare 403 (often a wrong address): entries wait, unchanged, this long. */
         const val CLIENT_ERROR_WAIT_MS = 60L * 60 * 1000
         /** Held locally: the outbox names a result that is no longer stored. */
         const val RESULT_MISSING = "result_missing"

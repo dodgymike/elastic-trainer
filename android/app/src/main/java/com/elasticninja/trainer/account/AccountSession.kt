@@ -25,14 +25,13 @@ sealed interface AccountOutcome {
     /** Credential Manager could not run (setup problem). */
     data object GoogleUnavailable : AccountOutcome
     data object Offline : AccountOutcome
-    data class RateLimited(val retryAfterMs: Long?) : AccountOutcome
+    /** 429, or [network]: the CDN's per-address limit (a 403 without the backend's JSON error, D53). Never signs out. */
+    data class RateLimited(val retryAfterMs: Long?, val network: Boolean = false) : AccountOutcome
     /** 503: the backend is waking up (section 6); try again shortly. Never signs anyone out. */
     data class ServerWaking(val retryAfterMs: Long?) : AccountOutcome
     /** The backend refused the session, so the phone is signed out now. */
     data object SessionEnded : AccountOutcome
     data class Failed(val status: Int?) : AccountOutcome
-    /** Sign-in only: the CDN's per-address limit (a 403 that is not the backend's JSON error). Nothing was saved. */
-    data object SignInLimited : AccountOutcome
 }
 
 /** Thrown by the ID-token source. */
@@ -91,7 +90,7 @@ class AccountSession(
         if (_state.value is AccountState.SignedIn) return AccountOutcome.Done
         val nonce = when (val n = api.nonce()) {
             is ApiResult.Ok -> n.value.nonce
-            else -> return signInOutcome(n)
+            else -> return outcome(n)
         }
         val idToken = try {
             idTokens(nonce)
@@ -106,7 +105,7 @@ class AccountSession(
             if (_state.value is AccountState.SignedIn) return@withLock AccountOutcome.Done
             val pair = when (val r = api.google(idToken)) {
                 is ApiResult.Ok -> r.value
-                else -> return@withLock signInOutcome(r)
+                else -> return@withLock outcome(r)
             }
             withContext(NonCancellable) {
                 val saved = StoredAccount(pair.userId!!, pair.refreshToken)
@@ -166,8 +165,8 @@ class AccountSession(
     }
 
     /**
-     * Ends the session here at once and on the backend. A 503, 429, other 5xx or no reply leaves the old refresh token
-     * with [pendingLogouts] to retry; any other answer needs nothing more.
+     * Ends the session here at once and on the backend. A 503, 429 (or bare 403), other 5xx or no reply leaves the old
+     * refresh token with [pendingLogouts] to retry; any other answer needs nothing more.
      */
     suspend fun signOut(): AccountOutcome {
         var unconfirmed: Pair<String, Long?>? = null
@@ -296,7 +295,7 @@ class AccountSession(
         is TokenResult.SignedOut -> ApiResult.Failed(401, SIGNED_OUT)
         is TokenResult.AccountGone -> ApiResult.Failed(401, AuthApi.ACCOUNT_GONE)
         is TokenResult.Unavailable -> when (val o = outcome) {
-            is AccountOutcome.RateLimited -> ApiResult.RateLimited(o.retryAfterMs)
+            is AccountOutcome.RateLimited -> ApiResult.RateLimited(o.retryAfterMs, o.network)
             is AccountOutcome.ServerWaking -> ApiResult.Failed(503, retryAfterMs = o.retryAfterMs)
             AccountOutcome.Offline -> ApiResult.NoReply("Offline")
             is AccountOutcome.Failed -> ApiResult.Failed(o.status ?: 0, AuthApi.BAD_REPLY)
@@ -305,14 +304,10 @@ class AccountSession(
         is TokenResult.Token -> error("not a failure")
     }
 
-    /** A 403 without the contract's `error` field is the CDN's plain block, not the backend. */
-    private fun signInOutcome(r: ApiResult<*>): AccountOutcome =
-        if (r is ApiResult.Failed && r.status == 403 && r.error == null) AccountOutcome.SignInLimited else outcome(r)
-
     private fun outcome(r: ApiResult<*>): AccountOutcome = when (r) {
         is ApiResult.Ok -> AccountOutcome.Done
         is ApiResult.NoReply -> AccountOutcome.Offline
-        is ApiResult.RateLimited -> AccountOutcome.RateLimited(r.retryAfterMs)
+        is ApiResult.RateLimited -> AccountOutcome.RateLimited(r.retryAfterMs, r.network)
         is ApiResult.Failed -> if (r.status == 503) AccountOutcome.ServerWaking(r.retryAfterMs) else AccountOutcome.Failed(r.status)
     }
 

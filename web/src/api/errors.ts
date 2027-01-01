@@ -5,7 +5,7 @@ export type ApiError =
   | { kind: "signed_out" }
   /** 403 `{ error: "no_account" }`: the Google account has no backend account; start in the app. */
   | { kind: "no_account" }
-  /** 403 with no JSON error code (a gateway throttle): too many sign-in attempts. */
+  /** 403 with no JSON error code, on any call: the CDN's per-address limit (D53, ET-99). Never signed out. */
   | { kind: "too_many_attempts" }
   /** 503: the server is waking up; try again after `retryAfterSeconds`. */
   | { kind: "waking_up"; retryAfterSeconds: number }
@@ -36,14 +36,32 @@ export function errorCodeOf(body: string): string | undefined {
   }
 }
 
+/**
+ * The CDN's per-address limit (D53, ET-99): a 403 whose JSON `error` is missing, null, not a string or blank.
+ * The same rule as the app's `AuthApi.cdnLimited`; `body` is the parsed body (anything).
+ */
+export function isNetworkLimit(status: number, body: unknown): boolean {
+  if (status !== 403) return false;
+  const error = body !== null && typeof body === "object" && !Array.isArray(body) ? (body as { error?: unknown }).error : undefined;
+  return typeof error !== "string" || error.trim() === "";
+}
+
+function parsed(body: string): unknown {
+  try {
+    return JSON.parse(body);
+  } catch {
+    return undefined;
+  }
+}
+
 /** Classifies a non-2xx reply from its status, body text and Retry-After header. */
 export function classify(status: number, body: string, retryAfter: string | null): ApiError {
   const code = errorCodeOf(body);
   if (status === 401) return { kind: "signed_out" };
   if (status === 403) {
     if (code === "no_account") return { kind: "no_account" };
-    if (code === undefined) return { kind: "too_many_attempts" };
-    return { kind: "generic", status, code };
+    if (isNetworkLimit(status, parsed(body))) return { kind: "too_many_attempts" };
+    return code === undefined ? { kind: "generic", status } : { kind: "generic", status, code };
   }
   if (status === 503) return { kind: "waking_up", retryAfterSeconds: retryAfterSeconds(retryAfter) };
   return code === undefined ? { kind: "generic", status } : { kind: "generic", status, code };

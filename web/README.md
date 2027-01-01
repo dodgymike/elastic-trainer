@@ -96,7 +96,7 @@ Site for viewing uploaded progress (Vite + TypeScript + Preact). This is the sca
   of a call is still an error, and the caller keeps its resume point.
 - Paging: page size 1..500 (default 500). Reading stops at 5,000 results received, on a repeated cursor, on an empty page that still has a cursor, or after `ceil(5000/size)+1` pages; the result then has `truncated: true`.
 - `parse.ts` keeps only the section 4 fields. An invalid or repeated result is dropped and counted in `dropped`. A malformed page envelope, a page over 500 results or a body over 8 MiB is an error (`bad_response`), not partial data.
-- Errors (`errors.ts`): `signed_out` (401), `no_account` (403), `too_many_attempts` (403 with no JSON error code), `waking_up` (503, `Retry-After` clamped to 1..120 s, default 5) and `generic` (any other status, plus `status: 0` for a network failure).
+- Errors (`errors.ts`): `signed_out` (401), `no_account` (403), `too_many_attempts` (403 with no JSON error code, on any call: the CDN per-address limit), `waking_up` (503, `Retry-After` clamped to 1..120 s, default 5) and `generic` (any other status, plus `status: 0` for a network failure).
 - `session.ts`: `sessionStateOf(result)` maps a session call to `signed_in`, `signed_out` (with an optional notice) or `unavailable`.
 - No browser storage: `tests/no-storage.test.ts` greps `src/` and a built site for storage APIs.
 - `e2e/api-client.spec.ts` (project `api-client`) bundles `client.ts` with esbuild and serves it same-origin, so it runs under the real CSP.

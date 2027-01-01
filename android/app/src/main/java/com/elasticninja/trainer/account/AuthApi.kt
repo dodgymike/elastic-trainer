@@ -21,8 +21,11 @@ sealed interface ApiResult<out T> {
         /** The contract's account-gone signal: exactly 401 with `account_gone`; never a 404 or a bare 401. */
         val accountGone: Boolean get() = status == 401 && error == AuthApi.ACCOUNT_GONE
     }
-    /** 429; [retryAfterMs] from Retry-After (seconds or an HTTP date), null if missing or unreadable. */
-    data class RateLimited(val retryAfterMs: Long?) : ApiResult<Nothing>
+    /**
+     * 429; [retryAfterMs] from Retry-After (seconds or an HTTP date), null if missing or unreadable. [network]: a 403
+     * without the contract's `error` field, the CDN's per-address limit (D53, ET-99); handled as 429 with no Retry-After.
+     */
+    data class RateLimited(val retryAfterMs: Long?, val network: Boolean = false) : ApiResult<Nothing>
     /** No reply (network down, timeout, reply lost). Only the exception type is kept. */
     data class NoReply(val cause: String) : ApiResult<Nothing>
 }
@@ -75,6 +78,7 @@ class AuthApi(private val http: HttpTransport, private val nowMs: () -> Long) {
             429 -> ApiResult.RateLimited(retryAfterMs(response.retryAfter, nowMs()))
             else -> {
                 val e = runCatching { json.decodeFromString<ErrorReply>(response.body) }.getOrNull()
+                if (cdnLimited(response.code, e?.error)) return ApiResult.RateLimited(null, network = true)
                 val retry = if (response.code == 503) retryAfterMs(response.retryAfter, nowMs()) else null
                 ApiResult.Failed(response.code, e?.error?.take(64), e?.message?.take(200), retry)
             }
@@ -99,6 +103,9 @@ class AuthApi(private val http: HttpTransport, private val nowMs: () -> Long) {
         private const val MAX_RETRY_MS = 24 * 3600 * 1000L
         private val USER_ID = Regex("[A-Za-z0-9._:-]{1,64}")
         internal val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
+
+        /** The CDN's per-address limit: a 403 whose JSON `error` is missing, null, not a string or blank (D53, ET-99). */
+        fun cdnLimited(status: Int, errorCode: String?) = status == 403 && errorCode.isNullOrBlank()
 
         fun validToken(t: String) = t.isNotBlank() && t.length <= MAX_TOKEN && t.none { it.isWhitespace() || it.isISOControl() }
         fun validUserId(id: String) = USER_ID.matches(id)

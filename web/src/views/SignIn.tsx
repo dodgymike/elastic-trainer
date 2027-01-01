@@ -8,7 +8,7 @@ export const FAILURE_TEXT: Record<SessionFailure["kind"], string> = {
     "This Google account isn't set up yet. Sign in with it in the app (Settings), then sign in here again. To see results here, switch on Upload my results in the app.",
   offline: "Couldn't reach the server. Check your connection and try again.",
   waking: "The server is waking up. Try again in a moment.",
-  limited: "Too many sign-in tries from this network. Wait a few minutes, then try again.",
+  limited: "Too many requests from this network. Wait a few minutes, then try again.",
   too_many: "Too many tries. Wait a few minutes, then try again.",
   failed: "That didn't work. Try again later.",
 };
@@ -183,7 +183,8 @@ export function SignIn({ api, notice, recheck, focusHeading, onSignedIn }: Props
       </p>
       <p class="signin-note">
         Your data is stored in Ireland. Amazon's network passes your requests on and may handle them briefly in other
-        countries. It also uses your internet address briefly to limit repeated sign-in attempts. We don't store it.
+        countries. It also uses your internet address briefly to limit how many requests one address can make. We don't
+        store it.
       </p>
     </section>
   );

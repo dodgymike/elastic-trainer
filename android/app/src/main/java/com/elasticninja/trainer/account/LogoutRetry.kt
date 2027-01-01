@@ -90,8 +90,8 @@ fun interface PendingLogouts {
 val NoPendingLogouts = PendingLogouts { _, _ -> }
 
 /**
- * Retries logouts the server could not confirm (503, 429, 5xx or no reply), each at most [MAX_ATTEMPTS] times,
- * waiting for Retry-After or a doubling backoff. A token is deleted only on success, on a 401 or any other final
+ * Retries logouts the server could not confirm (503, 429 or a bare 403, 5xx or no reply), each at most [MAX_ATTEMPTS]
+ * times, waiting for Retry-After or a doubling backoff. A token is deleted only on success, on a 401 or any other final
  * answer, after its last attempt, or once older than [MAX_AGE_MS] (its family has ended by then): it survives a new
  * sign-in and Clear all, since each logout revokes only its own family. The lock is never held across a request, so
  * signing out never waits on the network. Never logs a token or a reply. No Android imports.

@@ -24,6 +24,9 @@ describe("signIn status mapping", () => {
     ["403 HTML is the network limit", new Response("<html>Forbidden</html>", { status: 403 }), { kind: "limited" }],
     ["403 {message} is the network limit", json(403, { message: "Forbidden" }), { kind: "limited" }],
     ["403 {error:null} is the network limit", json(403, { error: null }), { kind: "limited" }],
+    ["403 {error:\"\"} is the network limit", json(403, { error: "" }), { kind: "limited" }],
+    ["403 {error:5} is the network limit", json(403, { error: 5 }), { kind: "limited" }],
+    ["403 {error:\"Forbidden\"} is a code, not the limit", json(403, { error: "Forbidden" }), { kind: "failed" }],
     ["429", json(429, { error: "rate" }), { kind: "too_many" }],
     ["429 with Retry-After", json(429, { error: "rate" }, { "Retry-After": "12" }), { kind: "too_many", retryAfterSeconds: 12 }],
     ["503 without Retry-After", bare(503), { kind: "waking" }],
@@ -57,6 +60,13 @@ describe("signedIn", () => {
   it("200 without signedIn true is false", async () => expect(await stub(json(200, {})).api.signedIn()).toBe(false));
   it("500 throws failed", async () => {
     await expect(stub(bare(500)).api.signedIn()).rejects.toMatchObject({ failure: { kind: "failed" } });
+  });
+  it("a bare 403 on the session check throws limited, never false (signed out)", async () => {
+    for (const res of [bare(403), new Response("<html>Forbidden</html>", { status: 403 }), json(403, {}), json(403, { message: "x" }), json(403, { error: "" })])
+      await expect(stub(res).api.signedIn()).rejects.toMatchObject({ failure: { kind: "limited" } });
+  });
+  it("a 403 with a JSON code on the session check is a plain failure", async () => {
+    await expect(stub(json(403, { error: "bad_origin" })).api.signedIn()).rejects.toMatchObject({ failure: { kind: "failed" } });
   });
   it("fetch throwing is offline", async () => {
     const e = await stub(new TypeError("x")).api.signedIn().catch((x) => x);
@@ -94,6 +104,14 @@ describe("nonce and signOut", () => {
     });
   it("signOut 401 counts as signed out", async () => {
     await expect(stub(json(401, { error: "unauthorized" })).api.signOut()).resolves.toBeUndefined();
+  });
+  it("a bare 403 on signOut throws limited; with a JSON code it is a plain failure", async () => {
+    for (const res of [bare(403), new Response("<html>Forbidden</html>", { status: 403 }), json(403, {})])
+      await expect(stub(res).api.signOut()).rejects.toMatchObject({ failure: { kind: "limited" } });
+    await expect(stub(json(403, { error: "bad_origin" })).api.signOut()).rejects.toMatchObject({ failure: { kind: "failed" } });
+  });
+  it("a bare 403 on the nonce throws limited", async () => {
+    await expect(stub(bare(403)).api.nonce()).rejects.toMatchObject({ failure: { kind: "limited" } });
   });
   it("signOut 204 resolves; 503 throws waking", async () => {
     await expect(stub(bare(204)).api.signOut()).resolves.toBeUndefined();

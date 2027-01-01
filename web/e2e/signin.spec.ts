@@ -21,7 +21,7 @@ test("signed-out view passes axe and is screenshotted", async ({ page }, info) =
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 2, name: "Sign in" })).toBeVisible();
   await expect(signInButton(page)).toBeVisible();
-  await expect(page.getByText(/^Your data is stored in Ireland\. Amazon's network passes your requests on and may handle them briefly in other countries\. It also uses your internet address briefly to limit repeated sign-in attempts\. We don't store it\.$/)).toBeVisible();
+  await expect(page.getByText(/^Your data is stored in Ireland\. Amazon's network passes your requests on and may handle them briefly in other countries\. It also uses your internet address briefly to limit how many requests one address can make\. We don't store it\.$/)).toBeVisible();
   expect((await axeScan(page)).violations).toEqual([]);
   const name = info.project.name === "phone-360" ? "web-01-signin-360.png" : "web-01-signin-1280.png";
   await page.screenshot({ path: shotPath(info, name), fullPage: true });
@@ -102,7 +102,7 @@ const GSI = "/__e2e__/gsi/client";
 const TEXT = {
   waking: "The server is waking up. Try again in a moment.",
   many: "Too many tries. Wait a few minutes, then try again.",
-  limited: "Too many sign-in tries from this network. Wait a few minutes, then try again.",
+  limited: "Too many requests from this network. Wait a few minutes, then try again.",
   offline: "Couldn't reach the server. Check your connection and try again.",
   failed: "That didn't work. Try again later.",
 };
@@ -241,4 +241,30 @@ test("sign out answered 500 shows one error line, stays signed in, keeps focus o
   await expect(out).toBeVisible();
   await expect(out).toBeFocused();
   await expect(signInHeading(page)).toHaveCount(0);
+});
+
+test("initial session check 403 with no error code shows the network limit with Try again and never signs out", async ({ page, guard }) => {
+  guard.allowConsoleError(/status of (403|401)/, SESSION);
+  await failFirst(page, "GET", SESSION, { status: 403, body: "<html>Forbidden</html>" });
+  await page.goto("/");
+  await expect(status(page, TEXT.limited)).toBeVisible();
+  await expect(tryAgain(page)).toBeVisible();
+  await expect(page.getByText("You've been signed out")).toHaveCount(0);
+  await tryAgain(page).click();
+  await expect(signInHeading(page)).toBeVisible();
+});
+
+test("sign out answered 403 with no error code says the network limit, stays signed in, and a retry works", async ({ page, guard }) => {
+  guard.allowConsoleError(/status of 403/, SESSION);
+  await page.goto("/");
+  await signInButton(page).click();
+  const out = page.getByRole("button", { name: "Sign out" });
+  await expect(out).toBeVisible();
+  await failFirst(page, "DELETE", SESSION, { status: 403, body: "" });
+  await out.click();
+  await expect(page.locator(".read-status")).toHaveText(`Couldn't sign out. ${TEXT.limited} Your results stay hidden until you're signed out.`);
+  await expect(out).toBeVisible();
+  await expect(signInHeading(page)).toHaveCount(0);
+  await out.click();
+  await expect(signInHeading(page)).toBeVisible();
 });

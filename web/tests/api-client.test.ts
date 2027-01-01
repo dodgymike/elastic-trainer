@@ -365,7 +365,7 @@ describe("errors", () => {
     expect(sessionStateOf({ ok: true, value: undefined })).toEqual({ status: "signed_in" });
     expect(sessionStateOf({ ok: false, error: { kind: "signed_out" } })).toEqual({ status: "signed_out" });
     expect(sessionStateOf({ ok: false, error: { kind: "no_account" } })).toEqual({ status: "signed_out", notice: "no_account" });
-    expect(sessionStateOf({ ok: false, error: { kind: "too_many_attempts" } })).toEqual({ status: "signed_out", notice: "too_many_attempts" });
+    expect(sessionStateOf({ ok: false, error: { kind: "too_many_attempts" } })).toEqual({ status: "unavailable", error: { kind: "too_many_attempts" } });
     const waking = { kind: "waking_up", retryAfterSeconds: 5 } as const;
     expect(sessionStateOf({ ok: false, error: waking })).toEqual({ status: "unavailable", error: waking });
   });
@@ -463,7 +463,11 @@ describe("edge cases (added)", () => {
     expect(classify(403, '{"error":5}', null)).toEqual({ kind: "too_many_attempts" });
     expect(classify(403, "not json", null)).toEqual({ kind: "too_many_attempts" });
     expect(classify(403, '{"error":"no_account"}', null)).toEqual({ kind: "no_account" });
-    expect(classify(403, '{"error":"No_Account"}', null)).toEqual({ kind: "too_many_attempts" });
+    expect(classify(403, '{"error":""}', null)).toEqual({ kind: "too_many_attempts" });
+    expect(classify(403, '{"error":"  "}', null)).toEqual({ kind: "too_many_attempts" });
+    // One rule with the app (ET-99): any non-blank string `error` is a code, so not the limit.
+    expect(classify(403, '{"error":"Forbidden"}', null)).toEqual({ kind: "generic", status: 403 });
+    expect(classify(403, '{"error":"No_Account"}', null)).toEqual({ kind: "generic", status: 403 });
   });
 
   it("Retry-After edge values", () => {

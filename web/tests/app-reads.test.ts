@@ -22,7 +22,13 @@ describe("readErrorText", () => {
   });
   it("says what failed for other first-read errors", () => {
     expect(readErrorText({ kind: "generic", status: 500 })).toBe("Couldn't load your results.");
-    expect(readErrorText({ kind: "too_many_attempts" })).toBe("Couldn't load your results.");
+    expect(readErrorText({ kind: "too_many_attempts" })).toBe("Too many requests from this network. Wait a few minutes, then try again.");
+  });
+  it("says the network limit for a bare 403, on the first read and on Load more", () => {
+    const limited = "Too many requests from this network. Wait a few minutes, then try again.";
+    expect(readErrorText({ kind: "too_many_attempts" })).toBe(limited);
+    expect(readErrorText({ kind: "too_many_attempts" }, true)).toBe(`Older sessions couldn't be loaded. ${limited}`);
+    expect(readErrorText({ kind: "generic", status: 403, code: "bad_origin" })).toBe("Couldn't load your results.");
   });
   it("points at Load more for every Load more error", () => {
     expect(readErrorText({ kind: "generic", status: 200, code: "bad_response" }, true)).toBe(
@@ -43,7 +49,10 @@ describe("readErrorText", () => {
     const tail = " Your results stay hidden until you do.";
     expect(signOutFailedText("offline")).toBe("Couldn't sign out. Check your connection, then press Sign out again." + tail);
     expect(signOutFailedText("waking")).toBe("Couldn't sign out. The server is waking up. Press Sign out again in a moment." + tail);
-    for (const kind of ["failed", "too_many", "limited", "no_account"] as const)
+    expect(signOutFailedText("limited")).toBe(
+      "Couldn't sign out. Too many requests from this network. Wait a few minutes, then try again. Your results stay hidden until you're signed out.",
+    );
+    for (const kind of ["failed", "too_many", "no_account"] as const)
       expect(signOutFailedText(kind)).toBe("Couldn't sign out. Press Sign out to try again." + tail);
     for (const kind of ["offline", "waking", "failed"] as const) expect(signOutFailedText(kind)).not.toMatch(/reload/i);
   });

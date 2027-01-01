@@ -1,9 +1,11 @@
 // The website's cookie session (docs/backend-api.md 5b). SessionApi is the seam; ET-83's client replaces the fetch one.
 
+import { isNetworkLimit } from "../api/errors";
+
 /** Why a call did not sign in. `waking` is a 503; `retryAfterSeconds` comes from Retry-After when it is given. */
 export type SessionFailure =
   | { kind: "no_account" }
-  /** 403 with no JSON error code: the per-network-address sign-in limit (docs/backend-api.md section 2). */
+  /** 403 with no JSON error code, on any call: the CDN's per-address limit (docs/backend-api.md section 2, ET-99). */
   | { kind: "limited" }
   | { kind: "too_many"; retryAfterSeconds?: number }
   | { kind: "waking"; retryAfterSeconds?: number }
@@ -42,7 +44,7 @@ export interface SessionApi {
 /** Maps a non-success status. 403 no_account means "start in the app"; a 403 with no code is the network limit. */
 export function failureFor(status: number, error: string | undefined, retryAfter: string | null): SessionFailure {
   if (status === 403 && error === "no_account") return { kind: "no_account" };
-  if (status === 403 && error === undefined) return { kind: "limited" };
+  if (isNetworkLimit(status, { error })) return { kind: "limited" };
   if (status === 429 || status === 503) {
     const kind = status === 429 ? "too_many" : "waking";
     const s = retryAfter !== null && /^\d+$/.test(retryAfter.trim()) ? Number(retryAfter.trim()) : undefined;

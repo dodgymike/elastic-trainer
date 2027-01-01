@@ -25,7 +25,7 @@ class AccountMessagesTest {
         assertEquals("waking", m.of(AccountAction.SIGN_IN, AccountOutcome.ServerWaking(5_000)))
     }
 
-    @Test fun signInLimitedHasItsOwnMessage() {
-        assertEquals("limited", m.of(AccountAction.SIGN_IN, AccountOutcome.SignInLimited))
+    @Test fun networkLimitHasItsOwnMessage() {
+        assertEquals("limited", m.of(AccountAction.SIGN_IN, AccountOutcome.RateLimited(null, network = true)))
     }
 }

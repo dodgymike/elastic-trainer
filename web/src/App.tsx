@@ -22,6 +22,8 @@ export const SESSION_ENDED = "You've been signed out. Sign in again to see your 
 /** Plain text for a failed read; `more` is a later page (Load more), otherwise the first read. */
 export function readErrorText(error: ApiError, more = false): string {
   const offline = error.kind === "generic" && error.status === 0;
+  // A bare 403 is the CDN's per-address limit (ET-99), not a sign-out.
+  if (error.kind === "too_many_attempts") return more ? `Older sessions couldn't be loaded. ${FAILURE_TEXT.limited}` : FAILURE_TEXT.limited;
   if (!more) return error.kind === "waking_up" ? FAILURE_TEXT.waking : offline ? FAILURE_TEXT.offline : "Couldn't load your results.";
   if (error.kind === "waking_up") return "Older sessions couldn't be loaded. The server is waking up. Press Load more in a moment.";
   if (offline) return "Older sessions couldn't be loaded. Check your connection, then press Load more.";
@@ -50,6 +52,8 @@ export function loadedText(added: number, done: boolean): string {
 export const SIGNING_OUT = "Signing you out…";
 /** The one line shown when Sign out fails, by why it failed; the results stay hidden. */
 export function signOutFailedText(kind: SessionFailure["kind"]): string {
+  // "until you do" would follow "try again" for the limit, so that line names the sign-out instead.
+  if (kind === "limited") return `Couldn't sign out. ${FAILURE_TEXT.limited} Your results stay hidden until you're signed out.`;
   const why =
     kind === "offline"
       ? "Couldn't sign out. Check your connection, then press Sign out again."

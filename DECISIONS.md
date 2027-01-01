@@ -656,6 +656,8 @@ Numbered, dated, append-only.
   - Any other 4xx (403, 404, 405, 409, ...) holds nothing: the run stops, entries stay as they were, and the next-run
     hint is at least 1 h away. A gateway 404 from a wrong address or an undeployed stage must never park the whole
     queue. So D29's "keep it held" for a 4xx now applies only to 400 (and to a single result still too large).
+    (Amended 2027-01-01, ET-99: a 403 with no JSON `error` code is the CDN's per-address limit and is handled as a
+    429 without `Retry-After`; see D53.)
   - 413 sends each half again, down to one result, which is then held locally as `too_large`.
   - Results missing from the store are held as `result_missing`; local check failures are held with their reason.
     If building the bodies fails for any reason except cancellation, nothing is sent and the run backs off.
@@ -761,7 +763,7 @@ Numbered, dated, append-only.
     counting them plus any saved since (no "waiting" line, as those will not upload either). They are released when
     the user opens the app (`UploadCoordinator.appOpened`, from MainActivity, skipped while a run is in flight; not on
     the upload job's cold start) and on a new sign-in, so a still-full server costs one request per opening, never a
-    tight retry. A 403 without that code keeps the generic 4xx behaviour.
+    tight retry. A 403 with another code keeps the generic 4xx behaviour; one with no code is a 429 (ET-99, D53).
 
 - **D37 (2026-12-27) Owner decisions for the backend.**
   - The refresh grace of D35 (contract rule c) gets a bound of 24-72 h (backend change); rule c is updated when the
@@ -1012,8 +1014,8 @@ Numbered, dated, append-only.
     decision); the path id is looked up before the id table is wiped, and it is retried until it goes through, the
     account is gone or the user signs out (or, for a refused clear, until ET-95's give-up). Replies: 400 to a changes request dropped with a logged code only (a 400 to
     a clear is re-stamped and retried, see ET-93 below), 401 refresh once, `account_gone` purges, 429/503 honour
-    `Retry-After` (24 h cap), 403 `too_many_programmes` drops only that programme's pending items, other 4xx a 1 h
-    floor. Accepted gaps, to be confirmed by the owner before ET-80: a clear done while signed out, dropped by sign-out
+    `Retry-After` (24 h cap), 403 `too_many_programmes` drops only that programme's pending items, a 403 with no
+    code is a 429 without `Retry-After` (ET-99, D53), other 4xx a 1 h floor. Accepted gaps, to be confirmed by the owner before ET-80: a clear done while signed out, dropped by sign-out
     or skipped by the 10 s pre-wipe timeout never reaches the server; seen times belong to the phone, so a second
     account's backfill carries the first account's tick times.
   - Owner answers on the ET-78 gaps (2026-12-28): (1) a clear refused with 400 is re-stamped with a time the server
@@ -1213,6 +1215,9 @@ Numbered, dated, append-only.
   "Your data is stored in Ireland. Amazon's network passes your requests on and may handle them briefly in other
   countries. It also uses your internet address briefly to limit repeated sign-in attempts. We don't store it."
   The app wording ships before the dev API moves behind CloudFront (agreed with the backend session, bus 4447).
+  (Amended 2027-01-01, ET-99.) The per-address limit now counts every request, not only sign-ins (backend bus 4905),
+  so the owner approved on 2027-01-01 replacing "to limit repeated sign-in attempts" with "to limit how many
+  requests one address can make" in the same three places; the rest of the wording is unchanged.
 - **D53 (2026-12-28) A sign-in 403 without the contract's `error` code is the CDN sign-in limit (ET-92).** On
   `POST /v1/auth/nonce` and `POST /v1/auth/google`, a 403 whose body has no JSON `error` code (empty, `{}`,
   `{"message":..}`, `{"error":null}`, HTML) maps to `AccountOutcome.SignInLimited`, shown with the owner-approved text
@@ -1220,6 +1225,15 @@ Numbered, dated, append-only.
   so shared Wi-Fi can trip it on a first try). Nothing is saved and no logout is sent. JSON 403s with a code, all other
   statuses, and refresh, logout, delete and upload keep their meaning. Cost: any other CDN rule returning a non-JSON
   403 on these two routes shows the same message. The website shows the same text (ET-83's `too_many_attempts`).
+  (Amended 2027-01-01, ET-99.) The backend's CloudFront limit is now 600 requests per network address per 5 minutes,
+  counting every request (bus 4905). A 403 with no JSON `error` code on any call is treated as a 429 without
+  `Retry-After`: `AuthApi` returns `ApiResult.RateLimited(null, network = true)` (`SignInLimited` is folded into
+  `AccountOutcome.RateLimited(network = true)`); refresh stays signed in, logout stays queued, uploads and days done
+  back off and retry. The website treats it as unavailable, never signed out. The owner approved the new text on
+  2027-01-01 for every such case: "Too many requests from this network. Wait a few minutes, then try again."
+  A 403 with a code keeps its meaning everywhere; a 429 still shows "Too many tries...". "No code" is one rule in
+  the app and the site: the body is not a JSON object, or its `error` is missing, null, not a string or blank; so
+  `{"error":""}` is the limit and `{"error":"Forbidden"}` is a code (docs/backend-api.md section 6).
 
 - **D54 (2026-12-28) The website's API client: bounds and failure rules (ET-83).** Code in `web/src/api/`.
   - A result's or progress's timestamp is accepted only from 2000-01-01 to 2100-01-01 UTC (the contract leaves the
@@ -1229,7 +1243,8 @@ Numbered, dated, append-only.
     broken page. A single invalid result in a good page is dropped and counted.
   - Caps: 500 results per page (more is an error), 5,000 results in total (reading stops, `truncated` set),
     `ceil(5000/size)+1` pages, and 8 MiB per body.
-  - A 403 with no JSON `error` code reads as `too_many_attempts` (D53's sign-in limit); another 403 code is `generic`.
+  - A 403 with no JSON `error` code reads as `too_many_attempts` (D53's per-address limit, on any call since ET-99);
+    another 403 code is `generic`.
   - Nothing is kept in browser storage; a test checks the source and a fresh build.
   - Why: the site must stay responsive and honest against a wrong or hostile reply, and never show partly trusted
     data as complete.

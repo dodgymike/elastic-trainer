@@ -1,5 +1,6 @@
 package com.elasticninja.trainer.upload
 
+import com.elasticninja.trainer.account.AuthApi
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -37,6 +38,9 @@ data class ResultsReply(
 
         /** The `error` code of an error body (`{ "error": "code", ... }`), or null when the body has none. */
         fun errorCode(body: String?): String? = parseObject(body)?.let { string(it["error"]) }
+
+        /** The CDN's per-address limit (a 403 with no JSON `error` code): handled as a 429 with no Retry-After (ET-99). */
+        fun cdnLimited(status: Int, body: String?): Boolean = AuthApi.cdnLimited(status, errorCode(body))
 
         private fun parseObject(body: String?): JsonObject? {
             if (body.isNullOrBlank() || body.length > MAX_BODY_CHARS) return null

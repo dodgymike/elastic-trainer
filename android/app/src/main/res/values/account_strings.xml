@@ -3,8 +3,9 @@
 <resources>
     <string name="account_title">Account</string>
     <string name="account_help">Optional. Signing in uses your Google account. It doesn\'t upload anything by itself; you can switch uploads on later.</string>
-    <!-- Owner-approved 2027-01-01 (ET-80): names days done and Delete all progress times among what the server stores. -->
-    <string name="account_help_server">Your account on our server is just a scrambled code and the dates you created and last used it, not your email, name or photo. The server also keeps a short record of each sign-in for up to 60 days after it was last used (at most a year), a count of your requests in the last minute to stop abuse, and, after you delete your account, a random code and dates for up to 28 days, each normally removed within a day after that. Results, and days done once you agree, are stored there only if you switch on uploads. If you use Delete all progress while signed in, the server also keeps each plan\'s code and when you last used Delete all progress. Your data is stored in Ireland. Amazon\'s network passes your requests on and may handle them briefly in other countries. It also uses your internet address briefly to limit repeated sign-in attempts. We don\'t store it. Accounts unused for 24 months are deleted.</string>
+    <!-- Owner-approved 2027-01-01 (ET-80): names days done and Delete all progress times among what the server stores;
+         ET-99: the address is used to limit requests per address, not only sign-ins. -->
+    <string name="account_help_server">Your account on our server is just a scrambled code and the dates you created and last used it, not your email, name or photo. The server also keeps a short record of each sign-in for up to 60 days after it was last used (at most a year), a count of your requests in the last minute to stop abuse, and, after you delete your account, a random code and dates for up to 28 days, each normally removed within a day after that. Results, and days done once you agree, are stored there only if you switch on uploads. If you use Delete all progress while signed in, the server also keeps each plan\'s code and when you last used Delete all progress. Your data is stored in Ireland. Amazon\'s network passes your requests on and may handle them briefly in other countries. It also uses your internet address briefly to limit how many requests one address can make. We don\'t store it. Accounts unused for 24 months are deleted.</string>
     <string name="account_sign_in">Sign in</string>
     <string name="account_signing_in">Signing in…</string>
     <string name="account_signed_in">Signed in with Google.</string>
@@ -36,8 +37,8 @@
     <string name="account_waking">The server is waking up. Try again in a moment.</string>
     <string name="account_busy">Too many tries. Wait a few minutes, then try again.</string>
     <string name="account_session_ended">You\'ve been signed out. Sign in again to manage your account.</string>
-    <!-- Owner-approved 2026-12-28 (ET-92, D53). -->
-    <string name="account_sign_in_limited">Too many sign-in tries from this network. Wait a few minutes, then try again.</string>
+    <!-- Owner-approved 2026-12-28 (ET-92, D53); any bare 403, reworded 2027-01-01 (ET-99). -->
+    <string name="account_network_limited">Too many requests from this network. Wait a few minutes, then try again.</string>
     <string name="account_failed">That didn\'t work. Try again later.</string>
     <!-- "Upload my results" (ET-64, D34): what goes is ResultExport.UPLOAD_FIELDS and EXERCISE_UPLOAD_FIELDS. -->
     <string name="upload_switch">Upload my results</string>

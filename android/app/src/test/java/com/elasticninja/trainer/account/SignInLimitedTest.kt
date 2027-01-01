@@ -6,7 +6,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
 
-/** ET-92: a 403 that is not the backend's JSON error is the CDN's per-address limit, on sign-in only. */
+/** ET-92, ET-99: a 403 that is not the backend's JSON error is the CDN's per-address limit, handled as a 429. */
 class SignInLimitedTest {
     private var http = FakeTransport()
     private var events = RecordingEvents()
@@ -16,6 +16,7 @@ class SignInLimitedTest {
     private var now = 1_000_000L
     private val html = "<html><body>403 Forbidden</body></html>"
     private val json403 = "{\"error\":\"forbidden\",\"message\":\"x\"}"
+    private val limited = AccountOutcome.RateLimited(null, network = true)
 
     private fun TestScope.session() =
         AccountSession(AuthApi(http, { now }), store, events, { now }, io = UnconfinedTestDispatcher(testScheduler))
@@ -45,14 +46,14 @@ class SignInLimitedTest {
         for (google in listOf(false, true)) for (body in listOf(html, "")) {
             reset()
             val (s, out) = signIn(google, 403, body)
-            assertEquals("google=$google body=$body", AccountOutcome.SignInLimited, out)
+            assertEquals("google=$google body=$body", limited, out)
             assertNothingKept(s, google)
         }
     }
 
     @Test fun nonceLimitDoesNotCallGoogleOrLogout() = runTest {
         val (s, out) = signIn(false, 403, html)
-        assertEquals(AccountOutcome.SignInLimited, out)
+        assertEquals(limited, out)
         assertEquals(0, http.count("/v1/auth/google"))
         assertEquals(0, http.count("/v1/auth/logout"))
         assertNothingKept(s, false)
@@ -60,7 +61,7 @@ class SignInLimitedTest {
 
     @Test fun googleLimitSendsNoLogoutAndKeepsNothing() = runTest {
         val (s, out) = signIn(true, 403, html)
-        assertEquals(AccountOutcome.SignInLimited, out)
+        assertEquals(limited, out)
         assertEquals(0, http.count("/v1/auth/logout"))
         assertNothingKept(s, true)
     }
@@ -78,15 +79,22 @@ class SignInLimitedTest {
         for (google in listOf(false, true)) for (body in listOf("{}", "{\"message\":\"x\"}", "{\"error\":null}")) {
             reset()
             val (s, out) = signIn(google, 403, body)
-            assertEquals("google=$google body=$body", AccountOutcome.SignInLimited, out)
+            assertEquals("google=$google body=$body", limited, out)
             assertNothingKept(s, google)
         }
     }
 
-    @Test fun emptyErrorCodeStaysFailed403() = runTest {
+    @Test fun blankErrorCodeIsTheLimitButAnyOtherStringIsACode() = runTest {
+        // One rule (ET-99): missing, null, non-string or blank `error` is no code.
         for (google in listOf(false, true)) {
+            for (body in listOf("{\"error\":\"\"}", "{\"error\":\"  \"}", "{\"error\":5}")) {
+                reset()
+                val (s, out) = signIn(google, 403, body)
+                assertEquals("google=$google body=$body", limited, out)
+                assertNothingKept(s, google)
+            }
             reset()
-            val (s, out) = signIn(google, 403, "{\"error\":\"\"}")
+            val (s, out) = signIn(google, 403, "{\"error\":\"Forbidden\"}")
             assertEquals("google=$google", AccountOutcome.Failed(403), out)
             assertNothingKept(s, google)
         }
@@ -98,7 +106,7 @@ class SignInLimitedTest {
                 400 to { it == AccountOutcome.Failed(400) },
                 401 to { it == AccountOutcome.Failed(401) },
                 404 to { it == AccountOutcome.Failed(404) },
-                429 to { it is AccountOutcome.RateLimited },
+                429 to { it == AccountOutcome.RateLimited(null) },
                 500 to { it == AccountOutcome.Failed(500) },
                 503 to { it is AccountOutcome.ServerWaking },
             )
@@ -106,16 +114,16 @@ class SignInLimitedTest {
                 reset()
                 val (_, out) = signIn(google, code, html)
                 assertTrue("google=$google code=$code got $out", ok(out))
-                assertNotEquals(AccountOutcome.SignInLimited, out)
+                assertNotEquals(limited, out)
             }
         }
     }
 
-    @Test fun refreshWithHtml403IsStillUnavailableFailed403AndStaysSignedIn() = runTest {
+    @Test fun refreshWithHtml403IsUnavailableRateLimitedAndStaysSignedIn() = runTest {
         store.saved = StoredAccount("u1", "r1")
         http.reply("POST", "/v1/auth/refresh", 403, html)
         val s = session()
-        assertEquals(TokenResult.Unavailable(AccountOutcome.Failed(403)), s.accessToken())
+        assertEquals(TokenResult.Unavailable(limited), s.accessToken())
         assertEquals(StoredAccount("u1", "r1"), store.saved)
         assertEquals(AccountState.SignedIn("u1"), s.state.value)
         assertTrue(events.seen.isEmpty())

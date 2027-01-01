@@ -620,9 +620,9 @@ class DaysDoneRunnerTest {
         assertTrue(rec("pA")!!.pending.isEmpty())
     }
 
-    @Test fun a403WithAnotherCodeOrNoneWaitsAnHour() = runBlocking {
+    @Test fun a403WithAnotherCodeWaitsAnHour() = runBlocking {
         agree()
-        for (body in listOf("""{"error":"forbidden"}""", null)) {
+        for (body in listOf("""{"error":"forbidden"}""", """{"error":"other"}""", """{"error":"Forbidden"}""")) { // No code: the CDN limit (ET-99).
             queue("p28", 1)
             replies += UploadHttpReply(403, body)
             val r = run()
@@ -634,6 +634,35 @@ class DaysDoneRunnerTest {
             store.apply { DaysDone.clearAll(it, null, emptyMap(), now) }
         }
         assertTrue(logs.isEmpty())
+    }
+
+    @Test fun aBare403WaitsLikeA429WithNoRetryAfterAndKeepsPendingItems() = runBlocking {
+        agree(); queue("p28", 1, 2)
+        val bodies = listOf(null, "", "<html><body>403 Forbidden</body></html>", "{}", """{"message":"x"}""", """{"error":null}""",
+            """{"error":""}""")
+        for ((i, body) in bodies.withIndex()) {
+            val before = sent.size
+            replies += UploadHttpReply(403, body)
+            val r = run()
+            assertEquals("body=$body", DaysDoneStop.Waiting, r.stop)
+            if (i == 0) assertEquals(now + Outbox.BASE_BACKOFF_MS, r.nextRunAtEpochMs) // a 429 with no hint: 30 s
+            assertTrue(r.nextRunAtEpochMs!! >= now + Outbox.BASE_BACKOFF_MS)
+            assertEquals("body=$body", setOf(1, 2), rec()!!.pending.map { it.day }.toSet())
+            assertEquals(before + 1, sent.size)
+            assertEquals("body=$body", DaysDoneStop.Waiting, run().stop) // nothing goes before the wait ends
+            assertEquals(before + 1, sent.size)
+            now = r.nextRunAtEpochMs!!
+        }
+        assertTrue(logs.isEmpty())
+    }
+
+    @Test fun aBare403ThenSuccessDrainsAfterTheWait() = runBlocking {
+        agree(); queue("p28", 1)
+        replies += UploadHttpReply(403, "")
+        assertEquals(DaysDoneStop.Waiting, run().stop)
+        now += Outbox.MAX_BACKOFF_MS
+        assertEquals(DaysDoneStop.Drained, run().stop)
+        assertTrue(rec()!!.pending.isEmpty())
     }
 
     @Test fun inheritWaitOnlyLengthensAndOnlyWithSomethingToSend() {

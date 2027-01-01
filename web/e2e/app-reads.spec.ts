@@ -391,3 +391,30 @@ test.describe("Partial data (the first read's later page failed)", () => {
     });
   }
 });
+
+const LIMITED = "Too many requests from this network. Wait a few minutes, then try again.";
+
+test("a bare 403 on the first read shows the network limit and never signs out", async ({ page, guard }) => {
+  guard.allowConsoleError(/status of 403/);
+  await page.route("**/v1/web/results*", (r) => r.fulfill({ status: 403, contentType: "text/html", body: "<html>Forbidden</html>" }));
+  await page.route("**/v1/web/progress*", (r) => r.fulfill({ status: 403, contentType: "text/html", body: "<html>Forbidden</html>" }));
+  await signIn(page, "known");
+  await expect(page.getByRole("status").filter({ hasText: LIMITED })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(page.getByText("You've been signed out")).toHaveCount(0);
+});
+
+test("a bare 403 on Load more shows the network limit with the older-sessions lead and stays signed in", async ({ page, guard }) => {
+  guard.allowConsoleError(/status of 403/);
+  await page.route("**/v1/web/results?*cursor=*", (r) => r.fulfill({ status: 403, contentType: "application/json", body: "{}" }));
+  await signIn(page, "load-more-fails", "#/history"); // Its first read has a later page behind it.
+  const more = page.getByRole("button", { name: "Load more" });
+  const failure = page.locator(".load-more-status").filter({ hasText: `Older sessions couldn't be loaded. ${LIMITED}` });
+  await expect(failure).toBeVisible();
+  await more.click();
+  await expect(failure).toBeVisible();
+  await expect(more).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(page.getByText("You've been signed out")).toHaveCount(0);
+});
