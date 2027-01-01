@@ -1151,3 +1151,13 @@ Numbered, dated, append-only.
   - The cap note "Showing your latest 5,000 sessions…" shows only at the cap; a read that stopped early says "Some older
     sessions couldn't be loaded." Load more is hidden when reading stopped.
   - Row buttons carry an accessible name equal to their visible text, so screen readers don't read stray separators.
+
+- **D58 (2027-01-01) Website Stats view rules (ET-90).** Builds on D48 (streak) and D55 (training vs after-run).
+  - The weekly charts show the last 12 ISO weeks (Monday start) in the viewer's time zone; an empty week shows as zero.
+  - The streak is weeks in a row trained and counts training only; after-run sessions never count towards training.
+  - An exercise's trend uses reps if any of its sessions has reps, otherwise work time.
+  - Unnamed exercises are numbered "Exercise N" among the unnamed ones, in id order, the same in Stats and the detail view.
+  - The detail chart spaces points evenly by order, not by time, and says so on the page.
+  - Chart text is HTML in rem around hand-written SVG (no SVG text), so it follows text zoom under the strict CSP.
+  - Every chart has a data table: visually hidden for the bar charts, visible in the detail view.
+  - `#/exercise/<id>` is exported but not wired into `App.tsx` yet (wiring task).
