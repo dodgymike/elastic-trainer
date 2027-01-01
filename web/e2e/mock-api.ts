@@ -124,7 +124,7 @@ export function createMockApi(origin: string, now: () => number = Date.now): Moc
     }
     const type = String(req.headers["content-type"] ?? "").split(";")[0].trim().toLowerCase();
     if (type !== "application/json") {
-      error(res, 400, "invalid_request", "Content-Type must be application/json");
+      error(res, 400, "invalid_content_type", "Content-Type must be application/json");
       return false;
     }
     return true;

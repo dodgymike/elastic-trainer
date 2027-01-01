@@ -182,7 +182,8 @@ stamped with the phone time it noticed the change.
 - 1 to 400 changes. `day` is a whole number 0 to 999, unique within one request; `done` is a boolean.
 - For each (account, programme, day) the server keeps the change with the newest `changedAtEpochMs`; on a tie,
   `done: false` wins. Changes stamped at or before the programme's clear time (below) are ignored.
-- Reply 200 `{ "applied": N, "ignored": N }`.
+- Reply 200 `{ "applied": N, "ignored": N }`. `applied` counts changes that are now the day's stored change, so an
+  identical resend gets the same reply.
 - Example: `docs/examples/progress-changes.json`.
 - Each day is stamped with the time this phone first noticed it done or not done. The sign-in or agreement time is
   used only for days with no stored time, so an old phone cannot bring back days cleared on another phone.
@@ -225,8 +226,14 @@ stamped with the phone time it noticed the change.
   does not count towards the 50; the server keeps its clear time so an older change arriving later stays ignored, for
   at most 50 such empty clears per account (past that it is still 204 and nothing new is kept). Agreed with the
   backend session 2026-12-28.
-- An unknown field is a 400. Otherwise the same 401, `account_gone`, 429, 503 and `Retry-After` rules as uploads
-  (sections 4 and 6).
+- 400 `invalid_request` covers a repeated day, 0 or more than 400 changes, any bad value and a bad programme id.
+  400 `in_future` applies only when nothing else is wrong. Malformed JSON and unknown or repeated fields keep the
+  upload codes (section 4).
+- A programme whose days are all `done: false`, or that was cleared, still counts towards the 50 and appears in
+  `GET /v1/web/progress` with `daysDone: []`.
+- The daily upload limit does not apply to days done; only the per-account minute limit does.
+- Otherwise the same 401, `account_gone`, 429, 503 and `Retry-After` rules as uploads (sections 4 and 6).
+  Agreed with the backend session 2027-01-01 (bus 4624, 4625).
 - Included in `DELETE /v1/me`, the inactive-account sweep and the re-delete after a backup restore.
 
 ## 5b. The website (trainer.elasticninja.com)
@@ -267,13 +274,17 @@ object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
    signing in again gets 403 `no_account`; web replies never use `account_gone`.
 
 - `GET /v1/web/session` → 200 `{ "signedIn": true }`, or 401.
-- `DELETE /v1/web/session` → 204 and clears the cookie.
+- `DELETE /v1/web/session` → 204 and clears the cookie, also when there is no live session. If the database can't be
+  reached: 503, and the cookie stays.
+- Two session cookies in one request: 401 `unauthorized`.
+- A session ends between 1 h 55 min and 2 h after its last request (the 2-hour idle rule, checked in coarse steps).
 
 ### Cookie and CSRF rules
 
 - The cookie is accepted only on `/v1/web/*`, never on bearer routes.
 - State-changing cookie calls (today `POST` and `DELETE /v1/web/session`) need `Origin` exactly
-  `https://trainer.elasticninja.com` and `Content-Type: application/json`. Reads are `GET`.
+  `https://trainer.elasticninja.com` and `Content-Type: application/json`; a wrong Content-Type gets 400
+  `invalid_content_type`, as on the other routes. Reads are `GET`.
 - Every `/v1/web/*` reply sends `Cache-Control: no-store`.
 
 ### `GET /v1/web/results`
@@ -286,6 +297,10 @@ Query: `activity=training|post_run`, `since=<epochMs>` (compared with `startedAt
 ```
 
 - Each result has exactly the upload fields of section 4 and nothing else (not the receive time).
+- `since` is inclusive. Unknown, repeated or badly written query parameters: 400 `invalid_request`.
+- Web reads share the account's 60 requests a minute with the app. The site reads pages one after another with
+  `limit=500` (at most 11 requests for the 5,000 cap). On a 429 it stops and shows what it has, with Load more to
+  resume after the wait (D59); it does not retry on its own. Agreed with the backend session 2027-01-01 (bus 4626).
 - Ordered by `startedAtEpochMs`, newest first, `resultId` breaking ties. `nextCursor` is `null` on the last page.
 - A page may hold fewer results than `limit` (the database reply has a size cap), so only `nextCursor: null` means the
   end. A cursor used with a different `activity` or `since` gets 400 `invalid_cursor`.
