@@ -37,5 +37,11 @@
             android:exported="true"
             android:permission="android.permission.DUMP"
             android:theme="@style/Theme.Trainer" />
+        <!-- Post-run screen and the "After a run" list on invented data, for screenshots (adb only). -->
+        <activity
+            android:name="com.elasticninja.trainer.debug.PostRunPreviewActivity"
+            android:exported="true"
+            android:permission="android.permission.DUMP"
+            android:theme="@style/Theme.Trainer" />
     </application>
 </manifest>

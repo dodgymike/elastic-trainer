@@ -5,9 +5,11 @@ import com.elasticninja.trainer.data.AtomicFiles
 import com.elasticninja.trainer.data.FileOps
 import com.elasticninja.trainer.data.RealFileOps
 import com.elasticninja.trainer.data.ResultExport
+import com.elasticninja.trainer.data.routine.RoutineLoader
 import com.elasticninja.trainer.model.ProgrammeBundle
 import com.elasticninja.trainer.model.SessionResult
 import com.elasticninja.trainer.model.v2.Programme
+import com.elasticninja.trainer.model.v2.Routine
 import java.io.File
 import java.security.SecureRandom
 import java.util.Base64
@@ -58,6 +60,9 @@ object BuiltInIds {
         p.exercises.keys + p.days.flatMap { d -> d.items.map { it.exerciseKey } + d.items.indices.map { groupId(d.index, it) } } +
             TIMER_SESSION
 
+    /** The built-in post-run routine (D38): its session keys and exercise codes, as PostRunProgress.result logs them. */
+    fun routine(r: Routine): Set<String> = r.sessions.map { it.key }.toSet() + r.exercises.keys
+
     /** Same format as TimerPanelModel.groupId (pinned by a test). */
     fun groupId(dayIndex: Int, position: Int) = "day$dayIndex.item$position"
 }
@@ -91,7 +96,7 @@ class UploadIdMap(start: UploadIdTable = UploadIdTable(), private val newId: () 
         if (builtIn) return r
         val p = r.programmeId
         return r.copy(
-            programmeId = programmeId(p),
+            programmeId = swappedProgramme(p),
             sessionId = item(p, r.sessionId),
             exercises = r.exercises.map { it.copy(exerciseId = item(p, it.exerciseId)) },
         )
@@ -101,7 +106,10 @@ class UploadIdMap(start: UploadIdTable = UploadIdTable(), private val newId: () 
         while (true) { val id = newId(); if (used.add(id)) return id }
     }
 
-    private fun programmeId(p: String): String = table.programmes[p] ?: fresh().also {
+    /** [p] unchanged when [builtIn]; else the same random id its results get (days done path, D46). */
+    fun programmeId(p: String, builtIn: Boolean): String = if (builtIn) p else swappedProgramme(p)
+
+    private fun swappedProgramme(p: String): String = table.programmes[p] ?: fresh().also {
         table = table.copy(programmes = table.programmes + (p to it)); changed = true
     }
 
@@ -123,9 +131,45 @@ fun randomUploadId(): String {
 
 /** The one way to build upload bodies, so later upload code cannot skip the id swap (D28). */
 object UploadPrep {
-    /** Swaps imported ids through [ids] (save [UploadIdMap.table] if changed, before sending), then batches. */
-    fun prepare(results: List<SessionResult>, ids: UploadIdMap, origin: ProgrammeOrigin, nowMs: Long): ResultExport.UploadPlan =
-        ResultExport.toUploadBatches(results.map { ids.map(it, origin.isBuiltIn(it)) }, nowMs)
+    /**
+     * Swaps imported ids through [ids] (save [UploadIdMap.table] if changed, before sending), then batches. With
+     * [sendActivity], each result carries its `activity`, decided from its original ids before the swap (D44).
+     * Without it, an after-run result (queued while the flag was on) is held locally as [ACTIVITY_OFF], never sent
+     * unlabelled, where the server would take it for training.
+     */
+    fun prepare(
+        results: List<SessionResult>, ids: UploadIdMap, origin: ProgrammeOrigin, nowMs: Long,
+        sendActivity: Boolean = UploadFeatures.SEND_ACTIVITY,
+    ): ResultExport.UploadPlan {
+        val activities = HashMap<String, String>()
+        for (r in results) activities.putIfAbsent(r.id, activity(r, origin))
+        val (held, sendable) = if (sendActivity) emptyList<SessionResult>() to results
+            else results.partition { activities[it.id] == ResultExport.ACTIVITY_POST_RUN }
+        val activityOf: ((SessionResult) -> String)? =
+            if (sendActivity) { r -> activities[r.id] ?: ResultExport.ACTIVITY_TRAINING } else null
+        val plan = ResultExport.toUploadBatches(sendable.map { ids.map(it, origin.isBuiltIn(it)) }, nowMs, activityOf = activityOf)
+        if (held.isEmpty()) return plan
+        return plan.copy(rejected = held.map { it.id }.distinct().map { ResultExport.LocalReject(it, ACTIVITY_OFF) } + plan.rejected)
+    }
+
+    /**
+     * The `{programmeId}` for the days-done paths (D46): built in stays, anything else gets its swapped id through
+     * [ids] (save [UploadIdMap.table] if changed, before sending). Null when the id fails the contract's pattern
+     * (it goes into a URL path): send nothing for that programme.
+     */
+    fun progressProgrammeId(programmeId: String, ids: UploadIdMap, origin: ProgrammeOrigin): String? =
+        ids.programmeId(programmeId, origin.isBuiltIn(programmeId)).takeIf { ResultExport.isValidId(it) }
+
+    /** Local hold reason: an after-run result while [UploadFeatures.SEND_ACTIVITY] is off. */
+    const val ACTIVITY_OFF = "activity_off"
+
+    /**
+     * `post_run` only for the built-in post-run routine's own results (its programme id, every id one of its codes);
+     * anything else, an import that reused that id included, is `training`.
+     */
+    fun activity(r: SessionResult, origin: ProgrammeOrigin): String =
+        if (r.programmeId == RoutineLoader.POST_RUN_ID && origin.isBuiltIn(r)) ResultExport.ACTIVITY_POST_RUN
+        else ResultExport.ACTIVITY_TRAINING
 }
 
 /**
@@ -158,6 +202,20 @@ class UploadIdStore(
         val plan = UploadPrep.prepare(results, ids, origin(ids.table), nowMs)
         if (ids.changed) write(ids.table)
         plan
+    }
+
+    /**
+     * [UploadPrep.progressProgrammeId] with the table loaded (D46). A new swap is saved first; with [save] false it
+     * gives null instead, since nothing was ever sent under it. A failed read or save throws.
+     */
+    suspend fun progressProgrammeId(programmeId: String, origin: (UploadIdTable) -> ProgrammeOrigin, save: Boolean = true): String? = io {
+        val ids = UploadIdMap(read())
+        val id = UploadPrep.progressProgrammeId(programmeId, ids, origin(ids.table))
+        when {
+            !ids.changed -> id
+            save -> id?.also { write(ids.table) }
+            else -> null
+        }
     }
 
     /** "Clear all progress": the table and its temp and quarantined copies go with the results. True when all are gone. */

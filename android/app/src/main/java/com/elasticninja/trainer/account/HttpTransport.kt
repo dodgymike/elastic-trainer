@@ -14,8 +14,8 @@ data class HttpRequest(val method: String, val path: String, val body: String? =
     override fun toString() = "HttpRequest($method $path)"
 }
 
-/** [retryAfter] is the raw Retry-After header, if any. */
-data class HttpResponse(val code: Int, val body: String, val retryAfter: String? = null) {
+/** [retryAfter] and [date] are the raw Retry-After and Date headers, if any. */
+data class HttpResponse(val code: Int, val body: String, val retryAfter: String? = null, val date: String? = null) {
     override fun toString() = "HttpResponse($code)"
 }
 
@@ -28,7 +28,12 @@ fun interface HttpTransport {
  * HttpURLConnection against [baseUrl] (D30: no extra HTTP library). No caching, no redirects, bodies capped.
  * [userAgent] replaces the platform default, which names the device model and build.
  */
-class UrlConnectionTransport(private val baseUrl: String, private val userAgent: String) : HttpTransport {
+class UrlConnectionTransport(
+    private val baseUrl: String,
+    private val userAgent: String,
+    /** A longer reply throws, so it counts as no reply. */
+    private val maxBody: Int = MAX_BODY,
+) : HttpTransport {
     override suspend fun send(request: HttpRequest): HttpResponse = withContext(Dispatchers.IO) {
         val conn = URL(baseUrl + request.path).openConnection() as HttpURLConnection
         try {
@@ -49,7 +54,7 @@ class UrlConnectionTransport(private val baseUrl: String, private val userAgent:
             }
             val code = conn.responseCode
             val stream = if (code >= 400) conn.errorStream else conn.inputStream
-            HttpResponse(code, stream?.use { readCapped(it) } ?: "", conn.getHeaderField("Retry-After"))
+            HttpResponse(code, stream?.use { readCapped(it, maxBody) } ?: "", conn.getHeaderField("Retry-After"), conn.getHeaderField("Date"))
         } finally {
             conn.disconnect()
         }
@@ -62,13 +67,13 @@ class UrlConnectionTransport(private val baseUrl: String, private val userAgent:
         /** The only client description the server sees. */
         fun userAgent(versionName: String?) = "elastic-trainer/" + (versionName?.filter { it.isLetterOrDigit() || it in ".-_" }?.take(32) ?: "0")
 
-        fun readCapped(input: InputStream): String {
+        fun readCapped(input: InputStream, max: Int = MAX_BODY): String {
             val out = ByteArrayOutputStream()
             val buf = ByteArray(8192)
             while (true) {
                 val n = input.read(buf)
                 if (n < 0) break
-                if (out.size() + n > MAX_BODY) throw IOException("Reply too large")
+                if (out.size() + n > max) throw IOException("Reply too large")
                 out.write(buf, 0, n)
             }
             return out.toString(Charsets.UTF_8.name())

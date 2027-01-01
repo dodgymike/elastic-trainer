@@ -40,6 +40,13 @@ class OutboxStore(
     suspend fun enqueue(resultId: String, userId: String?, consent: UploadSettings): Boolean =
         update { Outbox.enqueue(it, resultId, userId, consent, nowMs()) }
 
+    /** [Outbox.enqueueOnce]: true once durable (or when nothing needed queuing). */
+    suspend fun enqueueOnce(resultId: String, userId: String?, consent: UploadSettings): Boolean =
+        update { Outbox.enqueueOnce(it, resultId, userId, consent, nowMs()) }
+
+    /** [Outbox.markDecided]: true once durable. */
+    suspend fun markDecided(resultId: String): Boolean = update { Outbox.markDecided(it, resultId) }
+
     /** Applies [outcome]; null if the new state could not be saved (the uploader should stop). */
     suspend fun onOutcome(userId: String, resultIds: Collection<String>, outcome: UploadOutcome, refreshed: Boolean = false): UploadSignal? =
         locked {
@@ -48,8 +55,19 @@ class OutboxStore(
             if (save(step.state)) step.signal else null
         }
 
+    /**
+     * Reads, applies [change] and saves in one step under the lock (the runner's OutboxSaver). The state saved (or
+     * unchanged), or null if the file cannot be read or the change could not be saved.
+     */
+    suspend fun apply(change: (OutboxState) -> OutboxState): OutboxState? = locked {
+        val old = current() ?: return@locked null
+        val next = change(old)
+        if (next == old || save(next)) next else null
+    }
+
     suspend fun signOut(userId: String): Boolean = update { Outbox.signOut(it, userId, nowMs()) }
     suspend fun signIn(userId: String): Boolean = update { Outbox.signIn(it, userId) }
+    suspend fun releaseStorageFull(): Boolean = update { Outbox.releaseStorageFull(it) }
     suspend fun accountGone(userId: String): Boolean = update { Outbox.accountGone(it, userId) }
     suspend fun accountDeleted(userId: String): Boolean = update { Outbox.accountDeleted(it, userId) }
     suspend fun purgeExpired(): Boolean = update { Outbox.purgeExpired(it, nowMs()) }
@@ -64,8 +82,10 @@ class OutboxStore(
             .flatMap { d -> d.listFiles { f -> f.isFile && f != main }.orEmpty().toList() }
         val leftoversGone = leftovers.map { runCatching { files.delete(it) }.getOrDefault(false) }.all { it }
         val mainGone = runCatching { files.delete(main) }.getOrDefault(false)
-        if (mainGone) cached = OutboxState()
-        val emptied = mainGone || save(OutboxState())
+        // The after-run memory goes too, so the start-up sweep takes nothing from before now (D44).
+        val reset = OutboxState(resetAtEpochMs = nowMs())
+        if (mainGone) cached = reset
+        val emptied = mainGone || save(reset)
         emptied && leftoversGone
     }
 
@@ -95,7 +115,11 @@ class OutboxStore(
         cached?.let { return it }
         AtomicFiles.sweepTemp(tmpDir, nowMs())
         val f = file
-        val read = if (!f.isFile) OutboxState() else try {
+        val quarantine = File(dir, QUARANTINE_DIR)
+        // Missing with a set-aside copy: the after-run memory was lost, so count from now (fail closed, D44).
+        val read = if (!f.isFile) {
+            if (quarantine.listFiles().isNullOrEmpty()) OutboxState() else OutboxState(resetAtEpochMs = nowMs())
+        } else try {
             if (f.length() > MAX_FILE_BYTES) throw IllegalStateException("oversize")
             AppJson.decodeFromString(OutboxState.serializer(), files.readText(f))
         } catch (e: java.io.IOException) {
@@ -103,8 +127,8 @@ class OutboxStore(
         } catch (e: SecurityException) {
             return null
         } catch (e: Exception) {
-            AtomicFiles.quarantine(f, File(dir, QUARANTINE_DIR), nowMs())
-            OutboxState()
+            AtomicFiles.quarantine(f, quarantine, nowMs())
+            return OutboxState(resetAtEpochMs = nowMs()).also { if (!save(it)) cached = it }
         }
         return read.also { cached = it }
     }

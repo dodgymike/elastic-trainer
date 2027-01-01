@@ -159,8 +159,9 @@ class OutboxTest {
         var s = Outbox.signOut(queued("r1" to "u1"), "u1", t0)
         s = Outbox.signIn(s, "u1")
         assertEquals(1, Outbox.purgeExpired(s, t0 + 365 * day).entries.size)
-        val again = Outbox.enqueue(Outbox.signOut(s, "u1", t0), "r2", "u1", on("u1"), t0)
-        assertTrue("queuing means signed in", again.signedOutAtEpochMs.isEmpty())
+        val out = Outbox.signOut(s, "u1", t0)
+        val again = Outbox.enqueue(out, "r2", "u1", on("u1"), t0)
+        assertEquals("a signed-out account queues nothing and keeps its clock (D34)", out, again)
     }
 
     @Test fun accountGoneAndDeletedPurgeAtOnce() {
@@ -224,5 +225,26 @@ class OutboxTest {
             val others = Outbox.onOutcome(s, "u1", listOf("r2"), o, t0, MaxRandom)
             assertEquals("u2's entry is not u1's", OutboxStep(s, UploadSignal.Continue), others)
         }
+    }
+
+    @Test fun enqueueOnceNeverQueuesTheSameRecordTwice() {
+        val s = Outbox.enqueueOnce(OutboxState(), "pr1", "u1", on("u1"), nowMs = t0)
+        assertEquals(listOf("pr1"), s.entries.map { it.resultId })
+        assertEquals(listOf("pr1"), s.queuedOnce)
+        val sent = Outbox.onOutcome(s, "u1", listOf("pr1"), UploadOutcome.Accepted, t0, MaxRandom).state
+        assertEquals(emptyList<OutboxEntry>(), sent.entries)
+        assertSame(sent, Outbox.enqueueOnce(sent, "pr1", "u1", on("u1"), nowMs = t0 + 1)) // sent already: never again
+        // Not queued (uploads off) is not remembered, and the purges keep the memory.
+        assertEquals(OutboxState(), Outbox.enqueueOnce(OutboxState(), "pr2", "u1", UploadSettings.OFF, nowMs = t0))
+        assertEquals(listOf("pr1"), Outbox.accountGone(s, "u1").queuedOnce)
+        assertEquals(listOf("pr1"), Outbox.purgeExpired(Outbox.signOut(s, "u1", t0), t0 + Outbox.SIGNED_OUT_KEEP_MS).queuedOnce)
+    }
+
+    @Test fun enqueueOnceKeepsTheNewestIds() {
+        val full = OutboxState(queuedOnce = (1..Outbox.QUEUED_ONCE_KEEP).map { "old$it" })
+        val s = Outbox.enqueueOnce(full, "new", "u1", on("u1"), nowMs = t0)
+        assertEquals(Outbox.QUEUED_ONCE_KEEP, s.queuedOnce.size)
+        assertEquals("old2", s.queuedOnce.first())
+        assertEquals("new", s.queuedOnce.last())
     }
 }

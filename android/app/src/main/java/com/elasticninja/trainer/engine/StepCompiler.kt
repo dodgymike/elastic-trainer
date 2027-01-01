@@ -42,19 +42,20 @@ object StepCompiler {
         return out
     }
 
-    /** A rep dose on the existing REPS path: rep counting, perSide split, D7 pace and rest. */
+    /** A rep dose on the existing REPS path: rep counting, perSide split, D7 pace and rest ([restSeconds] unless overridden). */
     fun compile(
         exercise: Exercise,
         plan: TimerPlan.Reps,
         override: TimingOverride? = null,
         groupId: String? = null,
+        restSeconds: Int = DEFAULT_REP_REST_SECONDS,
     ): List<PlanItem> =
         SessionPlanner.resolve(
             exercise.copy(kind = ExerciseKind.REPS, perSide = plan.perSide),
             sets = plan.sets,
             reps = plan.reps,
             holdSeconds = exercise.defaultHoldSeconds,
-            itemRest = DEFAULT_REP_REST_SECONDS,
+            itemRest = restSeconds,
             user = override,
         ).map { it.copy(groupId = groupId) }
 

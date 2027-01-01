@@ -55,43 +55,79 @@
 - [x] ET-62 · Upload: runner that drains the outbox through the results API — app, P1
   Pure Kotlin UploadRunner plus results-reply parsing for POST /v1/results per docs/backend-api.md; takes an injected send function and token source; applies Outbox.onOutcome; handles accepted/duplicate/rejected per result, 401 refresh-once, 401 account_gone, 429 Retry-After, 413 split, 5xx backoff; no WorkManager or UI yet. Acceptance: JVM tests for every reply path; nothing sent without consent and a signed-in user. Depends on ET-20, ET-21.
   _Proof: ./gradlew testDebugUnitTest lintVitalRelease_
-- [~] BE-3 · Backend: Google sign-in and access tokens — P1, in progress
+- [x] BE-3 · Backend: Google sign-in and access tokens — P1
   POST /v1/auth/nonce and POST /v1/auth/google as in docs/backend-api.md, tested with generated keys and a fake key server, no real Google accounts. Depends on BE-2.
+  _Proof: cd backend && go test -race ./..._
+- [ ] BE-14 · Backend: sign-in limit per internet address — P1
+  Done means: owner has seen the price and plan, limit active on dev, no client addresses logged.
 - [x] ET-58 · Docs: agree and commit the backend API contract (docs/backend-api.md) — docs, P1
   Contract drafted by the Android session and sent to the backend session over the agent bus 2026-12-26: Google sign-in ID token verified by the backend, backend-issued access and rotating refresh tokens, keep-list-only results upload idempotent on sessionId, account deletion, minimal personal data. Commit once both sides agree.
   _Proof: docs/backend-api.md_
-- [~] BE-5 · Backend: results upload — P1, in progress
+- [x] BE-5 · Backend: results upload — P1
   POST /v1/results, idempotent on (user, resultId), keep-list fields only, with the limits and error rules in docs/backend-api.md. Uses the app's real export JSON as a fixture. Server side of ET-20. Depends on BE-4.
-- [~] BE-4 · Backend: refresh and logout — P1, in progress
+  _Proof: cd backend && go test -race ./..._
+- [x] BE-13 · Backend: 48-hour refresh window, activity field, clean-up of 50 a day — P1
+  Done means: schema version 2 on dev, code on dev, the laptop session given the commit.
+  _Proof: cd backend && go run ./cmd/smoke https://api.trainer-dev.elasticninja.com_
+- [x] BE-4 · Backend: refresh and logout — P1
   POST /v1/auth/refresh and /v1/auth/logout with the rotation rule in docs/backend-api.md, one table test per rule plus concurrent refreshes. Depends on BE-3.
+  _Proof: cd backend && go test -race ./..._
+- [x] BE-12 · Backend: per-account limits for results and sign-ins — P1
+  Done means: 5,000 stored results and 500 new a day per account, 20 newest sign-ins kept, reviewed, on dev.
+  _Proof: cd backend && go run ./cmd/smoke https://api.trainer-dev.elasticninja.com_
 - [x] ET-57 · Repo: move the Android project into android/ for a monorepo with backend/ — build, P1
   Owner request 2026-12-26: the backend is built by the elastic-trainer-melk session in backend/. Move the Gradle project (app/, gradle/, gradlew*, settings/build.gradle.kts, gradle.properties, keystore.properties.example) into android/ in one atomic commit; update scripts/, CLAUDE.md, README, docs and the handover path logic; tests, release build and the content guard still pass.
   _Proof: (cd android && ./gradlew testDebugUnitTest lintVitalRelease)_
-- [~] BE-6 · Backend: account deletion and the daily clean-up — P1, in progress
+- [x] BE-6 · Backend: account deletion and the daily clean-up — P1
   DELETE /v1/me, finishing interrupted deletions, and deleting accounts unused for 24 months. Depends on BE-5.
-- [ ] BE-9 · Backend: certificate, custom domain and DNS for dev — P2
+  _Proof: cd backend && go test -race ./..._
+- [x] BE-9 · Backend: certificate, custom domain and DNS for dev — P2
   api.trainer-dev.elasticninja.com through Terraform, after the owner's yes. Depends on BE-8.
-- [ ] BE-10 · Backend: end-to-end test with the app on the owner's phone — P1
+  _Proof: cd backend && go run ./cmd/smoke https://api.trainer-dev.elasticninja.com_
+- [~] BE-10 · Backend: end-to-end test with the app on the owner's phone — P1, in progress
   One real sign-in, upload and account deletion against dev. Depends on BE-9 and ET-59.
-- [~] BE-2 · Backend: DynamoDB store for users and sign-in records — P1, in progress
+- [x] BE-2 · Backend: DynamoDB store for users and sign-in records — P1
   internal/store: table access, find-or-create user in one transaction, conditional writes, expiry checked in code. Tested against DynamoDB Local. Depends on BE-1.
-- [~] BE-7 · Backend: Terraform service module and dev environment, plan only — P1, in progress
+  _Proof: cd backend && go test -race ./..._
+- [x] BE-7 · Backend: Terraform service module and dev environment, plan only — P1
   infra/modules/service and infra/envs/dev, validated and planned. Nothing is applied. No environment-specific values in git. Depends on BE-6.
+  _Proof: terraform test (in each infra folder)_
 - [x] ET-59 · App: Google sign-in with Credential Manager and secure token storage — app, P1
   Sign in with Google (serverClientId = the backend Web client ID), exchange the ID token at POST /v1/auth/google, store backend tokens encrypted with an Android Keystore key, excluded from backup; refresh on 401; sign out; delete account. Adds the INTERNET permission (DECISIONS entry). Depends on: ET-58 (the contract task).
   _Proof: ./gradlew testDebugUnitTest lintVitalRelease_
-- [ ] BE-8 · Backend: first dev deploy and smoke test — P1
+- [x] ET-67 · Upload: handle the server's storage cap (storage_full) and daily cap
+  The backend will cap each account at 5,000 stored results and 500 new results a day (owner decision 2026-12-27). POST /v1/results: a batch that crosses the total cap gets 200 with the overflow rejected as storage_full; an account already at the cap gets 403 storage_full for the whole request; the daily cap gets 429 with Retry-After (at most 24 h). The app holds storage_full results on the phone and says so plainly; contract section 4 and a DECISIONS entry record it.
+  _Proof: (cd android && ./gradlew testDebugUnitTest)_
+- [x] BE-8 · Backend: first dev deploy and smoke test — P1
   Apply the saved dev plan after the owner's yes, then run the smoke test. Depends on BE-7.
-- [~] BE-11 · Backend: move storage to PostgreSQL — P1, in progress
+  _Proof: cd backend && go run ./cmd/smoke (with the dev address)_
+- [x] BE-11 · Backend: move storage to PostgreSQL — P1
   Replace the DynamoDB store with PostgreSQL (Aurora) behind the same interface: schema, one-transaction account deletion, a one-time database setup tool, and the same behaviour tests. Replaces the storage part of BE-2.
-- [~] ET-64 · Upload: 'Upload my results' switch and background upload job — app, P1, in progress
+  _Proof: cd backend && go test -race ./..._
+- [x] ET-64 · Upload: 'Upload my results' switch and background upload job — app, P1
   Per-account upload switch in Settings (shown when signed in, off by default, kept out of backup per D28/D29); results saved while the switch is on are queued; a WorkManager job runs UploadRunner with a network constraint and the runner's next-run hint; AccountEvents wired to the outbox (sign-out keeps 30 days, account gone/deleted purge) and to UploadSettingsStore.onAccountRemoved; real results sender over HttpTransport with a ~1 MB reply cap; OutboxSaver applied under OutboxStore's lock. Depends on ET-59, ET-62.
+  _Proof: (cd android && ./gradlew testDebugUnitTest)_
 - [x] ET-61 · Upload: swap imported plans' ids for random codes before upload — P3
   Owner decision 2026-12-26 (D28): programmeId, sessionId and exerciseId from a plan loaded from a file are replaced with stable random ids, kept on the phone (excluded from upload, included or excluded from backup deliberately), before any upload; built-in programmes upload their fixed codes. Needs a mapping store, tests, privacy review.
   _Proof: ./gradlew testDebugUnitTest lintVitalRelease_
 - [x] BE-1 · Backend: Go service skeleton with a health check, running locally — P1
   Go module in backend/ with cmd/api (Lambda entry point), cmd/local (plain HTTP server for development) and internal/httpapi. GET /v1/health returns 200. Strict JSON reading, the contract's error format and request logging without bodies or tokens. No AWS resources. Done when the server runs locally, the tests pass and backend/scripts/check-no-secrets.py is clean. See backend/DESIGN.md.
   _Proof: cd backend && go test -race ./..._
+
+### EPIC POSTRUN — Post-run routine
+
+- [x] ET-69 · UI: ask what the user wants to do when the app opens
+  Owner decision 2026-12-27. A start screen shown on every fresh app open (not when returning to a running timer) with four choices: todays training, post-run full, post-run short, just look at progress. A way back to the choices from the home screen.
+  _Proof: (cd android && ./gradlew testDebugUnitTest)_
+- [x] ET-68 · Content: post-run routine data and figures
+  Owner decision 2026-12-27. Built-in programme post-run-v1 with sessions full (12 moves, about 14 min) and short (about 5 min): fixed exercise codes, doses, cues, easier options, safety text and a wrist-guard tip (wrist guards cut snowboarding wrist injuries by about three-quarters; one line in the safety notes). Figure poses for the new moves. Research summary with sources in docs/research/post-run.md. DECISIONS entry.
+  _Proof: (cd android && ./gradlew testDebugUnitTest)_
+- [x] ET-70 · UI: run the post-run routine
+  Owner decision 2026-12-27. Depends on ET-68 and ET-69. Reuse the exercise cards, timers, spoken reps and Run whole day for post-run-v1. Finished post-run sessions are logged separately in How it went and never tick programme days or count toward N of 28. Wrist-guard tip in the safety notes.
+  _Proof: (cd android && ./gradlew testDebugUnitTest)_
+- [x] ET-71 · Upload: send the activity type
+  Owner decision 2026-12-27. BLOCKED on the backend. Optional result field activity (training | post_run); the app sends it only after the backend dev deploy accepts it. Add to the upload allow-list (ResultExport.UPLOAD_FIELDS), DECISIONS entry, contract section 4, privacy text.
+  _Proof: (cd android && ./gradlew testDebugUnitTest)_
 
 ### EPIC REDESIGN — Redesign from the designer handover
 
@@ -228,4 +264,71 @@
 - [x] ET-45 · UI: accessibility pass — ui, P2
   Depends on: ET-38, ET-39, ET-40, ET-41, ET-42, ET-43, ET-44.
   _Proof: ./gradlew testDebugUnitTest lintVitalRelease_
+
+### EPIC STRAVA — Strava posting (parked)
+
+- [ ] ET-73 · Strava: post finished days and post-run sessions — P3
+  One post per day marked done and per post-run routine, POST /v1/strava/posts with postId, kind, resultIds (max 50, each in at most one post), title key, UTC offset minutes. Statuses posted/duplicate/unknown (unknown is final). Outbox retries on 429/503. Depends on ET-71. PARKED until the owner has a Strava subscription and says go; see DECISIONS.md D41.
+- [ ] ET-72 · Strava: connect and disconnect in the app — P3
+  Settings "Post to Strava" switch (off by default, only while Upload my results is on). Connect with Strava via POST /v1/strava/connect, Custom Tab, deep link with one-time code, POST /v1/strava/complete, GET /v1/strava/status, DELETE /v1/strava (note shown: activities already posted stay on Strava). Strava branding. PARKED until the owner has a Strava subscription and says go; see DECISIONS.md D41.
+
+### EPIC WEBSITE — Progress website (D45)
+
+- [x] ET-85 · Web: stats engine — P2
+  Weekly sessions and minutes, streaks, per-exercise trends, skips, after-run apart. Depends on ET-81.
+  _Proof: (cd web && npm ci && npm test)_
+- [x] ET-82 · Web: e2e harness with mock API, CSP server, axe and screenshots — P2
+  End-to-end harness for the website. Depends on ET-81.
+  _Proof: (cd web && npm ci && npm test && npm run e2e)_
+- [x] ET-81 · Web: scaffold, theme tokens, contrast test, D47 — P2
+  web/ with Vite + TypeScript + Preact, tokens from the app theme, contrast test, gitignore, config example.
+  _Proof: (cd web && npm ci && npm run typecheck && npm test)_
+- [x] ET-74 · Contract v0.3: web session, read API, days-done write — P2
+  Agree with the backend session the web cookie session, GET /v1/web/results and /v1/web/progress, PUT /v1/progress/{programmeId}, CSRF/Origin rules, CSP and caching; add invented example JSON under docs/examples.
+  _Proof: bash scripts/check-no-health-text.sh design/handover/denylist.txt_
+- [x] ET-75 · Decisions: D46, uploading which programme days are done — P2
+  Field set programmeId, daysDone, updatedAtEpochMs as a snapshot; everything else in progress state stays on the phone; flag SEND_DAYS_DONE; notice wording pending owner approval. Depends on ET-74.
+  _Proof: bash scripts/check-no-health-text.sh design/handover/denylist.txt_
+- [ ] ET-90 · Web: Stats view — P2
+  Stats view. Depends on ET-88.
+- [x] ET-86 · Web: trail map port — P2
+  Port the trail map component to the website. Depends on ET-81.
+  _Proof: (cd web && npm ci && npm test)_
+- [x] ET-83 · Web: API client and session state — P2
+  Strict parsing to the keep-list, paging, no browser storage. Depends on ET-74, ET-81.
+  _Proof: (cd web && npm ci && npm test && npm run e2e)_
+- [ ] ET-91 · Docs: website build, privacy and deploy handoff — P2
+  Website build, privacy and deploy handoff docs. Depends on ET-89, ET-90, ET-80.
+- [x] ET-76 · Upload: keep-list for days done — P2
+  PROGRESS_UPLOAD_FIELDS and ProgressExport with keep-list tests and id swap. Depends on ET-75.
+  _Proof: (cd android && ./gradlew testDebugUnitTest)_
+- [ ] ET-94 · Web: sign-in follow-ups — P3
+  From the ET-87 gates: merge auth/session.ts and the ET-83 client's error classifiers (401 and Retry-After differ); hide 'Try again' and clear the old notice once Google's button is ready; one-row desktop header at 720 px and up plus a web-01-signedin-1280 screenshot; sign-in card notes order and secondary style; record the Google button's 200 px minimum and add a 320 px signed-out check; tab bar order and 200% zoom wrapping; contract section 6 'No per-IP limit in v1' to change once BE-14 is live, and name POST /v1/web/session under the code-less 403 limit; one screenshot env var; extend no-storage test to src/auth; path-scope the api-client e2e console allowances; cover the nonce renew timer and GIS load timeout with page.clock. Two copy suggestions need the owner's OK: 'Checking whether you're signed in…' and 'Couldn't sign out. Try again.'
+- [x] ET-93 · Upload: re-stamp and retry a days-done clear the server refuses — P2
+  Owner decision 2026-12-28 (D46): when POST /v1/progress/{id}/clear gets 400 (usually clearedAtEpochMs more than 24 h ahead of the server), the app re-stamps the clear with a time the server accepts (for example the reply's Date header, else the last accepted server time) and retries with backoff, instead of dropping it. Must not loop forever on a 400 for another reason. Before ET-80. Behind SEND_DAYS_DONE.
+  _Proof: (cd android && ./gradlew testDebugUnitTest)_
+- [ ] ET-89 · Web: History view — P2
+  History view. Depends on ET-88.
+- [x] ET-92 · Account: say 'too many sign-in attempts' on an edge 403 — P2
+  A 403 without the backend's JSON error body from /v1/auth/nonce or /v1/auth/google (the planned per-address sign-in limit at CloudFront) shows 'Too many sign-in attempts. Try again in a few minutes.' and keeps everything; the backend's own JSON 403s keep their meaning. Wording needs owner approval. Agreed with the backend session in bus 4414/4415.
+  _Proof: (cd android && ./gradlew testDebugUnitTest)_
+- [x] ET-87 · Web: sign-in view with Google Identity Services — P2
+  Sign-in view using Google Identity Services. Depends on ET-82, ET-83.
+  _Proof: (cd web && npm ci && npm test && npm run e2e)_
+- [x] ET-79 · UI: days-done notice and switch text — P2
+  One-time notice and switch help text, wording pending owner approval. Depends on ET-77.
+  _Proof: (cd android && ./gradlew testDebugUnitTest)_
+- [~] ET-88 · Web: app shell and Progress view — P2, in progress
+  App shell and Progress view. Depends on ET-84, ET-85, ET-86, ET-87.
+- [x] ET-84 · Web: names generated from the local handover at build time — P2
+  Gitignored output, generic fallback, dist check script. Depends on ET-81.
+  _Proof: (cd web && npm ci && npm test)_
+- [x] ET-77 · Upload: days-done agreement in upload settings — P2
+  Per-account agreement and SEND_DAYS_DONE flag (off). Depends on ET-75.
+  _Proof: (cd android && ./gradlew testDebugUnitTest)_
+- [x] ET-78 · Upload: days-done sync job — P2
+  Latest snapshot per account and programme, PUT on the upload worker, consent re-checked, account_gone purge. Depends on ET-74, ET-76, ET-77.
+  _Proof: (cd android && ./gradlew testDebugUnitTest)_
+- [ ] ET-80 · Upload: turn on days-done uploads — P2
+  Flip the flag after owner wording approval and backend deploy. Depends on ET-78, ET-79.
 

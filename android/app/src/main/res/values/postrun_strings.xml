@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The post-run routine screen (ET-70, D40). Exercise text, the safety text and the tip come from the routine asset. -->
+    <string name="postrun_title">After your run</string>
+    <string name="postrun_session_full">Full stretch and strength</string>
+    <string name="postrun_session_short">Quick stretch</string>
+    <string name="postrun_close">Close the routine</string>
+    <string name="postrun_unavailable">The post-run routine couldn’t be loaded.</string>
+    <string name="postrun_safety_heading">Before you start</string>
+    <string name="postrun_safety_show">Show the safety notes</string>
+    <string name="postrun_safety_hide">Hide the safety notes</string>
+    <string name="postrun_tip">Tip:</string>
+    <string name="postrun_run_all">Run the whole routine</string>
+    <plurals name="postrun_run_all_sub">
+        <item quantity="one">%1$d exercise · about %2$d\u00A0min</item>
+        <item quantity="other">%1$d exercises · about %2$d\u00A0min</item>
+    </plurals>
+    <string name="postrun_run_rest">Run the rest</string>
+    <string name="postrun_run_off">Whole-routine run is off today. See the advice above.</string>
+    <plurals name="postrun_run_rest_sub">
+        <item quantity="one">%1$d left · about %2$d\u00A0min</item>
+        <item quantity="other">%1$d left · about %2$d\u00A0min</item>
+    </plurals>
+    <string name="postrun_optional">Optional</string>
+    <string name="postrun_skip">Skip this one</string>
+    <string name="postrun_skip_label">Skip %1$s</string>
+    <string name="postrun_unskip">Do it after all</string>
+    <string name="postrun_unskip_label">Do %1$s after all</string>
+    <string name="postrun_skipped">Skipped</string>
+    <string name="postrun_equipment">You need:</string>
+    <string name="postrun_why">Why it helps riding:</string>
+    <string name="postrun_summary">Routine summary</string>
+    <string name="postrun_announce_summary">Routine summary.</string>
+    <string name="postrun_to_summary">Go to the routine summary</string>
+    <string name="postrun_separate">Saved in How it went. Doesn’t count towards your programme days.</string>
+    <string name="postrun_finish">Finish and save</string>
+    <string name="postrun_finish_early">End early and save</string>
+    <string name="postrun_nothing_yet">Nothing ticked yet.</string>
+    <string name="postrun_saving">Saving…</string>
+    <string name="postrun_saved">Saved. You’ll find it in How it went.</string>
+    <string name="postrun_save_failed_title">Couldn’t save</string>
+    <string name="postrun_save_failed">Check your phone has some free space, then try again.</string>
+    <string name="postrun_try_again">Try again</string>
+    <string name="postrun_save_failed_kept">Your last saved progress is kept.</string>
+    <string name="postrun_leave_unsaved">Leave anyway</string>
+    <string name="postrun_leave_title">Leave the routine?</string>
+    <string name="postrun_leave_timer">The timer stops.</string>
+    <string name="postrun_leave_saved">What you finished is saved in How it went.</string>
+    <string name="postrun_leave_nothing">Nothing is saved yet.</string>
+    <string name="postrun_leave_confirm">Leave</string>
+    <string name="postrun_leave_cancel">Keep going</string>
+    <!-- The whole-routine run panel's own words (DayRunPanel's RunWords). -->
+    <string name="postrun_run_over">Routine finished</string>
+    <string name="postrun_run_end_title">Stop the routine?</string>
+    <string name="postrun_run_restart">Start again</string>
+    <string name="postrun_run_restart_title">Start again from the first exercise?</string>
+    <string name="postrun_run_some_done">%1$d of %2$d done. Skipped ones aren’t ticked. Tick any you did in the list.</string>
+    <string name="postrun_run_none_done">Nothing ticked off. Tick any you did in the list.</string>
+    <!-- How it went: the after-run list. -->
+    <string name="postrun_went_heading">After-run sessions</string>
+    <string name="postrun_went_empty">None yet. Choose an After a run routine when you open the app.</string>
+    <string name="postrun_went_done">Done</string>
+    <string name="postrun_went_early">Ended early</string>
+    <plurals name="postrun_went_minutes">
+        <item quantity="one">%1$d\u00A0min</item>
+        <item quantity="other">%1$d\u00A0min</item>
+    </plurals>
+    <string name="postrun_went_under_minute">Under 1\u00A0min</string>
+    <plurals name="postrun_went_more">
+        <item quantity="one">%1$d older session not shown.</item>
+        <item quantity="other">%1$d older sessions not shown.</item>
+    </plurals>
+    <!-- Progress tab: the routine's riding tip under the safety notes. -->
+    <string name="postrun_tip_heading">Riding tip</string>
+</resources>

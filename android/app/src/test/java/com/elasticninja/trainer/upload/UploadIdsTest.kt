@@ -329,4 +329,83 @@ class UploadIdsTest {
             .filter { call.containsMatchIn(it.readText()) }.map { it.name }.toList()
         assertEquals(listOf("UploadIds.kt"), callers)
     }
+
+    @Test fun postRunResultsKeepTheirCodesAndSendPostRunOnlyWithTheFlag() {
+        val routine = mapOf("post-run-v1" to setOf("full", "short", "pr-walk")) + builtIn
+        val pr = result("pr1", "post-run-v1", "full", "pr-walk")
+        val day = result("r1", "d28", "day-1", "e1")
+        val on = UploadPrep.prepare(listOf(pr, day), UploadIdMap(), ProgrammeOrigin(routine, emptySet()), now, sendActivity = true)
+            .batches.single().body
+        assertTrue(on, on.contains("\"programmeId\":\"post-run-v1\""))
+        assertTrue(on, on.contains("\"activity\":\"post_run\""))
+        assertTrue(on, on.contains("\"activity\":\"training\""))
+        val off = UploadPrep.prepare(listOf(pr, day), UploadIdMap(), ProgrammeOrigin(routine, emptySet()), now, sendActivity = false)
+            .batches.single().body
+        assertFalse(off, off.contains("activity"))
+    }
+
+    @Test fun withTheFlagOffAPostRunResultIsHeldLocallyNotSentUnlabelled() {
+        val routine = mapOf("post-run-v1" to setOf("full", "pr-walk")) + builtIn
+        val pr = result("pr1", "post-run-v1", "full", "pr-walk")
+        val day = result("r1", "d28", "day-1", "e1")
+        val ids = UploadIdMap()
+        val plan = UploadPrep.prepare(listOf(pr, day), ids, ProgrammeOrigin(routine, emptySet()), now, sendActivity = false)
+        assertEquals(listOf(com.elasticninja.trainer.data.ResultExport.LocalReject("pr1", "activity_off")), plan.rejected)
+        assertEquals(listOf("r1"), plan.batches.single().resultIds)
+        assertFalse(plan.batches.single().body.contains("post-run-v1"))
+        assertFalse(ids.changed)
+        // An import that reused the id is training, so it still goes (with swapped ids).
+        val imported = UploadPrep.prepare(listOf(pr), UploadIdMap(), ProgrammeOrigin(routine, setOf("post-run-v1")), now, sendActivity = false)
+        assertTrue(imported.rejected.isEmpty())
+    }
+
+    @Test fun anImportReusingThePostRunIdIsTrainingWithSwappedIds() {
+        val routine = mapOf("post-run-v1" to setOf("full", "pr-walk"))
+        val r = result("pr1", "post-run-v1", "full", "pr-walk")
+        assertEquals("training", UploadPrep.activity(r, ProgrammeOrigin(routine, setOf("post-run-v1"))))
+        assertEquals("training", UploadPrep.activity(r.copy(sessionId = "made-up"), ProgrammeOrigin(routine, emptySet())))
+        assertEquals("post_run", UploadPrep.activity(r, ProgrammeOrigin(routine, emptySet())))
+        val body = UploadPrep.prepare(listOf(r), UploadIdMap(), ProgrammeOrigin(routine, setOf("post-run-v1")), now, sendActivity = true)
+            .batches.single().body
+        assertFalse(body, body.contains("post-run-v1"))
+    }
+
+    @Test fun builtInRoutineIdsAreItsSessionKeysAndExerciseCodes() {
+        val loaded = com.elasticninja.trainer.data.routine.RoutineLoader.load(File("src/main/assets/programmes/post-run-v1.json").readText())!!
+        val known = BuiltInIds.routine(loaded.routine)
+        assertTrue(known.containsAll(setOf("full", "short", "pr-walk", "pr-bridge", "pr-balance")))
+        assertEquals(loaded.routine.sessions.size + loaded.routine.exercises.size, known.size)
+    }
+
+    // --- the days-done path id (D46) ---
+
+    private val anyOrigin = { _: UploadIdTable -> ProgrammeOrigin(builtIn, emptySet()) }
+
+    @Test fun progressIdReturnsAnExistingSwapWithoutSaving() = runTest {
+        val ids = UploadIdStore(tableFile)
+        ids.prepare(listOf(result("r1", "my-plan", "w1d1", "squat")), anyOrigin, now)
+        val swap = ids.table().programmes.getValue("my-plan")
+        val before = tableFile.readText()
+        assertEquals(swap, ids.progressProgrammeId("my-plan", anyOrigin, save = false))
+        assertEquals(swap, ids.progressProgrammeId("my-plan", anyOrigin, save = true))
+        assertEquals(before, tableFile.readText())
+        assertEquals("d28", ids.progressProgrammeId("d28", anyOrigin, save = false)) // built in: its own id
+    }
+
+    @Test fun progressIdWithoutSaveNeverMakesANewSwap() = runTest {
+        val ids = UploadIdStore(tableFile)
+        assertNull(ids.progressProgrammeId("new-plan", anyOrigin, save = false))
+        assertFalse(tableFile.exists())
+        ids.prepare(listOf(result("r1", "my-plan", "w1d1", "squat")), anyOrigin, now)
+        val before = tableFile.readText()
+        assertNull(ids.progressProgrammeId("new-plan", anyOrigin, save = false))
+        assertEquals(before, tableFile.readText()) // the table is untouched
+    }
+
+    @Test fun progressIdWithSaveSavesTheNewSwapBeforeReturningIt() = runTest {
+        val id = UploadIdStore(tableFile).progressProgrammeId("new-plan", anyOrigin, save = true)!!
+        assertTrue(format.matches(id))
+        assertEquals(id, UploadIdStore(tableFile).table().programmes["new-plan"]) // a fresh store reads it from disk
+        assertEquals(id, UploadIdStore(tableFile).progressProgrammeId("new-plan", anyOrigin, save = false))
+    }
 }

@@ -41,6 +41,7 @@ class TransportTest {
                     seen += Seen(requestLine, headers, body.toString(Charsets.UTF_8))
                     val reply = when {
                         requestLine.contains("/v1/me") -> "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n"
+                        requestLine.contains("/dated") -> "HTTP/1.1 400 Bad Request\r\nDate: Wed, 21 Oct 2015 07:28:00 GMT\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
                         requestLine.contains("/slow") -> "HTTP/1.1 429 Too Many Requests\r\nRetry-After: 7\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
                         else -> "{\"nonce\":\"n\",\"expiresIn\":600}".let {
                             "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${it.length}\r\nConnection: close\r\n\r\n$it"
@@ -72,6 +73,13 @@ class TransportTest {
         assertTrue(seen.last().requestLine.startsWith("DELETE "))
         assertEquals("elastic-trainer/1", seen.last().headers["user-agent"])
         assertEquals(HttpResponse(429, "", "7"), t.send(HttpRequest("POST", "/slow")))
+    }
+
+    @Test fun theDateHeaderIsKeptOnTheResponse() = runBlocking {
+        val t = UrlConnectionTransport(base, UrlConnectionTransport.userAgent("1"))
+        val r = t.send(HttpRequest("POST", "/dated"))
+        assertEquals(400, r.code)
+        assertEquals("Wed, 21 Oct 2015 07:28:00 GMT", r.date)
     }
 
     @Test fun userAgentKeepsOnlyVersionCharacters() {

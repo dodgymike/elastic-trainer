@@ -107,9 +107,14 @@ class AuthApi(private val http: HttpTransport, private val nowMs: () -> Long) {
         fun retryAfterMs(header: String?, nowMs: Long): Long? {
             val h = header?.trim()?.takeIf { it.isNotEmpty() } ?: return null
             h.toLongOrNull()?.let { return if (it < 0) null else minOf(it, MAX_RETRY_MS / 1000) * 1000 }
-            val at = runCatching { ZonedDateTime.parse(h, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli() }.getOrNull()
-                ?: return null
+            val at = httpDateMs(h) ?: return null
             return (at - nowMs).coerceIn(0, MAX_RETRY_MS)
+        }
+
+        /** An RFC 1123 HTTP date (e.g. the Date header) in epoch ms; null if missing or unreadable. */
+        fun httpDateMs(header: String?): Long? {
+            val h = header?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+            return runCatching { ZonedDateTime.parse(h, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli() }.getOrNull()
         }
     }
 }

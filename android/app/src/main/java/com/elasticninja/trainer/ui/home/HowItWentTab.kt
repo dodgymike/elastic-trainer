@@ -48,11 +48,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.elasticninja.trainer.R
 import com.elasticninja.trainer.data.PainAdviceLine
+import com.elasticninja.trainer.ui.postrun.AfterRunSlot
 import com.elasticninja.trainer.ui.theme.TrainerColors
 
 /**
  * How it went (D24), for the selected day: a compact day selector with the day's status, the pain log with its
- * advice under it (so the advice never moves the pickers), test scores and achievements. Opening it on a day after
+ * advice under it (so the advice never moves the pickers), test scores, achievements and the "After a run" list. Opening it on a day after
  * today goes back to today (the tab host does that), and Next stops at a dated today. The stop announcement runs in the tab host. [bottom] is the room left for a timer.
  */
 @Composable
@@ -75,6 +76,8 @@ internal fun HowItWentTab(
         }
         ScoresSlot(ui.programme, ui.state, vm::edit)
         AchievementsSlot(ui.programme, ui.state, vm::edit, snackbar = snackbar)
+        // Post-run sessions, from their own log; never part of the day's record (D40).
+        AfterRunSlot()
         Spacer(Modifier.height(bottom))
     }
 }

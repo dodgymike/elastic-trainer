@@ -1,5 +1,6 @@
 package com.elasticninja.trainer.data
 
+import com.elasticninja.trainer.upload.DaysDoneStore
 import com.elasticninja.trainer.upload.OutboxStore
 import com.elasticninja.trainer.upload.UploadIdStore
 import com.elasticninja.trainer.upload.UploadSettingsStore
@@ -75,7 +76,7 @@ class BackupRulesTest {
         val r = root("data_extraction_rules.xml")
         val all = rules(root("backup_rules.xml"), "include") + rules(root("backup_rules.xml"), "exclude") +
             rules(r, "include") + rules(r, "exclude")
-        val banned = listOf(OutboxStore.DIR, OutboxStore.FILE, UploadSettingsStore.DIR, UploadSettingsStore.FILE, UploadIdStore.FILE, "no_backup")
+        val banned = listOf(OutboxStore.DIR, OutboxStore.FILE, UploadSettingsStore.DIR, UploadSettingsStore.FILE, UploadIdStore.FILE, DaysDoneStore.FILE, "no_backup")
         all.forEach { rule ->
             val path = rule.substringAfter(':').trimStart('/', '.')
             banned.forEach { assertFalse("$rule names $it", path.startsWith(it) || path.contains("/$it")) }
@@ -87,6 +88,20 @@ class BackupRulesTest {
     @Test fun uploadIdTableIsUnderNoBackup() {
         val app = File("src/main/java/com/elasticninja/trainer/TrainerApplication.kt").readText()
         assertTrue(app.contains("UploadIdStore(UploadIdStore.location(app.noBackupFilesDir, app.filesDir))"))
+    }
+
+    /** D46: the days-done sync store holds account ids and is phone-only, under noBackupFilesDir/upload/. */
+    @Test fun daysDoneStoreIsUnderNoBackup() {
+        val app = File("src/main/java/com/elasticninja/trainer/TrainerApplication.kt").readText()
+        assertTrue(app.contains("DaysDoneStore(DaysDoneStore.location(app.noBackupFilesDir, app.filesDir))"))
+        val root = java.nio.file.Files.createTempDirectory("backup").toFile()
+        try {
+            val files = File(root, "files")
+            assertEquals(File(root, "no_backup/${UploadSettingsStore.DIR}").canonicalFile, DaysDoneStore.location(File(root, "no_backup"), files))
+            assertThrows(IllegalArgumentException::class.java) { DaysDoneStore.location(File(files, "nb"), files) }
+        } finally {
+            root.deleteRecursively()
+        }
     }
 
     @Test fun manifestAllowsBackupWithBothRuleFiles() {

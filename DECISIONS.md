@@ -677,3 +677,477 @@ Numbered, dated, append-only.
   (`../design/handover/index.html`). The gitignored `local.properties`, `keystore.properties` and `backend.properties`
   now live in `android/` (a worktree build still falls back to the main checkout's `android/` copy). The move was a
   pure `git mv` commit, separate from the path fixes, so rename detection follows the files in later merges.
+
+- **D34 (2026-12-27) "Upload my results" switch, queueing and the background upload job (ET-64).**
+  - Switch: in Settings, Account, only while signed in. Off by default, stored per account in noBackupFilesDir
+    (`UploadSettingsStore`), so it is off for any other account and off again on a new phone. Its help says what goes
+    (when you trained, which plan and session, how long it took and whether you finished, and per exercise its sets,
+    reps, time and whether you skipped it; never names, notes, pain scores, test scores or weights) and that switching
+    off stops uploads and keeps results not yet sent on the phone until it is switched back on. A line shows "N results
+    waiting to upload" or "Nothing waiting to upload" while on, "N results not uploaded…" while off (nothing while off
+    and empty). These counts, and the sign-out message, count only results that can still be sent; held ones (refused
+    by the server, too large, or no longer stored) get their own line, "N couldn't be uploaded". Signing out with
+    results waiting says they stay 30 days, then are deleted, and how to send them.
+  - Queueing: `FileTrainerRepository` offers each durably saved result (timer runs and v1 sessions) to
+    `UploadCoordinator.onResultSaved`, which queues it only for the signed-in account with the switch on. Default:
+    results saved before the switch went on are not backfilled. The owner can change this default.
+  - (review) Saves go through the same ordered queue as account events (the caller waits, at most 10 s), and
+    `Outbox.enqueue` never clears a sign-out mark and queues nothing for a marked account (checked under the outbox
+    lock); only sign-in clears it. Amends D29's "queuing drops the sign-out mark": a save racing a sign-out could
+    otherwise erase the 30-day clock.
+  - Account events (`UploadCoordinator` implements `AccountEvents`, run in order on the app scope): signed in →
+    `Outbox.signIn`; signed out → `Outbox.signOut` (30-day clock); account gone or deleted → that account's entries
+    purged and its switch off (`onAccountRemoved`). The runner's `AccountGone` stop (a `401 account_gone` from
+    `POST /v1/results`) also turns the switch off and ends the session (`AccountSession.accountGone`: tokens and file
+    cleared, signed out, `accountGone` fired once).
+    `Outbox.purgeExpired` runs at app start and before each run.
+  - Adapters: `StoreOutboxSaver` (`OutboxStore.apply`: read, change, write in one step under the store's lock, returns
+    the saved state); `SessionUploadTokens` (a token with the account signed in before and after fetching it; every
+    refresh failure except signed out or account gone is `Unavailable`; `AccountSession.refreshAfter401` forces one
+    single-flight refresh); `HttpUploadSender` (`POST /v1/results`, bearer, the fixed User-Agent, a transport capped at
+    about 1 MB where more counts as no reply, Retry-After as seconds or a date rounded up). Nothing logs replies,
+    bodies, tokens or exception messages.
+  - Job: WorkManager unique work `upload`, network CONNECTED, scheduled after a queued result, sign-in, switch-on and
+    app start when something is due, delayed to the runner's hint and never sooner: after a 429, 5xx, no reply,
+    another 4xx or a failed save, the hint is a floor that new results do not pull forward (in memory; a new process
+    keeps an already scheduled job with KEEP). The worker runs `UploadRunner.runOnce` for the signed-in account, always
+    returns success and schedules its next run from the hint (APPEND_OR_REPLACE from inside the job), so WorkManager's
+    own retry is unused. No usable token waits 5 min. Switching off, signing out and account removal cancel it. With
+    no `backend.url` there is no coordinator: nothing is queued and no job runs. The rules are the pure
+    `UploadSchedule`.
+  - New dependency: `androidx.work:work-runtime-ktx` 2.10.0. Reason: uploads and logout retries must run when the app
+    is closed, wait for a network and survive reboots; WorkManager is the platform's supported way and the contract
+    names it (section 5). It brings its own R8 rules and starts through androidx.startup.
+  - Logout retry (contract section 2 after 960b361): tokens are cleared on the phone at once. On a 503, 429, other 5xx
+    or no reply, the old refresh token goes to `noBackupFilesDir/logout-pending.v1`, sealed with its own Keystore key
+    (`KeystoreCipher("et_logout_v1")`, never backed up or logged), and WorkManager unique work `logout` (network
+    CONNECTED) retries `POST /v1/auth/logout` at most 5 times, waiting for Retry-After or 30 s doubling. The file holds
+    one entry per signed-out token family (at most 10, the newest; a file over 64 KB is discarded), and an entry older
+    than 60 days is dropped, since its family has ended by itself by then (contract section 2). Requests go out without
+    the retry lock, and sign-out hands the token over after releasing the session lock, so signing out never waits on
+    the network or the retry job. A token is deleted only on success, on a 401 or another final
+    answer, or after its last attempt. (review) It is kept through a new sign-in and through Clear all progress, since
+    a logout revokes only its own family and forgetting it would leave that family alive for 60 days. At app start the
+    job is scheduled (KEEP) whenever the file holds anything, in case WorkManager was not ready when it was written.
+  - "Clear all progress" still empties the outbox (D29); a pending logout is kept.
+  - Permissions merged by work-runtime into every build, with or without a backend (all normal permissions: no
+    prompt, not shown as a runtime choice): `ACCESS_NETWORK_STATE` (to hold a job until there is a network),
+    `RECEIVE_BOOT_COMPLETED` (to put scheduled jobs back after a restart; its receiver is off until a job needs it),
+    and `WAKE_LOCK` / `FOREGROUND_SERVICE` (already declared by the timer). Its components (job service, alarm and
+    constraint receivers, a diagnostics receiver guarded by the system-only `DUMP` permission) do nothing without a
+    scheduled job, and none is scheduled without `backend.url`.
+
+- **D35 (2026-12-27) Backend review: accepted trade-offs and wording.** From the code, security and privacy reviews of
+  the backend at 2095c12.
+  - A refresh with the previous generation while the new pair is unused returns the current pair (contract rule c).
+    It covers lost replies on poor signal; the cost is that a stolen previous token works until the new pair is used,
+    when reuse revokes the family. Accepted, also recorded in backend/DESIGN.md. Superseded by D37: the owner chose a
+    bounded window for this grace.
+  - Expired sign-in records and deletion records go on a daily sweep, so the contract and README say "within a day"
+    after the stated limits.
+  - Each stored result also keeps the server's receipt time, used to spot recent activity on a restored copy; the
+    contract and README now list it.
+
+- **D36 (2026-12-27) Backend caps and what the app does at them (ET-67).**
+  - Each account holds at most 5,000 stored results (about two years of daily training) and accepts at most 500 new
+    results a day, so one account cannot fill the store.
+  - Codes (contract section 4): a batch crossing the total cap gets 200 with the rest rejected as `storage_full`; an
+    account already full gets a whole-request 403 `{"error":"storage_full"}` unless the batch is all duplicates
+    (normal 200); the daily cap is a 429 with Retry-After of at most 24 h, which the app already honours (capped at
+    24 h, `Outbox.MAX_RETRY_AFTER_MS`).
+  - App: `storage_full` results get their own outbox state (`OutboxEntry.storageFull`), apart from held ones. They
+    stay on the phone and are removed by Clear all, the account-gone purge and the 30-day sign-out purge like any
+    other entry. While an account has any, nothing more is sent for it, and Settings shows one storage-full line
+    counting them plus any saved since (no "waiting" line, as those will not upload either). They are released when
+    the user opens the app (`UploadCoordinator.appOpened`, from MainActivity, skipped while a run is in flight; not on
+    the upload job's cold start) and on a new sign-in, so a still-full server costs one request per opening, never a
+    tight retry. A 403 without that code keeps the generic 4xx behaviour.
+
+- **D37 (2026-12-27) Owner decisions for the backend.**
+  - The refresh grace of D35 (contract rule c) gets a bound of 24-72 h (backend change); rule c is updated when the
+    backend gives the exact window.
+  - A per-address request limit (CloudFront + WAF) goes in front of the API, so one sender cannot block sign-in for
+    everyone. WAF and CloudFront logging stay off (or exclude client IPs), so the README's "does not store your IP
+    address" stays true.
+  - The inactive-account cleanup deletes up to 50 accounts a day and raises an alarm for the rest, instead of
+    deleting none.
+
+- **D38 (2026-12-27) Built-in post-run routine (ET-68).** A committed routine, `post-run-v1`
+  (`assets/programmes/post-run-v1.json`), with two sessions. `full` has 12 moves and about 14 minutes of exercise:
+  an optional 2-minute walk, straight-knee and bent-knee calf stretches, kneeling hip, lying hamstring,
+  lying buttock and side-lying thigh stretches, open book, glute bridge, bird dog, side plank on the knees and one-leg
+  balance. `short` has 6 moves and about 5 minutes. Exercise codes are fixed (`pr-…`). Rests between sets are 10 s
+  (the low end of the 10-15 s range) and rep paces are 3 s for bridges and 5 s for bird dog and open book. With
+  rests and the 8 s side switches the timer runs about 18 and 5.5 minutes; the 14 and 5 minute labels count
+  exercise time. New figures are in `assets/diagrams/post-run-poses.json`; bridge, bird dog and one-leg balance
+  reuse the programme's figures.
+  - The owner approved the routine and the safety text as written. The copy never claims that stretching stops
+    soreness or injury: the evidence doesn't support it (see `docs/research/post-run.md` for sources).
+  - The owner also decided that the "What do you want to do?" screen shows on every app open (ET-69/ET-70), that a
+    finished post-run routine is logged separately and never ticks programme days, and that the safety notes carry
+    a one-line wrist-guard tip.
+  - `Routine` is its own model, not a `Programme`, because it has sessions rather than weeks of days. It reuses the
+    v2 `Exercise`, which gains optional `equipment` and `why` fields. `DosePlanner.plan` and the rep
+    `StepCompiler.compile` take an optional rest, with defaults that keep the 28-day programme's 20 s.
+  - The routine and safety text are general advice for any adult, not specific to the owner, so committing them is
+    consistent with D9, which keeps the designer's handover and the owner's details out of git.
+  - Bundled assets share one capped reader (`CappedAssets`). The routine loader also rejects rep paces outside
+    0-60 s, rests outside 0-120 s and doses with no timer.
+
+- **D39 (2026-12-27) Start chooser: when it shows and where back goes (ET-69).** A fresh open (cold start, or the
+  activity was destroyed) starts on "What do you want to do?". A fresh open while a timer or "Run whole day" is open
+  (`TimerHub.state` set) skips the chooser and opens as before, so the running timer is in view at once
+  (`StartGate.showChooser`). Rotation and a return from the background (also after process death with the task kept)
+  keep the screen the user was on: that comes from `rememberSaveable` and the nav back stack, not from `StartGate`, and
+  was checked by hand on the emulator (rotation on the chooser and on home after a pick).
+  - Back: a choice opens on top of the chooser, so back from home's Progress tab (or the 5-week plan's screen) returns
+    to the chooser, and back from the chooser leaves the app. The chooser works as the app's menu; leaving straight
+    from home after picking would skip a screen the user just used. When the chooser was skipped, back from home
+    leaves the app as before.
+  - "Do something else" (a labelled action at the end of a row under the top edge, on home and on the 5-week screen;
+    a swap icon, never a back arrow or the Back slot, so it is not mistaken for Back) clears the stack down to the
+    chooser, so back from there always leaves. It is hidden while a timer or "Run whole day" is open. If the chooser is
+    reached anyway (system back from home's Progress tab), a first card, "Back to the running timer" (larger, accent-outlined), returns to
+    home, where the timer's panel shows on every tab.
+  - "Today's training" does what Progress' start button does (today, else the next day to do) and its subtitle says
+    what that is: "Day N · about M min", "Rest day" or "Done for today" for a dated today, "Next: Day N" without a
+    start date or outside the plan (`StartGate.today`). The 5-week plan shows its next session ("Next: week W, day D",
+    or "All sessions done") and opens its own screen. "See my progress" opens the Progress tab.
+  - Post-run: an "After a run" heading above "Full stretch and strength" and "Quick stretch". Both call one hook,
+    `onPostRun(PostRunSession.FULL | SHORT)`, which opens the routine screen on top of the chooser (ET-70, D40), so
+    back returns to the chooser. `StartFeatures.POST_RUN` is on. The subtitles are worked out from the routine's
+    timers (D40): About 20 min and About 7 min.
+  - Layout: one column centred vertically in portrait (scrolls at large font sizes); two columns when the screen is
+    wider than tall (training and progress on the left, the post-run pair on the right).
+  - Settings (2026-12-27): a gear (48dp, "Settings") at the top end (above the heading, level with it in landscape)
+    opens home on its Settings tab on top of the chooser; back returns straight to the chooser until another tab is
+    picked. On the 5-week plan it opens that plan's screen, whose "More options" menu holds its settings (import,
+    change programme).
+
+- **D40 (2026-12-27) Post-run screen, its log and how it stays apart from programme progress (ET-70).**
+  `PostRunScreen(session = "full" | "short", onClose)` ("After your run", with "Full stretch and strength" or "Quick
+  stretch") opens from the start chooser, on top of it. It shows the routine's approved safety text with the
+  wrist-guard tip always in view, "Run the whole routine", then the Exercises tab's pager: indicator, one card per move
+  (figure moving while its timer runs, cue, Start timer / Count reps, How to sheet with the easier option, equipment
+  and why) and a summary.
+  - Safety text: open on the first visit only. It folds once a timer starts, Run is tapped or an item is ticked, and
+    a local marker file (`post-run-safety-seen`, not backed up, never uploaded) keeps it folded on later visits. A
+    tap on its header opens it again.
+  - Stop advice: when today's pain log says stop (the same advice the day cards use, for the calendar's today of the
+    selected programme), the stop banner shows at the top, "Run the whole routine" is replaced by "Whole-routine run
+    is off today. See the advice above." (as the day's run button is) and the cards' Start buttons are drawn outlined,
+    as on the day cards. Nothing else is blocked.
+  - Timers: timed doses run on StepClock from `RoutineItem.timerPlan(restSeconds)`, rep doses on EngineCore from
+    `RoutineItem.planItems`, so the 10 s rests and the 3 s / 5 s rep paces hold; the day-card path would use its 20 s
+    rest and default pace. The run panel's pace and rest steppers work within the run; edits are not saved as
+    overrides. The run panel says "Routine finished", "Start again" and "Stop the routine?" through `LocalRunWords`,
+    only for this screen's own run.
+  - Time shown: the chooser's "About N min" is the whole run, get-ready before each exercise included, to the nearest
+    minute (a half rounds up): 1206 s gives About 20 min (full), 390 s About 7 min (short). The run button and the
+    pager's minutes left round the same way, so the figures agree. The sum of the cards' own timers is 1101 s and
+    335 s: ET-68's 1086 s and 330 s plus a 5 s get-ready per rep card. The approved 14 and 5 minute labels (exercise
+    time) stay in the routine file and are not shown. The run buttons here and on the day ("Run whole day") have two
+    lines: the action, then "N exercises · about M min" ("timed exercises" on the day, which can have untimed items).
+  - The optional walk can be skipped (a "Skip this one" button on its card); a skipped walk leaves the whole run and
+    still counts as complete.
+  - Logging: post-run timers start with `record = false`, so `TimerResults` never files them under the selected
+    programme and nothing is queued for upload. Each change (an item done, skipped or unticked, a timer closed) saves
+    the session as it is under one id (`SessionResult`: programmeId `post-run-v1`, sessionId `full`/`short`, one log
+    per move with sets, reps, work time and skipped; `completed` only when every move is done; `activeSeconds` is
+    timer time, Restart and Again included), so process death still leaves an "ended early" record. The id and the
+    statuses are kept in the screen's saved state, so a restored screen continues the same record. A session with
+    nothing done is not kept. The log is `programmes/routine-log.json` (`RoutineLog`: atomic write, replace by id,
+    newest 1,000 kept, a corrupt or over-4 MB file set aside, an unreadable one never overwritten). It is backed up
+    like progress and removed with its leftovers by "Delete all progress". It never ticks a programme day, so the
+    trail map and "N of 28 days done" do not change. Whether and how post-run sessions upload, with an activity
+    field, is ET-71's decision; the upload keep-list is unchanged.
+  - How it went gets an "After-run sessions" card (newest 20: the session's name, date and time with the year only
+    when it is not this year, Done or Ended early, minutes of timer time) under the achievements, read from the log
+    only. Progress shows the routine's riding tip under the safety notes.
+  - Leaving (X or Back) asks first while a timer runs or when some but not all moves are done; the dialog says what is
+    already saved. A failed save offers Try again or Leave anyway; the last saved-as-you-go record stays, and the
+    dialog says so.
+
+- **D41 (2026-12-27) Posting the app's sessions to Strava (owner's decisions, given directly in the Android session).**
+  - Posted through the backend only, so the Strava client secret never ships in the app (see the earlier Strava options).
+  - One Strava activity per finished training day (when the day is marked done, from its uploaded timed results) and
+    one per post-run routine; never one per single exercise timer.
+  - Automatic once a "Post to Strava" switch is on; off by default; queued offline like uploads.
+  - Descriptive titles chosen from a fixed set and rendered by the backend (for example "Snowboard prep · Day 12",
+    "Post-run stretch and strength"); sport type Workout; no exercise names, pain, notes or description text.
+  - Only available while "Upload my results" is on: the backend posts from results it already stores. Post-run
+    results therefore upload first (ET-71). The Strava activity follows the user's Strava privacy default.
+  - The app sends the phone's UTC offset in minutes with each post so Strava shows the right local time; the backend
+    uses it for that call only and does not store it (owner's yes, 2026-12-27).
+  - Design agreed with the backend session (connect completes in the app with a one-time code; no Strava athlete id
+    stored; a result in at most one post; an unknown outcome is final, so at worst a post is missed, never doubled).
+  - PARKED: the owner has no Strava subscription yet, which Strava requires to create an API application. Nothing is
+    built until the owner says so.
+
+- **D42 (2026-12-27) Owner decisions on privacy wording and re-asking for after-run uploads.**
+  - Approved Account paragraph wording: sign-in records are kept "up to 60 days after it was last used (at most a
+    year)" and server clean-ups happen "normally within a day" (a backlog of inactive accounts clears at 50 a day).
+    README and the backend contract match.
+  - When after-run sessions start uploading (ET-71), anyone who switched uploads on under the old text gets a one-time
+    notice ("Uploads now include your after-run sessions", Keep on / Turn off); after-run sessions do not upload
+    until they answer.
+- **D43 (2026-12-27) A timed card's run saves its result (bug fix).** StepClock never gave a RunResult, so a timed
+  card run to the end (alone or inside Run whole day) saved and uploaded nothing. Now a Steps plan with an exercise
+  id gives one result when the whole plan ends (never at an intermediate beep or step), shaped like EngineCore's:
+  the card's groupId and exercise key, activeSeconds = the plan's length, one log via ExerciseLogs.foldSteps with
+  sets = work steps (both sides of an "each" set count as one set), reps 0, workSeconds = work steps only.
+  Early ends mirror EngineCore: Close or Reset before the end saves nothing; StepClock has no Skip, and Skip
+  exercise in a day run abandons the exercise (no result). Count-up tests stay saved by hand; cores without an
+  exercise id (demo, post-run timed cards) give none, and record = false runs are still kept out by RecordGate.
+
+- **D44 (2026-12-27) Uploads carry the activity; after-run sessions upload (ET-71).** Implements D41's "post-run
+  results upload first" and D42's re-ask, behind one switch: `UploadFeatures.SEND_ACTIVITY` (`upload/UploadFeatures.kt`),
+  false until the backend accepts `activity`. While false, uploads are exactly as before ET-71: no `activity` field,
+  after-run sessions never queued, no notice, the old switch text.
+  - Keep-list: `activity` joins `ResultExport.UPLOAD_FIELDS` (contract section 4: `training` or `post_run`; missing
+    means training). It is not stored on `SessionResult`: it comes from where the result is kept
+    (`ResultExport.DERIVED`). `UploadPrep.activity` says `post_run` only for the built-in post-run routine's own results
+    (programme `post-run-v1`, every id one of its codes, `BuiltInIds.routine`), decided before the id swap; anything
+    else, an import that reused that id included, is `training` with swapped ids. Any other value is left out locally
+    as `invalid_activity`. The shared `docs/examples/upload-batch.json` gains activities and one invented after-run
+    result; the backend contract test lists `activity` as a sent field.
+  - What is queued: a post-run record once it is final: when it is saved with every move done (finished), when the
+    user leaves the post-run screen with a saved record (finished or ended early; `PostRunViewModel.reset`), or, at app
+    start, when it was saved but never left and its last save is 12 hours old (`UploadCoordinator.finaliseStalePostRuns`,
+    the app closed on the screen). Partial saves made as the session goes never queue. "Leave anyway" after a failed
+    save (or leaving without saving) makes final, and so uploads, the last version that was saved; kept on purpose, as
+    that version is what the log keeps. `Outbox.enqueueOnce` remembers the newest 1,000
+    after-run ids (`OutboxState.queuedOnce`), so a record is queued at most once, even after it was sent or purged; a
+    later save of the same record makes no second upload (the body is read from the routine log at send time, so an
+    edit made before it is sent goes with it). A record that became final while it could not be queued (signed out,
+    uploads off, not agreed) is remembered as decided (`Outbox.markDecided`); so is one whose first save happens while
+    it could not be queued (flag off, signed out, uploads off, not agreed; `UploadCoordinator.onPostRunStarted`), so
+    it never uploads later, whoever signs in. The start-up sweep only takes sessions started after the latest of: the
+    agreement, the last sign-in, the last sign-out and the last Clear all (`UploadSettings.afterRunSinceEpochMs`, moved
+    to now by each of those), and the last outbox reset (`OutboxState.resetAtEpochMs`, set when the outbox file is set
+    aside as unreadable or emptied, since its `queuedOnce` memory is then lost). Consent is checked when the session
+    happened, not only when the sweep runs, so a session done signed out or under another account and left open on
+    screen never uploads under the account that signs in next. One result per session: programme `post-run-v1`, session `full`/`short`, one entry per
+    move, the same allow-listed fields. Per-account queueing, the 30-day sign-out purge, the account-gone purge and
+    Clear all apply as to other results; the purges keep `queuedOnce`, and Clear all wipes it along with the routine log.
+  - Flag turned back off: `UploadPrep.prepare` holds a queued after-run result locally as `activity_off` instead of
+    sending it without `activity`, where the server would count it as training.
+  - Agreement: `UploadSettings.afterRunForUserId` (in `noBackupFilesDir/upload/` with the switch, never backed up)
+    names the account that agreed to after-run uploads. Switching on under the new text sets it; a settings file
+    from before has none, so an account with uploads on sees the one-time notice ("Uploads now include your after-run
+    sessions", "Keep uploads on" / "Turn uploads off") over any screen, which back and outside taps do not close. Until
+    it is answered, after-run sessions are not queued; training results still are. "Turn uploads off" is the switch
+    going off; switching back on later agrees under the new text.
+
+- **D45 (2026-12-28) A website to view uploaded progress (owner's decisions, given directly in the Android session).**
+  - The site shows uploaded results (history, timing, stats) in the app's look. The owner chose to also upload which
+    programme days are done, so the site can show days done and the trail map. That is a new upload field: it needs
+    its own DECISIONS entry, keep-list test and a consent notice whose wording the owner approves before it ships.
+    Pain scores, notes, weights and test scores still never leave the phone.
+  - Exercise names come from the local handover at build time, as in the app; they never go in git, so only a
+    machine with the handover file can build the site.
+  - Hosted at trainer.elasticninja.com.
+  - Sign-in: Google with the existing Web client ID; the backend sets a short HttpOnly, Secure session cookie. No
+    tokens in browser JavaScript storage.
+  - The backend session (melk) owns the read API, the cookie session and the hosting; this session owns the site
+    and the app's day-ticks upload. Tasks are filed once the contract is agreed.
+  - Owner's follow-up answers (2026-12-28): exercise and day names may sit in the site's built code, readable by
+    anyone who loads it (the built site is deployed, never committed; names.json keeps only short names, no how-to,
+    cues or pain copy). First agreement to upload days done sends the days already done. "Delete all progress"
+    also clears the server's days-done record (uploaded results stay until the online account is deleted).
+    "Streak" means weeks in a row with at least one session.
+
+- **D46 (2026-12-28) Uploading which programme days are done (ET-75).** Carries out D45's choice to upload days done.
+  - What is sent (amended ET-74, 2026-12-28, replacing a whole-state PUT snapshot): per-day changes, contract v0.3
+    section 5a. The sync store keeps the last set of days done sent per account and programme, diffs it on each save
+    and sends `POST /v1/progress/{programmeId}/changes` with `{ day, done, changedAtEpochMs }` for each changed day,
+    stamped with the phone time it noticed the change. The server keeps each day's newest change, so late or
+    repeated sends do no harm. `programmeId` goes through the same id swap as results (D28, `UploadIds`), so an
+    imported plan never sends its author's ids.
+  - What stays on the phone: every other `ProgressState` property: `ticks`, `startDate`, `weights`, `tests`, `own`,
+    `custom` and `pain`.
+  - Consent: the same "Upload my results" switch plus a new per-account agreement, kept with the switch in
+    `UploadSettings` (like D42/D44's after-run re-ask). Nothing is sent until the one-time notice is answered. The
+    notice wording needs the owner's approval before ET-80 turns it on; until then `UploadFeatures.SEND_DAYS_DONE`
+    is false and nothing about days done is queued or sent.
+  - Owner's answers (D45 follow-up): the first agreement sends the days already done: one changes request with
+    `done: true` for each day done, stamped at the agreement time. "Delete all progress" sends
+    `POST /v1/progress/{programmeId}/clear`, so the server's record clears (uploaded results stay until the online
+    account is deleted). Sign-out drops unsent changes, since they are state and not history, and the next sign-in with the agreement
+    given resends the current days done. `account_gone` purges them and stops, as for results.
+  - Server side (backend tasks): stored per account and programme; included in account deletion, the inactive-account
+    sweep and the re-delete after a backup restore.
+  - Keep-list: adding these fields to `ResultExport`'s upload keep-list and its tests is ET-76.
+  - Keep-list and agreement (ET-76, ET-77, 2026-12-28): `ResultExport` adds `PROGRESS_CHANGE_FIELDS` {`day`, `done`,
+    `changedAtEpochMs`} and `PROGRESS_CLEAR_FIELDS` {`clearedAtEpochMs`}; `programmeId` goes only in the path. At most
+    400 changes per request; days outside 0..999 are dropped and larger sets are split. The path id comes from
+    `UploadPrep.progressProgrammeId` (same swap table as results); an id failing the contract pattern sends nothing.
+    The agreement (`daysDoneForUserId`, `daysDoneAgreedAtEpochMs`) belongs to one account, survives sign-out, sign-in
+    and Clear all like the switch (D29), and is dropped when uploads are switched on again, off, or the account is
+    removed; only the one-time notice grants it. A built-in programme's days-done id is its raw id, while a result with
+    an unknown session or exercise id gets a swapped programme id (D28), so the website must not assume they match.
+  - Review points (contract v0.3.1, 2026-12-28): each day is stamped with the time the phone first noticed it done or
+    not done (agreement time only for days with no stored time), so an old phone cannot revive days cleared elsewhere.
+    The 51st programme gets 403 `too_many_programmes`; the app then holds only that programme's items and keeps
+    uploading the rest. "Delete all progress" while signed in always sends the clear, whatever the upload switch says,
+    queued and retried until it goes through or the user signs out or the account is gone (owner decision).
+  - Notice and agreement (ET-79, 2026-12-28): switching uploads on while they are already on for that account changes
+    nothing, so both the days-done and after-run agreements and the after-run start time are kept; only an off-to-on
+    change, another account, switching off or removing the account drops them. Only "Keep uploads on" on the one-time
+    notice grants the days-done agreement, and only while `SEND_DAYS_DONE` is on. The notice cannot be dismissed and
+    waits while the after-run notice is up. Declining means "Turn uploads off", which stops all uploads (bundled
+    consent, as in D42). The owner approved the notice title and body on 2026-12-28; the switch help text
+    (`upload_help_days_done`) still needs approval before ET-80.
+  - Days-done sync job (ET-78, 2026-12-28): state is one file, `noBackupFilesDir/upload/days-done.json` (atomic, never
+    backed up, 512 KB cap on read and write; `UploadSettings` also refuses to write over its cap). Per account and
+    programme it holds the last-sent days, pending changes (stamped when noticed), pending clears and one wait; per
+    phone it holds seen times for days 0..999 and the 50 most recently changed programmes, kept through sign-out and
+    reset by Clear all. It is deleted at start when the flag is off or there is no backend. Days done go after
+    results in the same job; clears go before changes, consent is re-checked before each changes request, and results
+    are never sent before their D31 floor. Backfill, at first agreement and at every agreed sign-in, sends
+    `done:true` for days done and `done:false` for days seen becoming not done, each with its seen time, using the
+    agreement or sign-in time only when none is stored, and never a clear. "Delete all progress" while signed in
+    always queues a clear for each day-based programme and each programme sent before, whatever the switch (owner
+    decision); the path id is looked up before the id table is wiped, and it is retried until it goes through, the
+    account is gone or the user signs out. Replies: 400 to a changes request dropped with a logged code only (a 400 to
+    a clear is re-stamped and retried, see ET-93 below), 401 refresh once, `account_gone` purges, 429/503 honour
+    `Retry-After` (24 h cap), 403 `too_many_programmes` drops only that programme's pending items, other 4xx a 1 h
+    floor. Accepted gaps, to be confirmed by the owner before ET-80: a clear done while signed out, dropped by sign-out
+    or skipped by the 10 s pre-wipe timeout never reaches the server; seen times belong to the phone, so a second
+    account's backfill carries the first account's tick times.
+  - Owner answers on the ET-78 gaps (2026-12-28): (1) a clear refused with 400 is re-stamped with a time the server
+    accepts and retried, not dropped (to build before ET-80); (2) backfill keeps each day's real seen time, including
+    times from before the agreement, which the approved notice covers; (3) a pending clear dropped at sign-out is
+    accepted; (4) a clear record per built-in programme at Delete all progress is accepted; (5) seen times belonging
+    to the phone, not the account, is accepted. README and help text must say (4) and (5) when ET-80 turns this on.
+  - Refused clears (ET-93, 2026-12-28), carrying out answer (1); all behind `SEND_DAYS_DONE`. A clear refused with 400
+    is never dropped. It is re-stamped to S = max(min(server time, its stamp, oldest pending change of that
+    programme - 1), floor) and sent again at once, at most once per clear per run, and only if the 400 code differs
+    from the one it was last re-stamped for or S is earlier than its stamp. The floor is the newest change stamp from
+    this phone the server accepted (2xx) for that programme since the last Delete all progress, so the clear still
+    removes those days.
+    Server time is the latest `Date` header from a days-done reply in this run, ignored if before 2025-01-01 or over a
+    year after phone time; with none, max(saved last server time, phone time - 48 h). Otherwise the clear is held 1 h,
+    doubling on each further refusal, capped at 24 h; a hold over 25 h ahead (clock moved back) counts as due. Only
+    codes are logged. Changes for that programme wait and go after the clear; a pending change stamped at or before S
+    moves to S + 1 so the server does not ignore it (an exception to "stamped when first noticed"). The clear stays
+    queued until it goes through, sign-out (dropped, gap 3) or `account_gone` (purged). A clear refused for a reason
+    other than the clock is retried daily and holds that programme's day changes meanwhile (owner awareness, no give-up
+    path). New `days-done.json` fields (never backed up): per clear `restampedFor`, `refusals`, `notBeforeEpochMs`,
+    `floorMs`; per record `sentMaxMs`; per phone `serverSeenMs` (a server clock reading only, kept over sign-out and
+    Clear all, gone when the file is deleted). Per-account fields go at sign-out and `account_gone`. Delete all progress
+    drops `sentMaxMs` from every record that gets no clear in that call (accepted: its later clear has no floor).
+    Accepted gap: a re-stamped clear earlier than the real delete does not remove days ticked on another phone with
+    times after S.
+
+- **D47 (2026-12-28) The website scaffold (`web/`).**
+  - Carries out D45's website: the scaffold only. The site is built to static files; hosting is owned by the backend session (D45).
+  - Stack: Vite + TypeScript + Preact, with no router, chart, CSS or state library. Why: a small bundle, familiar JSX,
+    and nothing else to keep patched. Dev tools are vite, typescript, @preact/preset-vite and vitest only.
+  - Hash routing (`#/progress`, `#/history`, `#/stats`): the site is static hosting, so there are no server rewrites.
+  - System fonts only (a condensed stack, tabular figures for numbers): no font download, for privacy and speed.
+  - Colours and the type scale are copied from the app theme (`TrainerColors`, `WeekStyle`) into `tokens.css`. A
+    contrast test ports `Contrast.kt` and checks each pair the site uses (4.5:1 text, 3:1 large text and graphics, as
+    the app's own test) against the values parsed from `tokens.css`.
+  - CSP intent: no inline scripts, handlers or styles (no module-preload polyfill), so a strict
+    Content-Security-Policy can be served. A test builds the site and checks `index.html`.
+  - The Google client id lives in `web/config.local.json` (gitignored); any build fails while it is empty.
+  - Toolchain is held at the last Node-18-compatible versions (vite 5.4.21, @preact/preset-vite 2.9.4, vitest 2.1.9,
+    typescript 5.6.3, preact 10.25.4). Remaining `npm audit` advisories are in dev/build tools only; `npm audit --omit=dev`
+    is clean and none are in the shipped bundle. Re-check when Node is raised.
+
+- **D48 (2026-12-28) Website stats rules (ET-85).** Weeks are ISO-8601 weeks starting Monday, worked out in the
+  browser's own time zone, which is passed in and never sent. The current streak stays alive while the current week is
+  still empty and counts back from last week; weeks after now count only towards the longest streak. Any training
+  session counts towards the streak, completed or ended early. Results are counted per resultId, never merged by
+  sessionId. Every function is told which activity to use (training or after-run; a missing activity means training),
+  so the two never mix. Per-exercise series leave out skipped entries; skips are counted separately. The API client
+  (ET-83) must validate results against contract section 4 before they reach these functions.
+
+- **D49 (2026-12-28) Website trail map wording and panel (ET-86).** The web map is a read-only port of the app's trail
+  map (`TrailLayout.kt` to `trailLayout.ts`). Its screen-reader day list calls the first open day "Next up", not the
+  app's "Today", because the site shows uploaded days, not a calendar day. The map sits on its own background panel,
+  because the snow colour equals the card surface; map colours are graphics pairs checked at 3:1 by the contrast test.
+  Two Kotlin layout tests were not ported (a source grep, and one needing the local handover); hand-worked golden
+  coordinates are tested instead.
+
+- **D50 (2026-12-28) The website's end-to-end harness (ET-82).** Playwright 1.61.1 and @axe-core/playwright 4.13.0
+  are pinned exactly (4.13.0 is the newest axe on the held Node 18 toolchain, D47; re-check both when Node is raised).
+  The Content-Security-Policy lives once, in `web/e2e/csp.ts`, checked against `docs/backend-api.md` 5b, and the test
+  server sends exactly that policy. Google sign-in is faked only when the Vite mode is exactly `e2e`, which builds to
+  `dist-e2e/` with a dummy client id and ignores local config, so it can never become a deployable `dist/`; the fake
+  script is served same-origin by the test server only. A guard fixture fails any test on a CSP violation, a page or
+  console error, or a request leaving localhost. The mock API fixes codes the contract leaves open (403 `bad_origin`,
+  401 `invalid_token`, 400 `invalid_cursor`); if the backend picks others, change the mock and the contract together.
+
+- **D51 (2026-12-28) Website names come from the local handover, with a keep-list and a dist check (ET-84).** Carries
+  out D45's "names come from the local handover at build time" and refines its wording.
+  - `web/generated/names.json` (gitignored) is a keep-list for the built site: `schema`, `source` (`handover` or
+    `fallback`), programme `programmeId`, days (`index`, `week`, `title`, `rest`, `exerciseIds`), items (`exerciseId`,
+    `name`), and after-run `programmeId`, sessions (`sessionId`, `title`) and items. It is built field by field; how-to,
+    cues, tests and copy are never read. Every text is 1-40 characters with no control characters; every week must
+    have exactly 7 days, so `index = week * 7 + day`. The app's item group ids are `day{index}.item{position}` and
+    `postrun.item{position}`; there is no day-level group id.
+  - Without the page (or a page off its pin) the build uses "Day n" / "Exercise n" with a warning, fine for dev and CI.
+    Deploy builds set `NAMES_STRICT=1`, which fails instead, so any machine can build a generic-label site but only a
+    machine with the handover can build the deployed one.
+  - After `vite build`, `postbuild` scans `dist/` with the handover denylist and prints counts only; a hit deletes
+    `dist/` and fails the build. With no denylist, a build carrying handover names, or a strict build, fails.
+    `npm run build` is the only supported build. `NAMES_GENERATOR` (a fake for tests) is honoured only under vitest.
+  - Why: the site's code is readable by anyone who loads it (D45), so a build must not carry more than the short
+    names, and a leak must stop the deploy.
+
+- **D52 (2026-12-28) Requests may pass through Amazon's network outside Ireland (owner's decision, given directly in
+  the Android session).** With CloudFront in front of the API and the website (BE-14), requests reach an Amazon edge
+  site near the person first and are readable there briefly; storage stays in Ireland, and the edge uses the internet
+  address only for the per-address sign-in limit, without storing it. The owner accepts this and approved the wording
+  that replaces "Servers are in Ireland." in the app (`account_help_server`), the README and the website's sign-in page:
+  "Your data is stored in Ireland. Amazon's network passes your requests on and may handle them briefly in other
+  countries. It also uses your internet address briefly to limit repeated sign-in attempts. We don't store it."
+  The app wording ships before the dev API moves behind CloudFront (agreed with the backend session, bus 4447).
+- **D53 (2026-12-28) A sign-in 403 without the contract's `error` code is the CDN sign-in limit (ET-92).** On
+  `POST /v1/auth/nonce` and `POST /v1/auth/google`, a 403 whose body has no JSON `error` code (empty, `{}`,
+  `{"message":..}`, `{"error":null}`, HTML) maps to `AccountOutcome.SignInLimited`, shown with the owner-approved text
+  "Too many sign-in tries from this network. Wait a few minutes, then try again." (the limit is per internet address,
+  so shared Wi-Fi can trip it on a first try). Nothing is saved and no logout is sent. JSON 403s with a code, all other
+  statuses, and refresh, logout, delete and upload keep their meaning. Cost: any other CDN rule returning a non-JSON
+  403 on these two routes shows the same message. The website shows the same text (ET-83's `too_many_attempts`).
+
+- **D54 (2026-12-28) The website's API client: bounds and failure rules (ET-83).** Code in `web/src/api/`.
+  - A result's or progress's timestamp is accepted only from 2000-01-01 to 2100-01-01 UTC (the contract leaves the
+    bound to the server); this also keeps the stats' week filling bounded.
+  - Retry-After on a 503 is read as whole seconds and clamped to 1-120 s; absent, a date or garbage gives 5 s.
+  - A malformed page envelope fails the whole read as `bad_response`; the client never returns partial data from a
+    broken page. A single invalid result in a good page is dropped and counted.
+  - Caps: 500 results per page (more is an error), 5,000 results in total (reading stops, `truncated` set),
+    `ceil(5000/size)+1` pages, and 8 MiB per body.
+  - A 403 with no JSON `error` code reads as `too_many_attempts` (D53's sign-in limit); another 403 code is `generic`.
+  - Nothing is kept in browser storage; a test checks the source and a fresh build.
+  - Why: the site must stay responsive and honest against a wrong or hostile reply, and never show partly trusted
+    data as complete.
+
+- **D55 (2026-12-28) Website Progress view rules (ET-88).** Builds on D48 (streak) and D51 (names).
+  - Tiles count training only; after-run sessions show as one line, "Also N after-run sessions this week", hidden at 0.
+  - The last session is named from its day (per-item group id `day{index}.item{n}`); its duration is wall time
+    (finished minus started), while the tiles use active seconds.
+  - With no names (a generic-label build) the view shows "N days done" and no map, from the most recently updated
+    progress entry; with names, only the matching programme's days count.
+  - Dates use the browser's locale, with the year only when it is not this year.
+  - The e2e preview page with invented fixtures is built only in the e2e mode; a build test checks it is absent from
+    `dist/`. The site must not be deployed until the view is wired to real data (ET-88 part 2).
+
+- **D56 (2026-12-28) Website sign-in (ET-87).** The site signs in through `web/src/auth/session.ts`, not ET-83's
+  `ApiClient`, which lacks the nonce `expiresIn`, 429 Retry-After, a separate offline outcome and DELETE-401-as-signed-out
+  handling. A fresh nonce for each attempt, renewed 60 s before expiry (capped at 600 s); Retry-After honoured (default
+  5 s, at most 30 s, one automatic retry); a 403 with no error code shows the network-limit text (D53). The Google ID
+  token goes from the callback to one POST and is never stored. Owner decisions 2026-12-28: the sign-in page wording
+  is approved as written, and Google's script loads when the sign-in page opens (Google's normal button), accepting
+  that Google learns the page was opened. Merging the two clients is a follow-up.
+
+- **D57 (2026-12-28) Website History view rules (ET-89).** Builds on D54 (caps) and D55 (names, preview page).
+  - The view is pure; data and Load more come from the wiring task, which must load with no activity filter (the cap
+    note says "training and after-run together").
+  - Sessions are grouped by local date in the given time zone, newest first; Training and After-run have separate tabs.
+  - The cap note "Showing your latest 5,000 sessions…" shows only at the cap; a read that stopped early says "Some older
+    sessions couldn't be loaded." Load more is hidden when reading stopped.
+  - Row buttons carry an accessible name equal to their visible text, so screen readers don't read stray separators.

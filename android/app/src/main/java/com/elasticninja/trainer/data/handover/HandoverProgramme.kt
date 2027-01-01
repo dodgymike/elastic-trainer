@@ -1,9 +1,7 @@
 package com.elasticninja.trainer.data.handover
 
 import kotlinx.serialization.SerialName
-import kotlinx.serialization.SerializationException
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 
 /**
  * Raw shapes of the assets written by scripts/extract-handover.mjs. Later tasks map these onto
@@ -98,24 +96,10 @@ data class PathOp(
     val cy: Double? = null,
 )
 
-private val HandoverJson = Json { ignoreUnknownKeys = true }
-
 /** Assets larger than this are rejected before decoding (the extractor enforces the same cap). */
 const val MAX_HANDOVER_ASSET_BYTES = 512 * 1024
 
 /** Null when the asset is too large or malformed, so callers fall back to the 5-week plan. */
-fun parseHandoverProgramme(json: String): HandoverProgramme? = decodeCapped(json)
+fun parseHandoverProgramme(json: String): HandoverProgramme? = CappedAssets.decode(json)
 
-fun parseHandoverPoses(json: String): HandoverPoses? = decodeCapped(json)
-
-private inline fun <reified T> decodeCapped(json: String): T? {
-    // UTF-8 is at most 3 bytes per UTF-16 unit, so skip the encode when it cannot exceed the cap.
-    if (json.length * 3 > MAX_HANDOVER_ASSET_BYTES && json.encodeToByteArray().size > MAX_HANDOVER_ASSET_BYTES) return null
-    return try {
-        HandoverJson.decodeFromString<T>(json)
-    } catch (e: SerializationException) {
-        null
-    } catch (e: IllegalArgumentException) {
-        null
-    }
-}
+fun parseHandoverPoses(json: String): HandoverPoses? = CappedAssets.decode(json)

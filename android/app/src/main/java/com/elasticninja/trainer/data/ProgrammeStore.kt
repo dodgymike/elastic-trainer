@@ -19,11 +19,13 @@ import kotlinx.serialization.json.jsonObject
  * The selected programme and one progress file per v2 programme id (D11, D14), in [dir]. Every write is
  * atomic with a directory fsync. The v1 plan's progress stays in [FileTrainerRepository]'s user.json.
  * [root] is app storage (normally [dir]'s parent); temp and quarantined files go to its tmp/ and quarantine/.
+ * [onDoneChanged] hears each durable save whose days done differ from the last known (the days-done upload, D46).
  */
 class ProgrammeStore(
     private val dir: File,
     fileOps: FileOps = RealFileOps,
     private val root: File = dir.absoluteFile.parentFile ?: dir,
+    private val onDoneChanged: (programmeId: String, done: Set<Int>) -> Unit = { _, _ -> },
 ) {
     private val tmpDir get() = File(root, StorageLayout.TMP_DIR)
     private val quarantineDir get() = File(root, StorageLayout.QUARANTINE_DIR)
@@ -126,7 +128,14 @@ class ProgrammeStore(
             writeErrors.emit("Couldn't save: your saved progress could not be read, so it was not overwritten.")
             return@io false
         }
-        write(fileFor(programme.id), ProgressCodec.encode(programme, progress)).also { if (it) last[programme.id] = progress }
+        val saved = write(fileFor(programme.id), ProgressCodec.encode(programme, progress))
+        if (saved) {
+            val changed = last[programme.id]?.state?.done != progress.state.done
+            last[programme.id] = progress
+            // Under the lock, so notices keep save order; the listener only posts and never calls back in.
+            if (changed) onDoneChanged(programme.id, progress.state.done)
+        }
+        saved
     }
 
     /** Deletes one programme's progress (and its leftovers); nothing happens unless [confirm] (D11). */

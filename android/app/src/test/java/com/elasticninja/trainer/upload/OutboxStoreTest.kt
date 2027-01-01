@@ -1,5 +1,8 @@
 package com.elasticninja.trainer.upload
 
+import com.elasticninja.trainer.account.FakeCipher
+import com.elasticninja.trainer.account.FilePendingLogoutStore
+import com.elasticninja.trainer.account.PendingLogout
 import com.elasticninja.trainer.data.FileOps
 import com.elasticninja.trainer.data.FileTrainerRepository
 import com.elasticninja.trainer.data.ProgrammeStore
@@ -106,6 +109,18 @@ class OutboxStoreTest {
         assertTrue(clearAllProgress(programmes, repo, confirm = true, outbox = outbox))
         assertTrue(store().state().entries.isEmpty())
         assertFalse(File(dir, OutboxStore.FILE).exists())
+    }
+
+    @Test fun clearAllProgressKeepsALogoutWaitingToBeRetried() = runTest {
+        // A logout revokes only its own token family; forgetting it would leave that family alive for 60 days (D34).
+        val repo = FileTrainerRepository(filesDir, { TestFixtures.seedText }, { 20000L })
+        repo.load()
+        val programmes = ProgrammeStore(File(filesDir, StorageLayout.PROGRAMMES_DIR), root = filesDir)
+        val logouts = FilePendingLogoutStore(noBackup, FakeCipher())
+        logouts.save(listOf(PendingLogout("refresh-demo", 1L)))
+        val ids = UploadIdStore(UploadIdStore.location(noBackup, filesDir))
+        assertTrue(clearAllProgress(programmes, repo, confirm = true, outbox = store(), uploadIds = ids))
+        assertEquals(listOf(PendingLogout("refresh-demo", 1L)), logouts.load())
     }
 
     @Test fun theOutboxNeverLivesUnderFilesDir() {
@@ -218,5 +233,45 @@ class OutboxStoreTest {
             assertTrue(r.setName("Sam"))
             assertFalse(File(filesDir, StorageLayout.USER_FILE).readText().contains("upload"))
         }
+    }
+
+    @Test fun storageFullEntriesSurviveARestartAndAreClearedLikeOthers() = runTest {
+        val a = store()
+        a.enqueue("r1", "u1", UploadSettings("u1"))
+        a.enqueue("r2", "u2", UploadSettings("u2"))
+        a.onOutcome("u1", listOf("r1"), UploadOutcome.StorageFull)
+        a.onOutcome("u2", listOf("r2"), UploadOutcome.StorageFull)
+        val b = store()
+        assertTrue(b.pendingFor("u1").single().storageFull)
+        assertTrue(b.dueFor("u1", UploadSettings("u1")).isEmpty())
+        assertTrue(b.accountGone("u1"))
+        assertTrue(store().pendingFor("u1").isEmpty())
+        assertTrue(store().pendingFor("u2").single().storageFull)
+        assertTrue(store().clearAll())
+        assertTrue(store().state().entries.isEmpty())
+    }
+
+    @Test fun releaseStorageFullMakesThemDueAgain() = runTest {
+        val a = store()
+        a.enqueue("r1", "u1", UploadSettings("u1"))
+        a.onOutcome("u1", listOf("r1"), UploadOutcome.StorageFull)
+        assertTrue(a.releaseStorageFull())
+        assertEquals(listOf("r1"), store().dueFor("u1", UploadSettings("u1")).map { it.resultId })
+        a.onOutcome("u1", listOf("r1"), UploadOutcome.StorageFull)
+        assertTrue(a.signIn("u1"))
+        assertFalse(store().pendingFor("u1").single().storageFull)
+    }
+
+    @Test fun anOldFormatFileWithoutStorageFullLoadsAndIsStillDue() = runTest {
+        dir.mkdirs()
+        File(dir, OutboxStore.FILE).writeText(
+            """{"entries":[{"resultId":"r1","userId":"u1","queuedAtEpochMs":1000,"attempts":0,"nextAttemptAtEpochMs":1000,""" +
+                """"lastError":null,"held":false},{"resultId":"r2","userId":"u1","queuedAtEpochMs":1001,"attempts":1,""" +
+                """"nextAttemptAtEpochMs":1001,"lastError":"rejected","held":true}],"signedOutAtEpochMs":{}}""",
+        )
+        val s = store()
+        assertTrue(s.state().entries.none { it.storageFull })
+        assertEquals(listOf("r1"), s.dueFor("u1", UploadSettings("u1")).map { it.resultId })
+        assertTrue(s.pendingFor("u1").single { it.resultId == "r2" }.held)
     }
 }

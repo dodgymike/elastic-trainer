@@ -349,4 +349,22 @@ class DayChainTest {
         assertEquals(1_000_000L - 24_000L, CompletedRun.startEpochMs(r, 900_000L, 1_000_000L, 30_000L))
         assertEquals(900_000L, CompletedRun.startEpochMs(r.copy(startedAtClockMs = null), 900_000L, 1_000_000L, 30_000L))
     }
+
+    @Test fun timedExercisesHandOverOneResultEachAndASkippedOneNone() {
+        fun card(position: Int, seconds: Int) =
+            ChainLink(position, "T$position", null, TimerCore.of(TimerPlan.Steps(listOf(Step("Go", seconds, true))), groupId = "day0.item$position", exerciseId = "x$position"), 1_000)
+        val core = chain(card(0, 3), card(1, 4), card(2, 5))
+        core.start(0)
+        core.run(100, 4_000) // T0: 1 s get-ready + 3 s
+        core.run(4_100, 6_000)
+        core.skip(6_000) // T1 skipped part way
+        core.run(6_100, 20_000)
+        assertTrue(core.isFinished)
+        val results = generateSequence { core.takeResult() }.toList()
+        assertEquals(listOf("day0.item0", "day0.item2"), results.map { it.groupId })
+        assertEquals(listOf(3, 5), results.map { it.exercises.single().workSeconds })
+        assertEquals(listOf(1_000L, 7_000L), results.map { it.startedAtClockMs })
+        assertTrue(results.all { it.completed })
+        assertEquals(listOf(0, 2), core.snapshot(20_000).c().finishedPositions)
+    }
 }

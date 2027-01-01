@@ -41,8 +41,24 @@ class ResultExportTest {
     // Fails when a field is added to the model without deciding: upload it or exclude it.
     @Test fun everyResultFieldIsEitherUploadedOrExcluded() {
         val fields = SessionResult.serializer().descriptor.let { d -> (0 until d.elementsCount).map(d::getElementName) }.toSet()
-        // The model's `id` is uploaded as `resultId` (D28).
-        assertEquals(ResultExport.UPLOAD_FIELDS - "resultId" + "id" + ResultExport.EXCLUDED, fields)
+        // The model's `id` is uploaded as `resultId` (D28); `activity` is not stored on the model (D44).
+        assertEquals(ResultExport.UPLOAD_FIELDS - "resultId" - ResultExport.DERIVED + "id" + ResultExport.EXCLUDED, fields)
+        assertEquals(setOf("activity"), ResultExport.DERIVED)
+    }
+
+    @Test fun trainingResultsCarryActivityTraining() =
+        parsed.forEach { assertEquals("training", it.jsonObject["activity"]!!.jsonPrimitive.content) }
+
+    @Test fun withTheFlagOffBatchesAreAsBeforeWithoutActivity() {
+        val plan = ResultExport.toUploadBatches(listOf(TestFixtures.result("r1")), nowMs = Long.MAX_VALUE / 2)
+        val r = Json.parseToJsonElement(plan.batches.single().body).jsonObject["results"]!!.jsonArray.single().jsonObject
+        assertEquals(ResultExport.UPLOAD_FIELDS - "activity", r.keys)
+    }
+
+    @Test fun anUnknownActivityIsLeftOutLocally() {
+        val plan = ResultExport.toUploadBatches(listOf(TestFixtures.result("r1")), nowMs = Long.MAX_VALUE / 2, activityOf = { "walk" })
+        assertEquals(listOf(ResultExport.LocalReject("r1", "invalid_activity")), plan.rejected)
+        assertTrue(plan.batches.isEmpty())
     }
 
     @Test fun everyExerciseLogFieldIsEitherUploadedOrExcluded() {

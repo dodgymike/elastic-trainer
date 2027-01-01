@@ -1,0 +1,29 @@
+{
+  "name": "elastic-trainer-web",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "engines": { "node": ">=18.20" },
+  "scripts": {
+    "dev": "vite",
+    "names": "node scripts/gen-names.mjs",
+    "prebuild": "node scripts/gen-names.mjs",
+    "build": "vite build",
+    "postbuild": "node scripts/postbuild.mjs",
+    "check-dist": "bash scripts/check-dist.sh",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "e2e": "vite build --mode e2e && playwright test"
+  },
+  "dependencies": {
+    "preact": "10.25.4"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.13.0",
+    "@playwright/test": "1.61.1",
+    "@preact/preset-vite": "2.9.4",
+    "typescript": "5.6.3",
+    "vite": "5.4.21",
+    "vitest": "2.1.9"
+  }
+}

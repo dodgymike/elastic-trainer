@@ -1,0 +1,51 @@
+/* Copied from the app theme (Theme.kt TrainerColors, WeekStyle.kt); keep in step with it. */
+:root {
+  --color-background: #e6eef4;
+  --color-surface: #fbfdfe;
+  --color-surface-high: #d3e0ea;
+  --color-accent: #d8430f;
+  --color-rest: #1c5bb8;
+  --color-text: #13283a;
+  --color-text-muted: #48606f;
+  --color-done: #187a43;
+  --color-track: #d3e0ea;
+  --color-accent-fill: #c23c0d; /* = week 4 */
+  --color-on-accent: #ffffff;
+  --color-week-1: #187a43;
+  --color-week-2: #1c5bb8;
+  --color-week-3: #15191d;
+  --color-week-4: #c23c0d;
+  --color-outline: #5f7888;
+  --color-map-ice: #c3d5e2;
+  --color-map-snow: #fbfdfe;
+  --color-map-shade: #e3edf4;
+  --color-map-pine: #2d5a4a;
+
+  /* Platform condensed sans, no font download. */
+  --font-condensed: "Roboto Condensed", "Arial Narrow", "Helvetica Neue Condensed", "sans-serif-condensed", system-ui, sans-serif;
+  --font-body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+
+  /* Type scale mirroring TrainerType and the Material headings the app uses. */
+  --fs-huge: 7.5rem;
+  --fs-big: 4rem;
+  --fs-clock: 2.25rem;
+  --fs-stat: 1.75rem;
+  --fs-headline: 2rem;
+  --fs-title: 1.375rem;
+  --fs-body: 1.125rem;
+  --fs-label: 1.125rem;
+  --lh-body: 1.45; /* app: 26px at 18px */
+  --lh-huge: 7.75rem;
+  --lh-big: 4.25rem;
+  --lh-clock: 2.5rem;
+  --lh-stat: 2rem;
+
+  --radius-card: 1rem;
+  --tap: 3rem;
+}
+
+.num,
+.stat {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
+}

@@ -6,7 +6,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AccountMessagesTest {
-    private val m = AccountMessages("in", "out", "deleted", "no-google", "offline", "waking", "busy", "ended", "failed")
+    private val m = AccountMessages("in", "out", "deleted", "no-google", "offline", "waking", "busy", "ended", "failed", "limited")
 
     @Test fun doneSaysWhatHappened() {
         assertEquals("in", m.of(AccountAction.SIGN_IN, AccountOutcome.Done))
@@ -23,5 +23,9 @@ class AccountMessagesTest {
         assertEquals("busy", m.of(AccountAction.SIGN_IN, AccountOutcome.RateLimited(null)))
         assertEquals("offline", m.of(AccountAction.SIGN_OUT, AccountOutcome.Offline))
         assertEquals("waking", m.of(AccountAction.SIGN_IN, AccountOutcome.ServerWaking(5_000)))
+    }
+
+    @Test fun signInLimitedHasItsOwnMessage() {
+        assertEquals("limited", m.of(AccountAction.SIGN_IN, AccountOutcome.SignInLimited))
     }
 }

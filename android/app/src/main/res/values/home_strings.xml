@@ -126,9 +126,24 @@
     <string name="pager_segment">Exercise %1$d: %2$s</string>
     <string name="pager_segment_done">, done</string>
     <string name="pager_back_to">Back to %1$s</string>
-    <plurals name="pager_dayrun_again">
-        <item quantity="one">Start the day over · %1$d\u00A0timed · %2$d\u00A0min</item>
-        <item quantity="other">Start the day over · %1$d\u00A0timed · %2$d\u00A0min</item>
-    </plurals>
+    <string name="pager_dayrun_again">Start the day over</string>
     <string name="pager_summary_left">Still to do: %1$s</string>
+    <!-- Start chooser (ET-69, D39). -->
+    <string name="start_title">What do you want to do?</string>
+    <string name="start_today">Today\'s training</string>
+    <string name="start_today_day">Day %1$d · about %2$d min</string>
+    <string name="start_today_day_only">Day %1$d</string>
+    <string name="start_today_rest">Rest day</string>
+    <string name="start_today_done">Done for today</string>
+    <string name="start_today_next">Next: Day %1$d</string>
+    <string name="start_today_next_session">Next: week %1$d, day %2$d</string>
+    <string name="start_today_all_done">All sessions done</string>
+    <string name="start_after_run">After a run</string>
+    <string name="start_post_run_full">Full stretch and strength</string>
+    <string name="start_post_run_short">Quick stretch</string>
+    <!-- The whole post-run run to the nearest minute, worked out from the routine's timers (ET-70, D40). -->
+    <string name="start_post_run_time">About %1$d\u00A0min</string>
+    <string name="start_progress">See my progress</string>
+    <string name="start_timer_running">Back to the running timer</string>
+    <string name="start_choose_activity">Do something else</string>
 </resources>
