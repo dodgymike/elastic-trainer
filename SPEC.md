@@ -290,11 +290,14 @@
 - [x] ET-74 · Contract v0.3: web session, read API, days-done write — P2
   Agree with the backend session the web cookie session, GET /v1/web/results and /v1/web/progress, PUT /v1/progress/{programmeId}, CSRF/Origin rules, CSP and caching; add invented example JSON under docs/examples.
   _Proof: bash scripts/check-no-health-text.sh design/handover/denylist.txt_
+- [~] ET-96 · Upload: stamp a days-done clear no earlier than accepted changes — P2, in progress
+  Raised by the backend review (BE-15). The first Delete all progress clear is stamped at phone time, so after a fast clock is corrected it can be earlier than changes the server already accepted, and those days stay. A clear must never be stamped below the newest change or clear this phone has had accepted for that programme, on the first try too, keeping ET-93 and ET-95 behaviour. Behind SEND_DAYS_DONE.
 - [x] ET-75 · Decisions: D46, uploading which programme days are done — P2
   Field set programmeId, daysDone, updatedAtEpochMs as a snapshot; everything else in progress state stays on the phone; flag SEND_DAYS_DONE; notice wording pending owner approval. Depends on ET-74.
   _Proof: bash scripts/check-no-health-text.sh design/handover/denylist.txt_
-- [ ] ET-90 · Web: Stats view — P2
+- [x] ET-90 · Web: Stats view — P2
   Stats view. Depends on ET-88.
+  _Proof: cd web && npm test_
 - [x] ET-86 · Web: trail map port — P2
   Port the trail map component to the website. Depends on ET-81.
   _Proof: (cd web && npm ci && npm test)_
@@ -314,8 +317,9 @@
 - [x] ET-95 · Upload: give up on a days-done clear the server keeps refusing — P2
   Owner decision 2027-01-01 (given directly in the Android session): a "Delete all progress" clear that the server keeps refusing for a reason other than the phone clock gets a give-up point instead of retrying daily forever. After the give-up point the clear is dropped, the changes held behind it for that programme are released, only the error code is logged, and Settings tells the user plainly (wording needs owner approval before merge). Builds on ET-93. All behind SEND_DAYS_DONE.
   _Proof: cd android && ./gradlew testDebugUnitTest_
-- [ ] ET-89 · Web: History view — P2
+- [x] ET-89 · Web: History view — P2
   History view. Depends on ET-88.
+  _Proof: cd web && npm test_
 - [x] ET-92 · Account: say 'too many sign-in attempts' on an edge 403 — P2
   A 403 without the backend's JSON error body from /v1/auth/nonce or /v1/auth/google (the planned per-address sign-in limit at CloudFront) shows 'Too many sign-in attempts. Try again in a few minutes.' and keeps everything; the backend's own JSON 403s keep their meaning. Wording needs owner approval. Agreed with the backend session in bus 4414/4415.
   _Proof: (cd android && ./gradlew testDebugUnitTest)_
@@ -325,8 +329,9 @@
 - [x] ET-79 · UI: days-done notice and switch text — P2
   One-time notice and switch help text, wording pending owner approval. Depends on ET-77.
   _Proof: (cd android && ./gradlew testDebugUnitTest)_
-- [~] ET-88 · Web: app shell and Progress view — P2, in progress
+- [x] ET-88 · Web: app shell and Progress view — P2
   App shell and Progress view. Depends on ET-84, ET-85, ET-86, ET-87.
+  _Proof: cd web && npm test_
 - [x] ET-84 · Web: names generated from the local handover at build time — P2
   Gitignored output, generic fallback, dist check script. Depends on ET-81.
   _Proof: (cd web && npm ci && npm test)_
