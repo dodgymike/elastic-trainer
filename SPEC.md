@@ -307,6 +307,8 @@
 - [x] ET-93 · Upload: re-stamp and retry a days-done clear the server refuses — P2
   Owner decision 2026-12-28 (D46): when POST /v1/progress/{id}/clear gets 400 (usually clearedAtEpochMs more than 24 h ahead of the server), the app re-stamps the clear with a time the server accepts (for example the reply's Date header, else the last accepted server time) and retries with backoff, instead of dropping it. Must not loop forever on a 400 for another reason. Before ET-80. Behind SEND_DAYS_DONE.
   _Proof: (cd android && ./gradlew testDebugUnitTest)_
+- [~] ET-95 · Upload: give up on a days-done clear the server keeps refusing — P2, in progress
+  Owner decision 2027-01-01 (given directly in the Android session): a "Delete all progress" clear that the server keeps refusing for a reason other than the phone clock gets a give-up point instead of retrying daily forever. After the give-up point the clear is dropped, the changes held behind it for that programme are released, only the error code is logged, and Settings tells the user plainly (wording needs owner approval before merge). Builds on ET-93. All behind SEND_DAYS_DONE.
 - [ ] ET-89 · Web: History view — P2
   History view. Depends on ET-88.
 - [x] ET-92 · Account: say 'too many sign-in attempts' on an edge 403 — P2
