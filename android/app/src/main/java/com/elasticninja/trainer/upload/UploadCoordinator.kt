@@ -289,16 +289,6 @@ class UploadCoordinator(
         }
     }
 
-    /** The days-done notice was agreed (ET-80 calls this after acceptDaysDone): the days already done go, stamped then. */
-    fun daysDoneAgreed() {
-        if (!backendOn || !sendDaysDone || daysDone == null) return
-        post {
-            val userId = signedInUser() ?: return@post
-            val consent = settings.get()
-            if (consent.daysDoneEnabledFor(userId)) backfillDays(userId, consent.daysDoneAgreedAtEpochMs ?: nowMs())
-        }
-    }
-
     /**
      * "Delete all progress", before the upload id table is wiped: last-sent records, pending changes and seen times go,
      * and while signed in a clear is queued for [programmeIds] and every programme sent before, whatever the switch or
@@ -533,7 +523,10 @@ class UploadCoordinator(
         // Never record an agreement for a notice that cannot show (flag off).
         if (userId != null && (sendDaysDone || !keep)) {
             if (keep) {
+                val first = !settings.get().daysDoneEnabledFor(userId)
                 if (!settings.acceptDaysDone(userId)) log("upload: could not save the days-done answer")
+                // A new agreement sends the days already done, stamped at the agreement (D46).
+                else if (first && backendOn) backfillDays(userId, settings.get().daysDoneAgreedAtEpochMs ?: nowMs())
             } else if (settings.disable()) {
                 decide(UploadEvent.SwitchedOff)
             }

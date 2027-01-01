@@ -3,7 +3,8 @@
 <resources>
     <string name="account_title">Account</string>
     <string name="account_help">Optional. Signing in uses your Google account. It doesn\'t upload anything by itself; you can switch uploads on later.</string>
-    <string name="account_help_server">Your account on our server is just a scrambled code and the dates you created and last used it, not your email, name or photo. The server also keeps a short record of each sign-in for up to 60 days after it was last used (at most a year), a count of your requests in the last minute to stop abuse, and, after you delete your account, a random code and dates for up to 28 days, each normally removed within a day after that. Results are stored there only if you switch on uploads. Your data is stored in Ireland. Amazon\'s network passes your requests on and may handle them briefly in other countries. It also uses your internet address briefly to limit repeated sign-in attempts. We don\'t store it. Accounts unused for 24 months are deleted.</string>
+    <!-- Owner-approved 2027-01-01 (ET-80): names days done and Delete all progress times among what the server stores. -->
+    <string name="account_help_server">Your account on our server is just a scrambled code and the dates you created and last used it, not your email, name or photo. The server also keeps a short record of each sign-in for up to 60 days after it was last used (at most a year), a count of your requests in the last minute to stop abuse, and, after you delete your account, a random code and dates for up to 28 days, each normally removed within a day after that. Results, and days done once you agree, are stored there only if you switch on uploads. If you use Delete all progress while signed in, the server also keeps each plan\'s code and when you last used Delete all progress. Your data is stored in Ireland. Amazon\'s network passes your requests on and may handle them briefly in other countries. It also uses your internet address briefly to limit repeated sign-in attempts. We don\'t store it. Accounts unused for 24 months are deleted.</string>
     <string name="account_sign_in">Sign in</string>
     <string name="account_signing_in">Signing in…</string>
     <string name="account_signed_in">Signed in with Google.</string>
@@ -14,7 +15,8 @@
     <string name="account_delete">Delete my online account</string>
     <string name="account_deleting">Deleting your account…</string>
     <string name="account_delete_title">Delete your online account?</string>
-    <string name="account_delete_body">This deletes your account and every result saved with it on our server, then signs you out. Copies in the server\'s backups are removed within 7 days. Your progress on this phone stays. To clear this phone too, use Delete all progress. You can\'t undo this.</string>
+    <!-- Owner-approved 2027-01-01 (ET-80): names days done among what deleting removes; supersedes D46's ET-95 note that it does not mention days done; needs a DECISIONS entry. -->
+    <string name="account_delete_body">This deletes your account, your results and your days done from our server, then signs you out. Copies in the server\'s backups are removed within 7 days. Your progress on this phone stays. To clear this phone too, use Delete all progress. You can\'t undo this.</string>
     <string name="account_delete_yes">Delete account</string>
     <string name="account_delete_no">Keep my account</string>
     <string name="account_done_sign_in">Signed in.</string>
@@ -46,7 +48,7 @@
     <string name="upload_reask_body">With uploads on, after-run sessions you finish, leave, or close the app on from now on are sent too: when you did it, full or quick, how long it took, whether you finished, and for each move which one it was, its sets, reps, time and whether you skipped it. Never your name, notes, pain scores, test scores or weights. Training results upload as before.</string>
     <string name="upload_reask_keep">Keep uploads on</string>
     <string name="upload_reask_off">Turn uploads off</string>
-    <!-- Days done: shown only once UploadFeatures.SEND_DAYS_DONE is on (ET-80). The notice title is owner-approved
+    <!-- Days done: shown while UploadFeatures.SEND_DAYS_DONE is on (on since ET-80). The notice title is owner-approved
          (2026-12-28); notice body: Owner-approved 2027-01-01 (ET-98), first 2026-12-28; upload_help_days_done
          (replaces upload_help_after_run then) owner-approved 2027-01-01. -->
     <string name="upload_help_days_done">Sends what you save while this is on. Training: when you trained, which plan and session, how long it took and whether you finished, and for each exercise which one it was, its sets, reps, time and whether you skipped it. After-run sessions: when, full or quick, how long it took and whether you finished, and for each move which one it was, its sets, reps, time and whether you skipped it. Days done, once you agree: your plan, which of its days you\'ve marked done (including days from before this was on), and the time your phone noted each change. Never your name, notes, pain scores, test scores or weights.</string>

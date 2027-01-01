@@ -1288,3 +1288,13 @@ Numbered, dated, append-only.
     history and synced tabs. Focus moves to the view's h2 on hash navigation unless the user has moved it.
   - The tile "Weeks in a row trained" is now "Weeks in a row".
   - Still not deployable: the backend's 5a/5b endpoints are not live; only the e2e mock serves them.
+
+  - Days done turned on (ET-80, 2027-01-01): `UploadFeatures.SEND_DAYS_DONE` is true, with backend contract 5a live.
+    Agreeing to the one-time notice now triggers the backfill in `UploadCoordinator.answerDaysDone` (the old
+    `AppContainer.daysDoneAgreed` had no callers and is removed). This supersedes D46's "until then SEND_DAYS_DONE is
+    false" and "help text still needs approval" lines.
+  - Owner-approved 2027-01-01 (given directly in the Android session): the new `account_help_server`,
+    `account_delete_body` (now names days done, superseding the ET-95 note that it does not) and `settings_clear_body`
+    texts, and the README Privacy updates. ET-78 answer (5) is carried by the README; the approved in-app help text
+    `upload_help_days_done` stays as it is (owner's choice). The notice dialogs and the Delete all progress dialog show
+    a scroll cue (a divider while there is more text).

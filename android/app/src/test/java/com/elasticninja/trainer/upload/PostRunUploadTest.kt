@@ -55,8 +55,9 @@ class PostRunUploadTest {
         saver = StoreOutboxSaver(outbox),
     )
 
+    /** After-run only: days done (on since ET-80) are covered by DaysDoneSyncTest and DaysDoneNoticeTest. */
     private fun coordinator(sendActivity: Boolean = true) =
-        UploadCoordinator(outbox, settings, { user }, runner(sendActivity), NoJobs, scope, { now }, sendActivity = sendActivity)
+        UploadCoordinator(outbox, settings, { user }, runner(sendActivity), NoJobs, scope, { now }, sendActivity = sendActivity, sendDaysDone = false)
 
     private fun postRun(id: String, completed: Boolean = true) = SessionResult(
         id, "post-run-v1", "full", now - 600_000, now - 1_000, 540, completed,

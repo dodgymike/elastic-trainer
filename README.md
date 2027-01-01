@@ -94,16 +94,17 @@ a backend URL that is not https.
   they are never backed up (D30).
 - What the server will keep (the planned design, D28): a scrambled code for your Google account (a keyed hash, never
   the account id itself) and when the account was created and last used, plus any results you choose to upload and
-  when the server received each one. It also keeps a record of each sign-in (a random id, dates and state) for at
+  when the server received each one, your plan's days done and the phone time of each day's latest change if you agree to upload them, and, for each plan, its code and the time of your latest Delete
+  all progress done while signed in (for built-in plans, even ones you never uploaded). It also keeps a record of each sign-in (a random id, dates and state) for at
   most 60 days after its last use and at most a year after sign-in (normally removed within a day after that), a request count for the last active minute to
   limit abuse, and, after a deletion, the random user id and dates for 14 days (up to 28 if a backup is restored).
   Your data is stored on AWS in Ireland. Amazon's network (CloudFront) passes your requests on and may handle them
   briefly in other countries, and uses your internet address briefly to limit repeated sign-in attempts. Accounts unused for 24 months are deleted (normally within a day; a large backlog is cleared at 50 a day); deleted data can remain in backups for up to
   7 days. It does not store your internet address.
-- Your progress, pain scores and notes stay on the phone, in the app's private storage.
+- Your progress, pain scores and notes are kept on the phone, in the app's private storage. Only what the bullets
+  below describe is uploaded: never pain scores, notes, test scores or weights.
 - After-run sessions (the post-run stretches) are kept on the phone, included in backup like progress and removed by
-  "Delete all progress" (D40). They are not uploaded yet. Once after-run uploads are turned on in the app (D44), a
-  session uploads once when you finish it, leave it, or close the app on it (then 12 hours after its last save):
+  "Delete all progress" (D40). A session uploads (D44) once when you finish it, leave it, or close the app on it (then 12 hours after its last save):
   when, full or quick, how long it took, whether you finished, and for each move which one it was, its sets, reps,
   time and whether you skipped it. Only with "Upload my results" on and signed in with the account that switched it
   on, from when that account last signed in; and, if you switched it on before, only after you answer a one-time
@@ -115,11 +116,26 @@ a backend URL that is not https.
   while it is on are uploaded, in the background when there is a network. Switching it off stops uploads; results
   waiting to upload stay on the phone. Signed-out results are kept 30 days, then wiped; a deleted account's are
   wiped at once (D28, D34).
-- Only the fields in `ResultExport.UPLOAD_FIELDS` may leave the device, and a test asserts that list: a random `resultId`, the session and programme ids, start and finish times,
-  active seconds, whether it was completed, whether it was training or an after-run session (sent once after-run
-  uploads are turned on, D44), and per exercise its id, sets, reps, work seconds and whether it was skipped. No names, emails, location, device identifiers, notes, pain scores, test scores or weights are uploaded.
+- Only the fields in `ResultExport.UPLOAD_FIELDS` and `EXERCISE_UPLOAD_FIELDS` for results and
+  `PROGRESS_CHANGE_FIELDS` and `PROGRESS_CLEAR_FIELDS` for days done (with the plan's id or random code in the
+  address) may leave the device, and tests assert those lists. For results: a random `resultId`, the session and programme ids, start and finish times,
+  active seconds, whether it was completed, whether it was training or an after-run session (D44), and per exercise its id, sets, reps, work seconds and whether it was skipped. No names, emails, location, device identifiers, notes, pain scores, test scores or weights are uploaded.
   For plans loaded from a file, the programme, session and exercise ids are replaced with random codes kept on the
   phone before any upload.
+- With uploads on and once you agree, the app also uploads your plan and which of its days you've marked done, with
+  the time your phone noted each change, so you can see them on the website. They stay on our server until you
+  delete your online account. Delete all progress, while signed in, normally removes them too; signing out or turning
+  uploads off doesn't.
+- After sign-out the phone keeps, for at most 30 days and never backed up, your account number, the plan codes and
+  the times of the last day changes it sent, so a later Delete all progress is stamped correctly; deleting your
+  online account removes them at once.
+- "Delete all progress" while signed in also asks our server to remove your days done, even if uploads are off. The
+  server then keeps, for each of your plans, only the time you asked, until you delete your online account. If the
+  server refuses that time, the app asks again with an earlier time the server should accept, so a day marked on
+  another phone just after it may stay, and a day you mark here just after it may be sent with a time just after that
+  one instead of when you marked it. The times sent with days done are your phone's: if another account signs in on
+  this phone and agrees, it sends the days and times already marked here. If the server keeps refusing for a week,
+  the app stops asking and Settings tells you; Delete my online account then removes them.
 - The website reads your uploaded results and days done into the open page's memory only; nothing goes into browser
   storage. Sign out hides them at once, even if the server doesn't answer. Google's sign-in script loads when the
   sign-in page opens. The browser tab title on an exercise page shows the exercise name, which the browser may keep in

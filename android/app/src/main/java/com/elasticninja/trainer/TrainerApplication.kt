@@ -176,14 +176,6 @@ class AppContainer(context: Context) {
     /** The day-based programmes, whose days done may upload (D46). */
     private suspend fun dayProgrammes() = catalog().entries.mapNotNull { (it.source as? CatalogSource.Designer)?.loaded?.programme }
 
-    /**
-     * The days-done notice was agreed (ET-80 calls this after UploadSettingsStore.acceptDaysDone): the days already
-     * done are sent once, stamped at the agreement (D46).
-     */
-    fun daysDoneAgreed() {
-        if (UploadFeatures.SEND_DAYS_DONE) uploads?.daysDoneAgreed()
-    }
-
     /** The 28-day designer programme, or null in a build without the handover (then only the 5-week plan exists). */
     private val designer: LoadedProgramme? by lazy { AssetProgrammeSource { app.assets.open(it) }.load() }
 

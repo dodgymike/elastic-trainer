@@ -41,7 +41,7 @@ data class UploadSettings(
     fun daysDoneEnabledFor(userId: String?): Boolean = uploadEnabledFor(userId) && userId == daysDoneForUserId
 
     /** Uploads are on for [userId] but days done are not agreed: the one-time days-done notice is owed (D46).
-     * Callers must also check UploadFeatures.SEND_DAYS_DONE (ET-80 wires it). */
+     * Callers must also check UploadFeatures.SEND_DAYS_DONE. */
     fun daysDoneAskFor(userId: String?): Boolean = uploadEnabledFor(userId) && userId != daysDoneForUserId
 
     companion object {

@@ -136,8 +136,8 @@ class UploadSettingsTest {
         assertFalse(store().get().daysDoneEnabledFor("u1"))
     }
 
-    @Test fun sendDaysDoneIsOffUntilTheOwnerApproves() {
-        assertFalse(UploadFeatures.SEND_DAYS_DONE)
+    @Test fun sendDaysDoneIsOnSinceTheOwnerApproved() {
+        assertTrue(UploadFeatures.SEND_DAYS_DONE)
     }
 
     @Test fun saveOverTheCapIsRefusedAndKeepsTheOldChoice() = runBlocking {

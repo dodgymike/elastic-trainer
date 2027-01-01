@@ -4,8 +4,6 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.border
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -263,7 +261,7 @@ fun SettingsPanel(
             onDismissRequest = { confirmClear = false },
             title = { Text(stringResource(R.string.settings_clear_title)) },
             // Scrolls, so the buttons stay reachable at large font sizes.
-            text = { Column(Modifier.verticalScroll(rememberScrollState())) { Text(stringResource(R.string.settings_clear_body)) } },
+            text = { ScrollingBody(R.string.settings_clear_body) },
             confirmButton = {
                 TextButton(onClick = {
                     confirmClear = false

@@ -100,7 +100,7 @@ class DaysDoneSyncTest {
     @Test fun flagOffQueuesAndSendsNothing() = runBlocking {
         agree()
         val c = coordinator(flag = false)
-        c.daysDoneAgreed()
+        c.answerDaysDone(keep = true)
         c.onDaysDoneChanged("p28", setOf(0, 1, 2))
         c.clearingDaysDone(listOf("p28"))
         c.signedIn("u1"); c.flush()
@@ -215,15 +215,40 @@ class DaysDoneSyncTest {
         assertEquals(listOf(PendingDay(0, true, t0), PendingDay(3, true, t1)), rec()!!.pending.sortedBy { it.day })
     }
 
+    @Test fun answeringTheNoticeBackfillsOnceStampedAtTheAgreementTime() = runBlocking {
+        settings.enable("u1", afterRun = false)
+        val c = coordinator(flag = true)
+        val agreedAt = now
+        c.answerDaysDone(keep = true); c.flush()
+        assertEquals(agreedAt, settings.get().daysDoneAgreedAtEpochMs)
+        assertEquals(listOf(PendingDay(0, true, agreedAt), PendingDay(1, true, agreedAt)), rec()!!.pending)
+        c.runNow()
+        assertEquals(1, sent.size)
+        assertEquals(setOf(0, 1), serverDays())
+        now += 60_000
+        c.answerDaysDone(keep = true); c.flush() // already agreed: no second backfill
+        c.runNow()
+        assertEquals(1, sent.size)
+    }
+
+    @Test fun answeringTheNoticeWithTheFlagOffBackfillsNothing() = runBlocking {
+        settings.enable("u1", afterRun = false)
+        val c = coordinator(flag = false)
+        c.answerDaysDone(keep = true); c.flush()
+        assertFalse(settings.get().daysDoneEnabledFor("u1"))
+        assertEquals(DaysDoneState(), store.state())
+    }
+
     @Test fun agreementBackfillsOnceStampedAtTheAgreementTime() = runBlocking {
         settings.enable("u1", afterRun = false)
         val c = coordinator(flag = true)
-        c.daysDoneAgreed(); c.flush() // not agreed yet: nothing
+        c.flush() // not agreed yet: nothing
         assertEquals(DaysDoneState(), store.state())
-        assertTrue(settings.acceptDaysDone("u1"))
         val agreedAt = now
+        c.answerDaysDone(keep = true); c.flush()
+        assertTrue(settings.get().daysDoneEnabledFor("u1"))
         now += 3_600_000
-        c.daysDoneAgreed(); c.flush()
+        c.answerDaysDone(keep = true); c.flush() // already agreed: no second backfill
         assertEquals(listOf(PendingDay(0, true, agreedAt), PendingDay(1, true, agreedAt)), rec()!!.pending)
         c.runNow()
         assertEquals(1, sent.size) // no clear before a backfill
@@ -356,9 +381,8 @@ class DaysDoneSyncTest {
     @Test fun appContainerGatesEveryDaysDoneEntryOnTheFlag() {
         val app = File("src/main/java/com/elasticninja/trainer/TrainerApplication.kt").readText()
         assertTrue(app.contains("if (UploadFeatures.SEND_DAYS_DONE) uploads?.onDaysDoneChanged(id, done)"))
-        assertTrue(app.contains("if (UploadFeatures.SEND_DAYS_DONE) uploads?.daysDoneAgreed()"))
         assertTrue(app.contains("val daysDone = if (!UploadFeatures.SEND_DAYS_DONE) null else DaysDoneSync("))
-        assertFalse(UploadFeatures.SEND_DAYS_DONE) // so in this build none of it is wired
+        assertTrue(UploadFeatures.SEND_DAYS_DONE) // on since ET-80, so in this build all of it is wired
     }
 
     @Test fun signOutDropsThatAccountAndAgreedSignInBackfills() = runBlocking {
@@ -642,5 +666,48 @@ class DaysDoneSyncTest {
         val start = app.substringAfter("fun ensureLoaded()")
         assertTrue(start.contains("if (!UploadFeatures.SEND_DAYS_DONE || !backendConfig.enabled) scope.launch {"))
         assertTrue(start.contains("daysDoneStore.deleteAll()"))
+    }
+
+    // ---- ET-80: flag-on paths through the coordinator
+
+    @Test fun et80AnswerTurnOffRecordsNoAgreementAndSendsNothing() = runBlocking {
+        settings.enable("u1", afterRun = false)
+        val c = coordinator(flag = true)
+        c.answerDaysDone(keep = false); c.flush()
+        c.runNow()
+        assertNull(settings.get().daysDoneForUserId)
+        assertEquals(UploadSettings.OFF, settings.get())
+        assertEquals(DaysDoneState(), store.state())
+        assertEquals(emptyList<String>(), sent)
+    }
+
+    @Test fun et80DeleteAllSendsAClearPerProgrammeThenTheHeldChangeFollows() = runBlocking {
+        agree()
+        val c = coordinator(flag = true)
+        c.clearingDaysDone(listOf("p28", "p29"))
+        store.apply { DaysDone.noticed(it, "u1", "p28", setOf(4), now + 1) } // noticed after the clear
+        c.runNow()
+        assertEquals(listOf("clear", "clear", "changes"), kinds())
+        assertEquals(setOf("clear p28", "clear p29"), sent.take(2).map { it.substringBefore(" {") }.toSet())
+        assertTrue(sent[2].startsWith("changes p28 "))
+    }
+
+    @Test fun et80ARefusedClearIsGivenUpAfterSevenDaysAndTheSettingsFlagGoesOn() = runBlocking {
+        agree()
+        val c = coordinator(flag = true)
+        c.clearingDaysDone(listOf("p28")); c.flush()
+        assertFalse(c.status.value.daysDoneClearGivenUp)
+        reply = { if (it.startsWith("clear")) UploadHttpReply(400, """{"error":"bad_thing"}""") else UploadHttpReply(200, """{"applied":1,"ignored":0}""") }
+        val start = now
+        var runs = 0
+        while (store.state()!!.clearGivenUp.isEmpty() && runs++ < 60) {
+            c.runNow()
+            now = maxOf(now + 3_600_000, rec()?.clears?.firstOrNull()?.notBeforeEpochMs ?: now)
+        }
+        c.refresh(); c.flush()
+        assertEquals(setOf("p28"), store.state()!!.clearGivenUp["u1"])
+        assertTrue(now - start >= 7 * 86_400_000L)
+        assertTrue(c.status.value.daysDoneClearGivenUp)
+        assertNull(rec())
     }
 }

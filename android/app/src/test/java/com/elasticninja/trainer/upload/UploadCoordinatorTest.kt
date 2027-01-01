@@ -51,8 +51,9 @@ class UploadCoordinatorTest {
         saver = StoreOutboxSaver(outbox),
     )
 
+    /** Results only: days done (on since ET-80) are covered by DaysDoneSyncTest and DaysDoneNoticeTest. */
     private fun coordinator(backendOn: Boolean = true) =
-        UploadCoordinator(outbox, settings, { user }, runner, jobs, scope, { now }, backendOn, endSession = { ended += it }, sendActivity = false)
+        UploadCoordinator(outbox, settings, { user }, runner, jobs, scope, { now }, backendOn, endSession = { ended += it }, sendActivity = false, sendDaysDone = false)
 
     private fun saved(id: String) = SessionResult(id, "p1", "s1", now - 60_000, now - 1_000, 50, true, listOf(ExerciseLog("e1", 1, 10, 40, false)))
         .also { stored[id] = it }

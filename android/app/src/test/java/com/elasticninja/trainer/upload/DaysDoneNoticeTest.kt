@@ -48,13 +48,20 @@ class DaysDoneNoticeTest {
 
     @Test fun nothingShowsWhileTheFlagIsOff() = runBlocking {
         settings.enable("u1")
-        for (c in listOf(coordinator(sendDaysDone = false), UploadCoordinator(outbox, settings, { user }, runner, NoJobs, scope, { now }, sendActivity = true))) {
-            c.refresh(); c.flush()
-            assertTrue(c.status.value.enabled)
-            assertFalse(c.status.value.askDaysDone)
-            assertFalse(c.status.value.includesDaysDone)
-        }
-        assertFalse(UploadFeatures.SEND_DAYS_DONE) // the real default stays off until ET-80
+        val c = coordinator(sendDaysDone = false)
+        c.refresh(); c.flush()
+        assertTrue(c.status.value.enabled)
+        assertFalse(c.status.value.askDaysDone)
+        assertFalse(c.status.value.includesDaysDone)
+    }
+
+    @Test fun theRealDefaultAsksSinceET80() = runBlocking {
+        settings.enable("u1")
+        val c = UploadCoordinator(outbox, settings, { user }, runner, NoJobs, scope, { now }, sendActivity = true)
+        c.refresh(); c.flush()
+        assertTrue(UploadFeatures.SEND_DAYS_DONE)
+        assertTrue(c.status.value.askDaysDone)
+        assertTrue(c.status.value.includesDaysDone)
     }
 
     @Test fun asksOnlyWhenOnForTheSignedInAccountAndNotAgreed() = runBlocking {

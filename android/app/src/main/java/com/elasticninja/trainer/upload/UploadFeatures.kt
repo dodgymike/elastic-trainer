@@ -9,8 +9,8 @@ object UploadFeatures {
     const val SEND_ACTIVITY = true
 
     /**
-     * Queues and sends which programme days are done, and shows the one-time days-done notice (D46). False until the
-     * owner approves the notice wording; ET-80 turns it on.
+     * Queues and sends which programme days are done, and shows the one-time days-done notice (D46). On since the
+     * owner approved the notice wording and the server accepts it (ET-80).
      */
-    const val SEND_DAYS_DONE = false
+    const val SEND_DAYS_DONE = true
 }

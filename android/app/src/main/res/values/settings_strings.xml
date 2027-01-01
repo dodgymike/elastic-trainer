@@ -35,7 +35,8 @@
     <string name="settings_import_unreadable">Couldn\'t read that file. Check it\'s a plan file and try again.</string>
     <string name="settings_clear">Delete all progress</string>
     <string name="settings_clear_title">Delete all progress?</string>
-    <string name="settings_clear_body">Deletes every tick, score, note and saved result on every programme and your after-run sessions, and resets start dates. Kept: your name, your settings and any programme file you imported. You can\'t undo this.</string>
+    <!-- Owner-approved 2027-01-01 (ET-80): says Delete all progress asks the server to remove uploaded days done. -->
+    <string name="settings_clear_body">Deletes every tick, score, note and saved result on every programme and your after-run sessions, and resets start dates. While you\'re signed in, it also asks our server to remove your days done, even with uploads off. This normally works; if it doesn\'t, Settings will tell you. Uploaded results stay there until you delete your online account. Kept: your name, your settings and any programme file you imported. You can\'t undo this.</string>
     <string name="settings_clear_yes">Delete all</string>
     <string name="settings_clear_no">Keep my progress</string>
     <string name="settings_clear_done">All progress deleted.</string>

@@ -253,7 +253,7 @@ private fun UploadControls(uploads: UploadSwitch) {
     }
     if (status.daysDoneClearGivenUp) {
         Spacer(Modifier.height(4.dp))
-        Text(stringResource(R.string.upload_days_done_clear_given_up), style = MaterialTheme.typography.bodyMedium)
+        Text(stringResource(R.string.upload_days_done_clear_given_up), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
@@ -268,10 +268,10 @@ fun AfterRunUploadNotice(uploads: UploadSwitch) {
     if (!status.askAfterRun) return
     AlertDialog(
         onDismissRequest = {},
-        title = { Text(stringResource(R.string.upload_reask_title)) },
+        title = { Text(stringResource(R.string.upload_reask_title), Modifier.semantics { heading() }) },
         text = { ScrollingBody(R.string.upload_reask_body) },
-        confirmButton = { Button(onClick = { uploads.answerAfterRun(keep = true) }) { Text(stringResource(R.string.upload_reask_keep)) } },
-        dismissButton = { TextButton(onClick = { uploads.answerAfterRun(keep = false) }) { Text(stringResource(R.string.upload_reask_off)) } },
+        confirmButton = { Button(onClick = { uploads.answerAfterRun(keep = true) }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.upload_reask_keep)) } },
+        dismissButton = { TextButton(onClick = { uploads.answerAfterRun(keep = false) }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.upload_reask_off)) } },
     )
 }
 
@@ -285,17 +285,22 @@ fun DaysDoneUploadNotice(uploads: UploadSwitch) {
     if (!status.askDaysDone || status.askAfterRun) return
     AlertDialog(
         onDismissRequest = {},
-        title = { Text(stringResource(R.string.upload_days_done_title)) },
+        title = { Text(stringResource(R.string.upload_days_done_title), Modifier.semantics { heading() }) },
         text = { ScrollingBody(R.string.upload_days_done_body) },
-        confirmButton = { Button(onClick = { uploads.answerDaysDone(keep = true) }) { Text(stringResource(R.string.upload_reask_keep)) } },
-        dismissButton = { TextButton(onClick = { uploads.answerDaysDone(keep = false) }) { Text(stringResource(R.string.upload_reask_off)) } },
+        confirmButton = { Button(onClick = { uploads.answerDaysDone(keep = true) }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.upload_reask_keep)) } },
+        dismissButton = { TextButton(onClick = { uploads.answerDaysDone(keep = false) }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.upload_reask_off)) } },
     )
 }
 
-/** A dialog body that scrolls, so long text at large font sizes can be read before answering. */
+/** A dialog body that scrolls, so long text at large font sizes can be read before answering; a line shows more follows. */
 @Composable
-private fun ScrollingBody(@StringRes text: Int) =
-    Column(Modifier.verticalScroll(rememberScrollState())) { Text(stringResource(text)) }
+internal fun ScrollingBody(@StringRes text: Int) {
+    val scroll = rememberScrollState()
+    Column {
+        Column(Modifier.weight(1f, fill = false).verticalScroll(scroll)) { Text(stringResource(text)) }
+        if (scroll.canScrollForward) HorizontalDivider()
+    }
+}
 
 @Composable
 private fun Status(text: String) =
