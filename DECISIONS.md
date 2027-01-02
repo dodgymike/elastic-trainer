@@ -1313,3 +1313,8 @@ Numbered, dated, append-only.
     texts, and the README Privacy updates. ET-78 answer (5) is carried by the README; the approved in-app help text
     `upload_help_days_done` stays as it is (owner's choice). The notice dialogs and the Delete all progress dialog show
     a scroll cue (a divider while there is more text).
+
+- **D60 (2027-01-02) Owner-approved website wording for ET-100.** Given directly in the Android session.
+  - A plain 429 on loading results shows "Too many requests from this network. Wait a few minutes, then try again."
+    instead of "Couldn't load your results."
+  - The blocked Load more message ends "...then try again. Then press Load more."
